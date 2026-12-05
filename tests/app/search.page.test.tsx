@@ -111,7 +111,7 @@ describe('SearchPage', () => {
     render(<SearchPage />);
 
     expect(screen.getByText('Start typing to search for audiobooks')).toBeInTheDocument();
-    expect(useSearchMock).toHaveBeenCalledWith('');
+    expect(useSearchMock).toHaveBeenCalledWith('', {});
   });
 
   it('debounces search input and loads more results', async () => {
@@ -141,5 +141,42 @@ describe('SearchPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
 
     expect(loadMoreMock).toHaveBeenCalled();
+  });
+
+  it('searches on a filter alone, and clearing filters returns to the empty state', async () => {
+    useSearchMock.mockReturnValue({
+      results: [],
+      totalResults: 0,
+      hasMore: false,
+      isLoading: false,
+      isLoadingMore: false,
+      loadMore: loadMoreMock,
+    });
+
+    const { default: SearchPage } = await import('@/app/search/page');
+    render(<SearchPage />);
+
+    const toggle = screen.getByRole('button', { name: 'Filters' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.change(screen.getByLabelText('Narrator'), { target: { value: ' Ray Porter ' } });
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: '   ' } });
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+
+    expect(useSearchMock).toHaveBeenLastCalledWith('', { narrator: 'Ray Porter' });
+    expect(screen.getByText('No results found for narrator "Ray Porter"')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Filters 1\s*active$/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+
+    expect(screen.getByLabelText('Narrator')).toHaveValue('');
+    expect(screen.getByText('Start typing to search for audiobooks')).toBeInTheDocument();
   });
 });

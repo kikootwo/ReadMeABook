@@ -43,7 +43,7 @@ Parsed via cheerio. Selectors: `.productListItem` (popular/new releases), `.s-re
 
 | Operation | Endpoint | Key params |
 |---|---|---|
-| Search | `/1.0/catalog/products` | `keywords=<q>` |
+| Search | `/1.0/catalog/products` | `keywords=<q>`, `title=`, `author=`, `narrator=` ([filters](#search-field-filters)) |
 | Series search | `/1.0/catalog/products` | `keywords=<q>`, then `asins=<series ASINs>` ([audible-series-search.md](./audible-series-search.md)) |
 | Author books | `/1.0/catalog/products` | `author=<name>` (name, NOT ASIN) |
 | Categories listing | `/1.0/catalog/categories` | `categories_num_levels=2` (top level + `children`, [home-sections.md](../features/home-sections.md)) |
@@ -54,6 +54,12 @@ Parsed via cheerio. Selectors: `.productListItem` (popular/new releases), `.s-re
 - `num_results` — max **50** (service constant `AUDIBLE_PAGE_SIZE = 50`)
 - `page` — **0-indexed at the API** (service public interface is 1-indexed; the service subtracts 1 at the call site). See Gotchas.
 - `response_groups=<CATALOG_RESPONSE_GROUPS>`
+
+### Search field filters
+- `GET /api/audiobooks/search?q=&title=&author=&narrator=&page=`: at least one of `q`, `title`, `author`, `narrator`; none → 400. Blank values are dropped (`cleanSearchFields`, `src/lib/utils/search-fields.ts`).
+- Passed to the catalog under the same names, combined with each other and with `keywords` (all must match), so `total_results` and paging count only matches. `keywords` is left out when `q` is empty.
+- Matching is Audible's: `author=sanderson` also finds other authors' names containing that word; `title=` is loose on its own (`title=The Box` also returns box sets).
+- The admin language filter applies as on any search.
 
 ## `response_groups` Constant
 

@@ -48,6 +48,7 @@ src/components/
 
 **Forms**
 - **SearchBar** - Debounced input with suggestions
+- **SearchFilters** ✅ - `src/components/search/SearchFilters.tsx`: `/search` "Filters" disclosure under the search box with Title, Author, Narrator inputs, active count and "Clear filters". Debounced with the query (500 ms); a filter alone starts a search. See [integrations/audible.md](../integrations/audible.md#search-field-filters)
 - **Button** - Variants (primary/secondary/outline/ghost/danger), sizes (sm/md/lg), loading state
 - **Input** - Label, error display, validation, icons
 - **Select** - Custom styling, search/filter
