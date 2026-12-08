@@ -79,7 +79,7 @@ export function WelcomeStep({ onNext }: WelcomeStepProps) {
             <div>
               <strong className="text-gray-900 dark:text-gray-100">Indexer server</strong>
               <p className="text-sm text-gray-600 dark:text-gray-400">
-                Prowlarr, NZBHydra2 or a Newznab indexer (URL and API key)
+                Prowlarr or a Newznab server (URL and API key)
               </p>
             </div>
           </li>

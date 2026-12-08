@@ -2,7 +2,7 @@
  * Component: Newznab Backend (used by the Prowlarr service)
  * Documentation: documentation/phase3/newznab.md
  *
- * A Newznab server (NZBHydra2 or a single indexer) can be configured in place of
+ * A Newznab server (an indexer, or an aggregator such as NZBHydra2) can be configured in place of
  * Prowlarr. It is recognised by its caps reply and shown as one usenet indexer.
  */
 

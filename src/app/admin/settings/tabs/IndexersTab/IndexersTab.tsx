@@ -87,7 +87,7 @@ export function IndexersTab({
           Indexer Configuration
         </h2>
         <p className="text-gray-600 dark:text-gray-400 mb-6">
-          Connect to Prowlarr, NZBHydra2 or a Newznab indexer, and manage which indexers to use with priority and seeding time.
+          Connect to Prowlarr or a Newznab server, and manage which indexers to use with priority and seeding time.
         </p>
       </div>
 

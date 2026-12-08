@@ -1,6 +1,6 @@
 # Newznab Backend
 
-**Status:** ✅ Implemented | A Newznab server in place of Prowlarr (NZBHydra2 or a single indexer)
+**Status:** ✅ Implemented | A Newznab server in place of Prowlarr (an indexer, or an aggregator such as NZBHydra2)
 
 ## Overview
 Entered in the same URL and API key fields as Prowlarr (`prowlarr_url`, `prowlarr_api_key`); no new setting.
@@ -23,7 +23,7 @@ Entered in the same URL and API key fields as Prowlarr (`prowlarr_url`, `prowlar
 
 ## Limits
 - Usenet only (SABnzbd or NZBGet); Torznab is not supported
-- One server URL; several indexers need NZBHydra2 or Prowlarr
+- One server URL; several indexers need an aggregator (e.g. NZBHydra2) or Prowlarr
 - Searches and the RSS check count against the indexer's API limits
 
 ## Related: [prowlarr.md](prowlarr.md), [download-clients.md](download-clients.md)

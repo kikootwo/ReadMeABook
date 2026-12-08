@@ -72,7 +72,7 @@ export function ProwlarrStep({
           Configure Indexer Server
         </h2>
         <p className="text-gray-600 dark:text-gray-400 mt-2">
-          Connect to Prowlarr, NZBHydra2 or a Newznab indexer to search for audiobooks.
+          Connect to Prowlarr or a Newznab server to search for audiobooks.
         </p>
       </div>
 
@@ -88,7 +88,7 @@ export function ProwlarrStep({
             onChange={(e) => onUpdate('prowlarrUrl', e.target.value)}
           />
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            Prowlarr or NZBHydra2 address with port, or your Newznab indexer’s URL
+            Prowlarr, or a Newznab server: an indexer, or an aggregator such as NZBHydra2
           </p>
         </div>
 
