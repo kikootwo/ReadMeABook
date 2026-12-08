@@ -124,7 +124,7 @@ describe('sibling test routes apply the same rule', () => {
     const body = await response.json();
 
     expect(response.status).toBe(400);
-    expect(body.error).toContain('Prowlarr API key');
+    expect(body.error).toContain('indexer server API key');
     expect(prowlarrCtor).not.toHaveBeenCalled();
   });
 

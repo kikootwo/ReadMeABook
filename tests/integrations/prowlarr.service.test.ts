@@ -437,7 +437,7 @@ describe('ProwlarrService', () => {
     });
 
     const { getProwlarrService } = await import('@/lib/integrations/prowlarr.service');
-    await expect(getProwlarrService()).rejects.toThrow('Prowlarr API key not configured');
+    await expect(getProwlarrService()).rejects.toThrow('Indexer server API key not configured');
 
     if (originalApiKey === undefined) {
       delete process.env.PROWLARR_API_KEY;

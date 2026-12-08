@@ -275,10 +275,10 @@ export class NZBGetService implements IDownloadClient {
           );
         }
         if (error.code === 'ECONNREFUSED') {
-          throw new Error('Failed to download NZB file: Connection refused. Is Prowlarr running?');
+          throw new Error('Failed to download NZB file: Connection refused. Is the indexer server running?');
         }
         if (error.code === 'ETIMEDOUT' || error.code === 'ENOTFOUND') {
-          throw new Error('Failed to download NZB file: Connection timed out. Check Prowlarr URL and network.');
+          throw new Error('Failed to download NZB file: Connection timed out. Check the indexer server URL and network.');
         }
       }
       throw error;

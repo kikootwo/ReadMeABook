@@ -69,7 +69,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json(
           {
             success: false,
-            error: 'Failed to fetch Prowlarr indexers',
+            error: 'Failed to fetch indexers',
             message: error instanceof Error ? error.message : 'Unknown error',
           },
           { status: 500 }

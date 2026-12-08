@@ -96,7 +96,7 @@ describe('settings save routes keep a saved secret only for the saved URL', () =
       const response = await PUT(json({ url: 'http://elsewhere:9696', apiKey: MASK }));
 
       expect(response.status).toBe(400);
-      expect((await response.json()).error).toContain('Prowlarr API key');
+      expect((await response.json()).error).toContain('indexer server API key');
       expect(upsertMock).not.toHaveBeenCalled();
     });
 

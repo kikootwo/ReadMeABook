@@ -11,7 +11,7 @@
 export const CREDENTIAL_HELP = {
   audiobookshelf: 'Audiobookshelf API token (in Audiobookshelf: Settings → API Keys, or Settings → Users → your user → API Token on older versions)',
   plex: 'Plex token (X-Plex-Token: in Plex Web, open any item → ⋯ → Get Info → View XML; the token is at the end of the URL)',
-  prowlarr: 'Prowlarr API key (in Prowlarr: Settings → General → Security → API Key)',
+  prowlarr: 'indexer server API key (Prowlarr: Settings → General → Security; NZBHydra2: Config → Main)',
   downloadClient: 'download client password or API key (SABnzbd: Config → General → API Key; qBittorrent/Transmission/Deluge/NZBGet: the Web UI password)',
   oidc: "OIDC client secret (in your identity provider's application/client settings)",
   apprise: 'Apprise notification URLs, auth token and Basic Auth password (the target-service URLs you configured in Apprise, and the API token or the username/password your Apprise server or its reverse proxy requires)',

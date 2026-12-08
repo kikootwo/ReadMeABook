@@ -62,6 +62,15 @@ async function request(apiUrl: string, params: Record<string, string | number>, 
   return parseXml(response.data);
 }
 
+/** Throws the server's own message when the key is refused: the caps reply needs none. */
+export async function checkNewznabKey(server: NewznabServer): Promise<void> {
+  const params = { t: 'search', apikey: server.apiKey, cat: '3030', limit: 1 };
+  const parsed = await request(server.apiUrl, params, PROWLARR_SEARCH_TIMEOUT);
+  if (parsed?.error) {
+    throw new Error(`${server.name}: ${parsed.error['@_description'] || 'unknown error'}`);
+  }
+}
+
 export function newznabIndexer(server: NewznabServer) {
   return {
     id: NEWZNAB_INDEXER_ID,

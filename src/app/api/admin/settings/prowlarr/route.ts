@@ -39,7 +39,7 @@ export async function PUT(request: NextRequest) {
           kind: 'prowlarr',
           url,
           supplied: apiKey,
-          missingMessage: 'No stored API key found. Please re-enter your Prowlarr API key.',
+          missingMessage: 'No stored API key found. Please re-enter your indexer server API key.',
           loadSaved: savedProwlarrCredential,
         });
         if (!resolvedKey.ok) {
@@ -77,7 +77,7 @@ export async function PUT(request: NextRequest) {
 
         return NextResponse.json({
           success: true,
-          message: 'Prowlarr settings updated successfully',
+          message: 'Indexer server settings updated successfully',
         });
       } catch (error) {
         logger.error('Failed to update Prowlarr settings', { error: error instanceof Error ? error.message : String(error) });

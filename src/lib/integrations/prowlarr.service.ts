@@ -10,7 +10,7 @@ import { DOWNLOAD_CLIENT_TIMEOUT, PROWLARR_SEARCH_TIMEOUT } from '../constants/d
 import { TorrentResult } from '../utils/ranking-algorithm';
 import { RMABLogger } from '../utils/logger';
 import { foreignProxyLinkOrigins, parseProwlarrBase, urlForLog } from '../utils/prowlarr-url';
-import { detectNewznab, newznabIndexer, NotProwlarrError, searchNewznab, type NewznabServer } from './newznab';
+import { checkNewznabKey, detectNewznab, newznabIndexer, NotProwlarrError, searchNewznab, type NewznabServer } from './newznab';
 import { fallbackTitles, hasUsableResult, searchQueries } from './prowlarr-query-variations';
 import { newSearchStats, searchErrorMessage, type SearchStats } from '../utils/indexer-search-failures';
 
@@ -346,15 +346,20 @@ export class ProwlarrService {
    */
   async getIndexers(): Promise<Indexer[]> {
     try {
-      if (this.newznab) return [newznabIndexer(this.newznab)];
-      const response = await this.client.get('/indexer');
-      if (!Array.isArray(response.data)) throw new NotProwlarrError('Unexpected indexer reply');
-      return response.data;
+      if (!this.newznab) {
+        const response = await this.client.get('/indexer');
+        if (!Array.isArray(response.data)) throw new NotProwlarrError('Unexpected indexer reply');
+        return response.data;
+      }
     } catch (error) {
-      if (await this.useNewznab(error)) return [newznabIndexer(this.newznab!)];
-      logger.error('Failed to get indexers', { error: error instanceof Error ? error.message : String(error) });
-      throw new Error('Failed to get indexers from Prowlarr');
+      if (!(await this.useNewznab(error))) {
+        logger.error('Failed to get indexers', { error: error instanceof Error ? error.message : String(error) });
+        throw new Error('Failed to get indexers: check the server URL and API key');
+      }
     }
+    // Listing is what "Test Connection" does, so a refused key has to fail here
+    await checkNewznabKey(this.newznab!);
+    return [newznabIndexer(this.newznab!)];
   }
 
   /**
@@ -758,7 +763,7 @@ export async function getProwlarrService(): Promise<ProwlarrService> {
     const { baseUrl, apiKey } = await getProwlarrConnection();
 
     if (!apiKey) {
-      throw new Error('Prowlarr API key not configured');
+      throw new Error('Indexer server API key not configured');
     }
 
     prowlarrService = new ProwlarrService(baseUrl, apiKey);

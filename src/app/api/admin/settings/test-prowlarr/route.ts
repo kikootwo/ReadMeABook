@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
           kind: 'prowlarr',
           url,
           supplied: apiKey,
-          missingMessage: 'No stored API key found. Please re-enter your Prowlarr API key.',
+          missingMessage: 'No stored API key found. Please re-enter your indexer server API key.',
           loadSaved: savedProwlarrCredential,
         });
         if (!resolved.ok) {
@@ -66,7 +66,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
           {
             success: false,
-            error: error instanceof Error ? error.message : 'Failed to connect to Prowlarr',
+            error: error instanceof Error ? error.message : 'Failed to connect to the indexer server',
           },
           { status: 500 }
         );

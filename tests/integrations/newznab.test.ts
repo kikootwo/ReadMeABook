@@ -48,6 +48,11 @@ describe('Newznab backend', () => {
     expect(indexers).toEqual([expect.objectContaining({ id: 1, name: 'Example Indexer', protocol: 'usenet' })]);
   });
 
+  it('does not report a connection when the key is refused', async () => {
+    answer('<error code="100" description="Invalid API Key"/>');
+    await expect(new ProwlarrService(BASE, 'wrong').getIndexers()).rejects.toThrow('Invalid API Key');
+  });
+
   it('is also detected when the server answers 200 with something else', async () => {
     clientMock.get.mockResolvedValue({ data: '<error code="202"/>' });
     expect(await new ProwlarrService(BASE, 'secret').getIndexers()).toHaveLength(1);
@@ -95,12 +100,12 @@ describe('Newznab backend', () => {
 
   it('stays with Prowlarr when the server did not answer, or is not Newznab', async () => {
     clientMock.get.mockRejectedValue(new Error('down'));
-    await expect(new ProwlarrService(BASE, 'secret').getIndexers()).rejects.toThrow('Prowlarr');
+    await expect(new ProwlarrService(BASE, 'secret').getIndexers()).rejects.toThrow('check the server URL and API key');
     expect(axiosMock.get).not.toHaveBeenCalled();
 
     clientMock.get.mockRejectedValue(notFound);
     answer('', '<html></html>');
-    await expect(new ProwlarrService(BASE, 'secret').getIndexers()).rejects.toThrow('Prowlarr');
+    await expect(new ProwlarrService(BASE, 'secret').getIndexers()).rejects.toThrow('check the server URL and API key');
   });
 
   it('names the NZB after the release for t=get links only', () => {
