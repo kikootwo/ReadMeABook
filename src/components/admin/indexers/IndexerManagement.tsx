@@ -238,8 +238,8 @@ export function IndexerManagement({
         {!loading && fetchedIndexers.length === 0 && !error && (
           <div className="text-sm text-gray-500 dark:text-gray-400 py-6 text-center border border-dashed border-gray-300 dark:border-gray-600 rounded-lg">
             {prowlarrUrl && prowlarrApiKey
-              ? 'Click "Fetch Indexers" to load available indexers from Prowlarr.'
-              : 'Enter Prowlarr URL and API key above, then fetch indexers.'}
+              ? `Click "${configuredIndexers.length > 0 ? 'Refresh' : 'Fetch'} Indexers" to load the available indexers.`
+              : 'Enter the server URL and API key above, then fetch indexers.'}
           </div>
         )}
         </fieldset>
@@ -255,7 +255,7 @@ export function IndexerManagement({
           <div className="text-sm text-gray-500 dark:text-gray-400 py-8 text-center border border-dashed border-gray-300 dark:border-gray-600 rounded-lg">
             <p className="mb-2">No indexers configured yet</p>
             <p className="text-xs">
-              Fetch indexers from Prowlarr and click "Add" to configure them.
+              Fetch indexers from your server and click "Add" to configure them.
             </p>
           </div>
         ) : (

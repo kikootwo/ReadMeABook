@@ -53,7 +53,7 @@ export function ProwlarrStep({
     setErrorMessage(null);
 
     if (!prowlarrUrl || !prowlarrApiKey) {
-      setErrorMessage('Please enter Prowlarr URL and API key');
+      setErrorMessage('Please enter the indexer server URL and API key');
       return;
     }
 
@@ -69,17 +69,17 @@ export function ProwlarrStep({
     <div className="space-y-6">
       <div>
         <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100">
-          Configure Prowlarr
+          Configure Indexer Server
         </h2>
         <p className="text-gray-600 dark:text-gray-400 mt-2">
-          Connect to Prowlarr to search for audiobooks across multiple indexers.
+          Connect to Prowlarr, NZBHydra2 or a Newznab indexer to search for audiobooks.
         </p>
       </div>
 
       <div className="space-y-4">
         <div>
           <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-            Prowlarr URL
+            Server URL
           </label>
           <Input
             type="url"
@@ -88,7 +88,7 @@ export function ProwlarrStep({
             onChange={(e) => onUpdate('prowlarrUrl', e.target.value)}
           />
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            The URL where Prowlarr is running (include port)
+            Prowlarr or NZBHydra2 address with port, or your Newznab indexer’s URL
           </p>
         </div>
 
@@ -98,12 +98,12 @@ export function ProwlarrStep({
           </label>
           <Input
             type="password"
-            placeholder="Enter your Prowlarr API key"
+            placeholder="Enter the API key"
             value={prowlarrApiKey}
             onChange={(e) => onUpdate('prowlarrApiKey', e.target.value)}
           />
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            Find this in Prowlarr Settings → General → Security → API Key
+            Prowlarr: Settings → General → Security. NZBHydra2: Config → Main. Newznab indexer: your account page.
           </p>
         </div>
 

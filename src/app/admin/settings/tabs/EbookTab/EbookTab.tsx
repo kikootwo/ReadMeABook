@@ -180,7 +180,7 @@ export function EbookTab({ ebook, onChange, onSuccess, onError, markAsSaved }: E
                 Enable Indexer Search
               </label>
               <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-                Search for e-books via Prowlarr indexers (torrent/NZB sources).
+                Search for e-books via your indexers (torrent/NZB sources).
               </p>
             </div>
           </div>

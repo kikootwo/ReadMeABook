@@ -46,7 +46,7 @@ describe('ProwlarrStep', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
 
-    expect(screen.getByText('Please enter Prowlarr URL and API key')).toBeInTheDocument();
+    expect(screen.getByText('Please enter the indexer server URL and API key')).toBeInTheDocument();
     expect(onNext).not.toHaveBeenCalled();
   });
 

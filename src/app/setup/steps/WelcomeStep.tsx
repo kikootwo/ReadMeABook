@@ -77,9 +77,9 @@ export function WelcomeStep({ onNext }: WelcomeStepProps) {
               />
             </svg>
             <div>
-              <strong className="text-gray-900 dark:text-gray-100">Prowlarr</strong>
+              <strong className="text-gray-900 dark:text-gray-100">Indexer server</strong>
               <p className="text-sm text-gray-600 dark:text-gray-400">
-                Indexer aggregator for searching torrents and usenet (URL and API key)
+                Prowlarr, NZBHydra2 or a Newznab indexer (URL and API key)
               </p>
             </div>
           </li>

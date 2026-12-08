@@ -77,7 +77,7 @@ async function openIndexersTab() {
 }
 
 const FLAG_RULES = JSON.stringify([{ name: 'freeleech', modifier: 10 }]);
-const lockedNote = () => screen.queryByText(/could not be loaded from Prowlarr, so they cannot be edited yet/);
+const lockedNote = () => screen.queryByText(/could not be loaded from the indexer server, so they cannot be edited yet/);
 
 describe('Indexers tab while the saved list is not loaded', () => {
   beforeEach(() => {
@@ -139,7 +139,7 @@ describe('Indexers tab while the saved list is not loaded', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Keep saved indexers' }));
 
     // Tested without clearing: still not loaded, nothing removed
-    expect(await screen.findByText(/Connected to Prowlarr\. Found 1 indexers\. Save to load your saved indexers from the new address\./, {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText(/Connected\. Found 1 indexers\. Save to load your saved indexers from the new address\./, {}, { timeout: 5000 })).toBeInTheDocument();
     expect(lockedNote()).toBeInTheDocument();
     // No reload through the old address (it would only fail again and post a second load-failure banner)
     const indexerGets = () => fetchWithAuthMock.mock.calls.filter(
@@ -153,7 +153,7 @@ describe('Indexers tab while the saved list is not loaded', () => {
     bridge.savedListFails = false;
     fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }));
 
-    expect(await screen.findByText('Settings saved. Indexers loaded from Prowlarr.', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText('Settings saved. Indexers loaded.', {}, { timeout: 5000 })).toBeInTheDocument();
     expect(await screen.findByText('Configured Indexers (1)', {}, { timeout: 5000 })).toBeInTheDocument();
     expect(lockedNote()).not.toBeInTheDocument();
     expect(configStore.get('prowlarr_indexers')).toBe(saved);

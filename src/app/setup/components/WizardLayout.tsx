@@ -27,7 +27,7 @@ export function WizardLayout({ currentStep, totalSteps, children, backendMode = 
       steps.push(
         { number: 3, title: 'Admin' },
         { number: 4, title: 'Plex' },
-        { number: 5, title: 'Prowlarr' },
+        { number: 5, title: 'Indexers' },
         { number: 6, title: 'Download' },
         { number: 7, title: 'Paths' },
         { number: 8, title: 'BookDate' },
@@ -50,7 +50,7 @@ export function WizardLayout({ currentStep, totalSteps, children, backendMode = 
       }
 
       steps.push(
-        { number: stepNumber++, title: 'Prowlarr' },
+        { number: stepNumber++, title: 'Indexers' },
         { number: stepNumber++, title: 'Download' },
         { number: stepNumber++, title: 'Paths' },
         { number: stepNumber++, title: 'BookDate' },

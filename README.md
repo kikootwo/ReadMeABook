@@ -80,7 +80,7 @@ ReadMeABook (RMAB) is a self-hosted request manager and downloader for audiobook
 
 - Docker on amd64 or arm64
 - Plex Media Server or Audiobookshelf, with an audiobook library. A Plex audiobook library must use the [Audnexus](https://github.com/djdembeck/Audnexus.bundle) metadata agent: RMAB matches books by the Audible ID it adds. Agents that add none, such as Personal Media, leave requests stuck at Downloaded.
-- Prowlarr
+- Prowlarr. For Usenet only, an NZBHydra2 or Newznab indexer URL works instead
 - A download client: qBittorrent, Transmission or Deluge for torrents, SABnzbd or NZBGet for Usenet. You can run one of each side by side.
 
 ### Quick start
@@ -148,7 +148,7 @@ The wizard walks you through it, testing each connection as you go:
 2. **Accounts and library:**
    - Plex: create the admin account, then connect Plex and pick your audiobook library. That library has to use the Audnexus agent, with the same Audible region.
    - Audiobookshelf: connect with an API token and pick the library, then choose how people sign in (OIDC, local accounts or both).
-3. **Prowlarr:** URL and API key, then choose indexers with a priority, seeding time and RSS setting for each.
+3. **Indexers:** Prowlarr (or NZBHydra2 / Newznab) URL and API key, then choose indexers with a priority, seeding time and RSS setting for each.
 4. **Download clients:** add your torrent and/or Usenet client.
 5. **Paths:** the download and media folders as RMAB sees them (defaults `/downloads` and `/media/audiobooks`), the folder template, and the tagging, Plex rename and chapter merge options. The media folder has to be the one your Plex or Audiobookshelf library reads from.
 6. **BookDate:** optional, can be skipped.

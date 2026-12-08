@@ -10,6 +10,7 @@ import { DOWNLOAD_CLIENT_TIMEOUT, PROWLARR_SEARCH_TIMEOUT } from '../constants/d
 import { TorrentResult } from '../utils/ranking-algorithm';
 import { RMABLogger } from '../utils/logger';
 import { foreignProxyLinkOrigins, parseProwlarrBase, urlForLog } from '../utils/prowlarr-url';
+import { detectNewznab, newznabIndexer, NotProwlarrError, searchNewznab, type NewznabServer } from './newznab';
 import { fallbackTitles, hasUsableResult, searchQueries } from './prowlarr-query-variations';
 import { newSearchStats, searchErrorMessage, type SearchStats } from '../utils/indexer-search-failures';
 
@@ -98,6 +99,7 @@ export class ProwlarrService {
   private baseUrl: string;
   private apiKey: string;
   private defaultCategory = 3030; // Audiobooks category
+  private newznab: NewznabServer | null = null; // Set when the configured server is not Prowlarr
 
   constructor(baseUrl: string, apiKey: string) {
     this.baseUrl = baseUrl.replace(/\/$/, ''); // Remove trailing slash
@@ -134,6 +136,44 @@ export class ProwlarrService {
     });
   }
 
+  /** After a failed Prowlarr call: switch to the Newznab backend if that is what answered. */
+  private async useNewznab(error: unknown): Promise<boolean> {
+    if (!this.newznab) {
+      this.newznab = await detectNewznab(error, this.baseUrl, this.apiKey);
+      if (this.newznab) logger.info(`The configured server (${this.newznab.name}) speaks Newznab, not Prowlarr`);
+    }
+    return this.newznab !== null;
+  }
+
+  private searchNewznabServer(server: NewznabServer, categories: number[], query?: string): Promise<TorrentResult[]> {
+    return searchNewznab(server, { query, categories, metadata: (title) => this.extractMetadata(title) });
+  }
+
+  /** Protocol, seeder and count filters shared by both backends. */
+  private async applyFilters(results: TorrentResult[], query: string, filters?: SearchFilters): Promise<TorrentResult[]> {
+    // Filter by protocol based on configured download client
+    let filtered = await this.filterByProtocol(results);
+
+    // Apply additional filters
+
+    if (filters?.minSeeders) {
+      // Only apply seeder filter to torrent results (NZB results don't have seeders)
+      filtered = filtered.filter((r) => {
+        // Skip filter for NZB results (undefined seeders)
+        if (r.seeders === undefined) return true;
+        return r.seeders >= (filters.minSeeders || 0);
+      });
+    }
+
+    if (filters?.maxResults) {
+      filtered = filtered.slice(0, filters.maxResults);
+    }
+
+    logger.info(`Search for "${query}" returned ${filtered.length} results`);
+
+    return filtered;
+  }
+
   /**
    * Search for audiobooks across configured indexers
    * If indexerIds is provided, only searches those indexers
@@ -154,6 +194,11 @@ export class ProwlarrService {
         categoriesToSearch = [this.defaultCategory];
       }
 
+      if (this.newznab) {
+        const found = await this.searchNewznabServer(this.newznab, categoriesToSearch, query);
+        return await this.applyFilters(found, query, filters);
+      }
+
       const params: Record<string, any> = {
         query,
         type: 'search',
@@ -168,6 +213,7 @@ export class ProwlarrService {
       }
 
       const response = await this.client.get('/search', { params, timeout: PROWLARR_SEARCH_TIMEOUT });
+      if (!Array.isArray(response.data)) throw new NotProwlarrError('Unexpected search reply');
       logger.info(` Raw API response: ${response.data.length} results`);
 
       // Debug: Log first raw result to see structure and protocol field
@@ -202,28 +248,9 @@ export class ProwlarrService {
         .filter((result: TorrentResult | null) => result !== null) as TorrentResult[];
       this.logForeignProxyLinks(results);
 
-      // Filter by protocol based on configured download client
-      let filtered = await this.filterByProtocol(results);
-
-      // Apply additional filters
-
-      if (filters?.minSeeders) {
-        // Only apply seeder filter to torrent results (NZB results don't have seeders)
-        filtered = filtered.filter((r) => {
-          // Skip filter for NZB results (undefined seeders)
-          if (r.seeders === undefined) return true;
-          return r.seeders >= (filters.minSeeders || 0);
-        });
-      }
-
-      if (filters?.maxResults) {
-        filtered = filtered.slice(0, filters.maxResults);
-      }
-
-      logger.info(`Search for "${query}" returned ${filtered.length} results`);
-
-      return filtered;
+      return await this.applyFilters(results, query, filters);
     } catch (error) {
+      if (!this.newznab && (await this.useNewznab(error))) return this.search(query, filters);
       logger.error('Search failed', { error: error instanceof Error ? error.message : String(error) });
       throw new Error(
         `Failed to search Prowlarr: ${error instanceof Error ? error.message : 'Unknown error'}`
@@ -319,9 +346,12 @@ export class ProwlarrService {
    */
   async getIndexers(): Promise<Indexer[]> {
     try {
+      if (this.newznab) return [newznabIndexer(this.newznab)];
       const response = await this.client.get('/indexer');
+      if (!Array.isArray(response.data)) throw new NotProwlarrError('Unexpected indexer reply');
       return response.data;
     } catch (error) {
+      if (await this.useNewznab(error)) return [newznabIndexer(this.newznab!)];
       logger.error('Failed to get indexers', { error: error instanceof Error ? error.message : String(error) });
       throw new Error('Failed to get indexers from Prowlarr');
     }
@@ -332,9 +362,12 @@ export class ProwlarrService {
    */
   async testConnection(): Promise<boolean> {
     try {
-      await this.client.get('/health');
+      const response = await this.client.get('/health');
+      // Prowlarr answers with a list; a Newznab server may answer 200 with something else
+      if (response && !Array.isArray(response.data)) await this.useNewznab(new NotProwlarrError('Unexpected health reply'));
       return true;
     } catch (error) {
+      if (await this.useNewznab(error)) return true;
       logger.error('Connection test failed', { error: error instanceof Error ? error.message : String(error) });
       return false;
     }
@@ -360,6 +393,8 @@ export class ProwlarrService {
    */
   async getRssFeed(indexerId: number): Promise<TorrentResult[]> {
     try {
+      if (this.newznab) return await this.searchNewznabServer(this.newznab, [this.defaultCategory]);
+
       // Prowlarr RSS endpoint: /{indexerId}/api?apikey={key}&t=search&cat=3030
       const rssUrl = `${this.baseUrl}/${indexerId}/api`;
 
@@ -453,6 +488,7 @@ export class ProwlarrService {
 
       return results;
     } catch (error) {
+      if (!this.newznab && (await this.useNewznab(error))) return this.getRssFeed(indexerId);
       logger.error(`Failed to get RSS feed for indexer ${indexerId}`, { error: error instanceof Error ? error.message : String(error) });
       throw new Error(`Failed to get RSS feed: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }

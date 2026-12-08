@@ -28,8 +28,8 @@ export interface IndexerSavePlan {
 
 const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 
-const LOAD_FAILED_TEXT = 'Failed to load indexers. Check your Prowlarr settings.';
-const LOAD_ERROR_TEXT = 'Failed to load Prowlarr indexers. Check your Prowlarr URL and API key.';
+const LOAD_FAILED_TEXT = 'Failed to load indexers. Check your indexer server settings.';
+const LOAD_ERROR_TEXT = 'Failed to load indexers. Check the server URL and API key.';
 
 /** True for the banner a failed indexer load posts (cleared once a connection test succeeds). */
 export const isIndexerLoadFailureMessage = (message: Message | null): boolean =>

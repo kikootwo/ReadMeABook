@@ -18,7 +18,7 @@ import { MAX_MAGNET_BODY_BYTES } from '@/lib/constants/download-source';
 export const DEFAULT_ANNAS_ARCHIVE_BASE_URL = 'https://annas-archive.gl';
 
 export const UNTRUSTED_DOWNLOAD_URL_MESSAGE =
-  'Download URL must be a magnet link or a download link from the configured Prowlarr server';
+  'Download URL must be a magnet link or a download link from the configured indexer server';
 
 const MD5_PATTERN = /^[a-f0-9]{32}$/i;
 

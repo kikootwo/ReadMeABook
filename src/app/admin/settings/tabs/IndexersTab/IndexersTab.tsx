@@ -34,8 +34,8 @@ interface IndexersTabProps {
 }
 
 const LOCKED_NOTE =
-  'Your saved indexers could not be loaded from Prowlarr, so they cannot be edited yet (saving now would overwrite them). ' +
-  'Click "Test Connection" once Prowlarr is reachable to load them.';
+  'Your saved indexers could not be loaded from the indexer server, so they cannot be edited yet (saving now would overwrite them). ' +
+  'Click "Test Connection" once the server is reachable to load them.';
 
 export function IndexersTab({
   settings,
@@ -87,13 +87,13 @@ export function IndexersTab({
           Indexer Configuration
         </h2>
         <p className="text-gray-600 dark:text-gray-400 mb-6">
-          Configure your Prowlarr connection and manage which indexers to use with priority and seeding time.
+          Connect to Prowlarr, NZBHydra2 or a Newznab indexer, and manage which indexers to use with priority and seeding time.
         </p>
       </div>
 
       <div>
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-          Prowlarr Server URL
+          Server URL
         </label>
         <Input
           type="url"
@@ -111,7 +111,7 @@ export function IndexersTab({
 
       <div>
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-          Prowlarr API Key
+          API Key
         </label>
         <Input
           type="password"
@@ -126,7 +126,7 @@ export function IndexersTab({
           placeholder="Enter API key"
         />
         <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-          Found in Prowlarr Settings &rarr; General &rarr; Security &rarr; API Key
+          Prowlarr: Settings &rarr; General &rarr; Security. NZBHydra2: Config &rarr; Main. Newznab indexer: your account page.
         </p>
       </div>
 
@@ -268,16 +268,16 @@ export function IndexersTab({
         isOpen={showConnectionChangeConfirm}
         onClose={cancelConnectionChange}
         onConfirm={confirmConnectionChange}
-        title="Prowlarr Connection Change"
-        // The list could not be loaded: most often Prowlarr just moved, so offer to keep it
+        title="Indexer Server Change"
+        // The list could not be loaded: most often the server just moved, so offer to keep it
         secondaryText={indexersLoaded ? undefined : 'Keep saved indexers'}
         onSecondary={indexersLoaded ? undefined : keepIndexersOnConnectionChange}
         message={indexersLoaded
-          ? `Changing your Prowlarr connection will remove your ${configuredIndexersCount} configured indexer${configuredIndexersCount === 1 ? '' : 's'}. Indexer IDs are specific to each Prowlarr instance, so existing configurations cannot be preserved. You will need to re-add indexers from the new instance after saving.`
-          : 'Your saved indexers could not be loaded, so they are not shown. If this is the same Prowlarr at a new address, '
+          ? `Changing your indexer server will remove your ${configuredIndexersCount} configured indexer${configuredIndexersCount === 1 ? '' : 's'}. Indexer IDs are specific to each server, so existing configurations cannot be preserved. You will need to re-add indexers from the new server after saving.`
+          : 'Your saved indexers could not be loaded, so they are not shown. If this is the same server at a new address, '
             + 'choose "Keep saved indexers": they are loaded from the new address after you save. If it is a different '
-            + 'Prowlarr instance, choose "Continue" to remove them (indexer IDs are specific to each instance) and re-add '
-            + 'indexers from the new instance. Flag rules are kept either way.'}
+            + 'server, choose "Continue" to remove them (indexer IDs are specific to each instance) and re-add '
+            + 'indexers from the new server. Flag rules are kept either way.'}
         confirmText="Continue"
         cancelText="Cancel"
         variant="danger"

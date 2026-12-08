@@ -140,7 +140,7 @@ export const saveTabSettings = async (
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(settings.prowlarr),
       }).then(res => {
-        if (!res.ok) throw new Error('Failed to save Prowlarr settings');
+        if (!res.ok) throw new Error('Failed to save indexer server settings');
       });
 
       // Save indexer configuration and flag configs only when the plan says so: never from a list

@@ -3,7 +3,8 @@
  * Documentation: documentation/phase3/download-clients.md
  *
  * Pure helpers. The Prowlarr API key may only travel to the configured
- * Prowlarr origin, and only on its proxy-download path (`/{indexerId}/download`).
+ * Prowlarr origin, and only on its proxy-download path (`/{indexerId}/download`),
+ * or the `api?t=get&id=` call when a Newznab server is configured instead.
  */
 
 import { REDACTED_VALUE } from '@/lib/constants/download-source';
@@ -54,8 +55,23 @@ function userinfoOf(url: URL): string {
   return `${url.username}${url.password ? `:${url.password}` : ''}@`;
 }
 
+/**
+ * `/api` (or '' when the base path already ends in `/api`) of a Newznab download:
+ * `t=get` with an id and nothing else besides the key. Null otherwise.
+ */
+function newznabSuffix(url: URL, base: ProwlarrBase): string | null {
+  const params = [...url.searchParams.keys()];
+  if (url.searchParams.get('t') !== 'get' || !url.searchParams.get('id')) return null;
+  if (params.some((p) => p !== 't' && p !== 'id' && p !== 'apikey') || new Set(params).size !== params.length) return null;
+  const prefix = base.basePath.toLowerCase();
+  const suffix = prefix.endsWith('/api') ? '' : '/api';
+  return url.pathname.toLowerCase() === `${prefix}${suffix}` ? suffix : null;
+}
+
 /** `/{indexerId}/download` after the base path (base path compared case-insensitively), or null. */
 function downloadSuffix(url: URL, base: ProwlarrBase): string | null {
+  const newznab = newznabSuffix(url, base);
+  if (newznab !== null) return newznab;
   const prefix = base.basePath.toLowerCase();
   if (!url.pathname.toLowerCase().startsWith(`${prefix}/`)) return null;
   const rest = url.pathname.slice(prefix.length);
@@ -139,7 +155,7 @@ export function toConfiguredProwlarrUrl(
   const parsed = parseHttpUrl(url);
   if (!parsed) return null;
   const suffix = configuredSuffix(parsed, base) ?? proxyLinkSuffix(parsed);
-  if (!suffix) return null;
+  if (suffix === null) return null;
   const userinfo = options.withCredentials ? base.userinfo : '';
   return `${base.protocol}//${userinfo}${base.host}${base.basePath}${suffix}${parsed.search}${parsed.hash}`;
 }

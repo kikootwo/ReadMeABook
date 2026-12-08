@@ -74,7 +74,7 @@ export function useIndexersSettings({
           onClearIndexers();
           setTestResult({
             success: true,
-            message: `Connected to Prowlarr. Found ${data.indexers?.length || 0} indexers. Previous indexer configurations have been removed — please re-add indexers from the new instance.`,
+            message: `Connected. Found ${data.indexers?.length || 0} indexers. Previous indexer configurations have been removed — please re-add indexers from the new server.`,
           });
         } else {
           // The saved list is read through the SAVED connection: with an unsaved new URL or key,
@@ -82,7 +82,7 @@ export function useIndexersSettings({
           const connectionUnsaved = hasConnectionChanged();
           setTestResult({
             success: true,
-            message: `Connected to Prowlarr. Found ${data.indexers?.length || 0} indexers`
+            message: `Connected. Found ${data.indexers?.length || 0} indexers`
               + (connectionUnsaved && !indexersLoaded ? '. Save to load your saved indexers from the new address.' : ''),
           });
 

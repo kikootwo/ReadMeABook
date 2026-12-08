@@ -33,8 +33,8 @@ import { parseArrayToCommaSeparated, saveTabSettings, validateAuthSettings, getT
 
 // Saved while the indexer list was not loaded: nothing the admin could edit was lost (editing is locked)
 const INDEXERS_NOT_LOADED_MESSAGE =
-  'Settings saved. Your saved indexers could not be loaded from Prowlarr, so they were left as they are. ' +
-  'Click "Test Connection" on this tab once Prowlarr is reachable to edit them.';
+  'Settings saved. Your saved indexers could not be loaded from the indexer server, so they were left as they are. ' +
+  'Click "Test Connection" on this tab once the server is reachable to edit them.';
 const INDEXERS_STILL_LOADING_MESSAGE = 'Settings saved. The indexer list was still loading, so the saved indexers were left as they are.';
 
 const loadingScreen = (
@@ -148,7 +148,7 @@ function AdminSettingsContent() {
         // Connection and options saved; the saved indexers were left as they are.
         // A new connection may reach Prowlarr now: try loading the list from it.
         if (connectionChanged && (await fetchIndexers())) {
-          setMessage({ type: 'success', text: 'Settings saved. Indexers loaded from Prowlarr.', autoClear: true });
+          setMessage({ type: 'success', text: 'Settings saved. Indexers loaded.', autoClear: true });
           return;
         }
         setMessage({ type: 'success', text: loadAttempted ? INDEXERS_NOT_LOADED_MESSAGE : INDEXERS_STILL_LOADING_MESSAGE });
@@ -353,7 +353,7 @@ function AdminSettingsContent() {
               {!currentTabValidation && hasUnsavedChanges && (
                 <p className="text-sm text-gray-500 dark:text-gray-400 self-center">
                   {activeTab === 'prowlarr'
-                    ? 'Please test the Prowlarr connection before saving'
+                    ? 'Please test the indexer server connection before saving'
                     : activeTab === 'paths' && pathsPlacementConflict(settings)
                       ? pathsPlacementConflict(settings)
                       : 'Please test the connection before saving'}
