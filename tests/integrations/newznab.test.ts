@@ -4,6 +4,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { newznabNzbName } from '@/lib/integrations/newznab';
 import { ProwlarrService } from '@/lib/integrations/prowlarr.service';
 import { isProwlarrDownloadUrl, parseProwlarrBase, toConfiguredProwlarrUrl } from '@/lib/utils/prowlarr-url';
 
@@ -100,6 +101,12 @@ describe('Newznab backend', () => {
     clientMock.get.mockRejectedValue(notFound);
     answer('', '<html></html>');
     await expect(new ProwlarrService(BASE, 'secret').getIndexers()).rejects.toThrow('Prowlarr');
+  });
+
+  it('names the NZB after the release for t=get links only', () => {
+    expect(newznabNzbName(`${BASE}/api?t=get&id=1`, 'Author - Book: One/Two')).toBe('Author - Book  One Two.nzb');
+    expect(newznabNzbName(`${BASE}/api?t=get&id=1`)).toBeNull();
+    expect(newznabNzbName(`${BASE}/1/download?link=x`, 'Book')).toBeNull();
   });
 
   it('trusts only t=get links on the configured server', () => {

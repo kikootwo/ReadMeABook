@@ -10,6 +10,7 @@ import FormData from 'form-data';
 import { RMABLogger } from '@/lib/utils/logger';
 import { fetchDownloadSource, type SourceAuth } from '@/lib/integrations/download-source';
 import { urlForLog } from '@/lib/utils/prowlarr-url';
+import { newznabNzbName } from './newznab';
 import { PathMapper, PathMappingConfig } from '@/lib/utils/path-mapper';
 import { findCategory } from '@/lib/utils/download-category';
 import { parseSabCategories, sabCategoryFolder } from './sabnzbd-categories';
@@ -555,7 +556,7 @@ export class SABnzbdService implements IDownloadClient {
       logger.info(`Downloaded NZB file: ${nzbBuffer.length} bytes`);
 
       // Extract filename from Content-Disposition header, URL path, or use fallback
-      filename = this.extractNZBFilename(url, source.headers['content-disposition'] as string | undefined);
+      filename = this.extractNZBFilename(url, source.headers['content-disposition'] as string | undefined, options?.releaseTitle);
     } catch (error) {
       if (axios.isAxiosError(error)) {
         const status = error.response?.status;
@@ -662,7 +663,7 @@ export class SABnzbdService implements IDownloadClient {
    * Extract a usable filename for the NZB upload.
    * Tries Content-Disposition header first, then URL path, then falls back to a default.
    */
-  private extractNZBFilename(url: string, contentDisposition?: string): string {
+  private extractNZBFilename(url: string, contentDisposition?: string, releaseTitle?: string): string {
     // Try Content-Disposition header (e.g., 'attachment; filename="My.Audiobook.nzb"')
     if (contentDisposition) {
       const match = contentDisposition.match(/filename[*]?=(?:UTF-8''|"?)([^";]+)/i);
@@ -674,6 +675,9 @@ export class SABnzbdService implements IDownloadClient {
         }
       }
     }
+
+    const newznabName = newznabNzbName(url, releaseTitle);
+    if (newznabName) return newznabName;
 
     // Try extracting from URL path (before query params)
     try {

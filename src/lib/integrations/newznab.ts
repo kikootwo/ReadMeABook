@@ -158,3 +158,13 @@ export async function searchNewznab(
 
   return results;
 }
+
+/**
+ * Job name for a `t=get` link served without a file name: the release title, as the
+ * link's own path ends in `api` for every release. Null for other links.
+ */
+export function newznabNzbName(url: string, releaseTitle?: string): string | null {
+  if (!releaseTitle || !/\/api\?(?:.*&)?t=get(?:&|$)/i.test(url)) return null;
+  const name = releaseTitle.replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').trim().slice(0, 150);
+  return name ? `${name}.nzb` : null;
+}

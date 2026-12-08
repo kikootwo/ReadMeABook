@@ -15,6 +15,8 @@ Entered in the same URL and API key fields as Prowlarr (`prowlarr_url`, `prowlar
 - **Release id:** `id`/`guid` in the item's link, else `newznab:attr guid`, else last segment of `guid`
 - **Download link:** `{root}/api?t=get&id={id}`, stored without the key; the fetcher adds it
 
+- **Job name:** without `Content-Disposition`, the release title (SABnzbd and NZBGet)
+
 ## Trust rule
 `prowlarr-url.ts` accepts, on the configured origin and base path only: `api?t=get&id=` with no other parameter than `apikey`.
 

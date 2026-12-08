@@ -26,6 +26,7 @@ import {
   QueuedJobMatch,
   QueuedDeleteResult,
 } from '../interfaces/download-client.interface';
+import { newznabNzbName } from './newznab';
 
 const logger = RMABLogger.create('NZBGet');
 
@@ -261,7 +262,7 @@ export class NZBGetService implements IDownloadClient {
         nzbBuffer = zlib.gunzipSync(nzbBuffer);
         logger.info(`Decompressed NZB file: ${nzbBuffer.length} bytes`);
       }
-      filename = this.extractNZBFilename(url, source.headers['content-disposition'] as string | undefined);
+      filename = this.extractNZBFilename(url, source.headers['content-disposition'] as string | undefined, options?.releaseTitle);
     } catch (error) {
       if (axios.isAxiosError(error)) {
         const status = error.response?.status;
@@ -848,7 +849,7 @@ export class NZBGetService implements IDownloadClient {
    * Extract a usable filename for the NZB upload.
    * Tries Content-Disposition header first, then URL path, then falls back to a default.
    */
-  private extractNZBFilename(url: string, contentDisposition?: string): string {
+  private extractNZBFilename(url: string, contentDisposition?: string, releaseTitle?: string): string {
     if (contentDisposition) {
       const match = contentDisposition.match(/filename[*]?=(?:UTF-8''|"?)([^";]+)/i);
       if (match?.[1]) {
@@ -858,6 +859,9 @@ export class NZBGetService implements IDownloadClient {
         }
       }
     }
+
+    const newznabName = newznabNzbName(url, releaseTitle);
+    if (newznabName) return newznabName;
 
     try {
       const urlPath = new URL(url).pathname;
