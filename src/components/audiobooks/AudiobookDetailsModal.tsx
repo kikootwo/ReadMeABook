@@ -55,6 +55,8 @@ interface AudiobookDetailsModalProps {
   requestExplicit?: boolean;
   hideRequestActions?: boolean;
   hasReportedIssue?: boolean;
+  /** Library item the card links to; Report Issue sends it (a card owned through another edition, #639) */
+  plexGuid?: string | null;
   aiReason?: string | null;
   /** Optional admin action buttons (Approve / Search / Deny) rendered as a second row in the action bar */
   adminActions?: React.ReactNode;
@@ -107,6 +109,7 @@ export function AudiobookDetailsModal({
   requestExplicit = false,
   hideRequestActions = false,
   hasReportedIssue = false,
+  plexGuid = null,
   aiReason = null,
   adminActions,
 }: AudiobookDetailsModalProps) {
@@ -925,6 +928,7 @@ export function AudiobookDetailsModal({
           bookTitle={audiobook.title}
           bookAuthor={audiobook.author}
           coverArtUrl={audiobook.coverArtUrl}
+          plexGuid={plexGuid}
         />
       )}
 

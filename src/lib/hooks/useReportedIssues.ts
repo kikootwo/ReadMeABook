@@ -24,7 +24,7 @@ export function useReportIssue() {
   const reportIssue = async (
     asin: string,
     reason: string,
-    metadata?: { title?: string; author?: string; coverArtUrl?: string }
+    metadata?: { title?: string; author?: string; coverArtUrl?: string; plexGuid?: string }
   ) => {
     if (!accessToken) throw new Error('Not authenticated');
 

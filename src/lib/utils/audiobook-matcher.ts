@@ -9,6 +9,7 @@
 import { prisma } from '@/lib/db';
 import { LibraryItem } from '@/lib/services/library';
 import { getSiblingAsins } from '@/lib/services/works.service';
+import type { OwningLibraryItem } from '@/lib/services/reported-issue.service';
 import { type CardEditions, markOwnedViaEditions } from './collapsed-card-editions';
 import { RMABLogger } from './logger';
 
@@ -184,7 +185,12 @@ export async function enrichAudiobooksWithMatches(
     }
   }
 
-  if (editions) await markOwnedViaEditions(results, editions);
+  // Card ASIN -> its own library item (direct match): a report lands on the book linked to that item first
+  const ownItemByCard = new Map(results.filter((r) => r.plexGuid).map((r) => [r.asin, r.plexGuid as string]));
+
+  // Card ASIN -> the library item that owns it through another edition or a works sibling: a report
+  // from that card is recorded against the item (#639), so its issue state shows on the card
+  const libraryItemByCard = editions ? await markOwnedViaEditions(results, editions) : new Map<string, OwningLibraryItem>();
 
   // Works-table sibling expansion: check if unmatched ASINs have siblings in the library
   try {
@@ -219,6 +225,7 @@ export async function enrichAudiobooksWithMatches(
               );
               (result as any).isAvailable = true;
               (result as any).plexGuid = libMatch?.plexGuid || null;
+              if (libMatch?.asin) libraryItemByCard.set(result.asin, { asin: libMatch.asin, plexGuid: libMatch.plexGuid });
             }
           }
 
@@ -318,7 +325,7 @@ export async function enrichAudiobooksWithMatches(
 
   // Enrich with reported issue status
   const { getOpenIssuesByAsins } = await import('@/lib/services/reported-issue.service');
-  const asinsWithIssues = await getOpenIssuesByAsins(asins);
+  const asinsWithIssues = await getOpenIssuesByAsins(asins, libraryItemByCard, ownItemByCard);
   for (const result of results) {
     (result as any).hasReportedIssue = asinsWithIssues.has(result.asin);
   }

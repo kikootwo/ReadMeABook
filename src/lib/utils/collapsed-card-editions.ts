@@ -10,6 +10,7 @@
 
 import { prisma } from '@/lib/db';
 import { getSiblingAsins } from '@/lib/services/works.service';
+import type { OwningLibraryItem } from '@/lib/services/reported-issue.service';
 import type { DedupGroup } from './deduplicate-audiobooks';
 import { RMABLogger } from './logger';
 
@@ -45,11 +46,13 @@ interface MatchedCard {
 
 /**
  * Catalog views: an unmatched card becomes available when a merged edition (else a works sibling
- * of one) is in the library; `plexGuid` follows that library item. Best-effort: on error nothing changes.
+ * of one) is in the library; `plexGuid` follows that library item. Returns card ASIN -> that
+ * library item (its issue state, #639). Best-effort: on error nothing changes.
  */
-export async function markOwnedViaEditions(cards: MatchedCard[], editions: CardEditions): Promise<void> {
+export async function markOwnedViaEditions(cards: MatchedCard[], editions: CardEditions): Promise<Map<string, OwningLibraryItem>> {
+  const libraryItemByCard = new Map<string, OwningLibraryItem>();
   const pending = cards.filter((card) => !card.isAvailable && editions.has(card.asin));
-  if (pending.length === 0) return;
+  if (pending.length === 0) return libraryItemByCard;
 
   try {
     const merged = [...new Set(pending.flatMap((card) => editions.get(card.asin)!))];
@@ -61,19 +64,21 @@ export async function markOwnedViaEditions(cards: MatchedCard[], editions: CardE
       where: { asin: { in: [...candidates] } },
       select: { asin: true, plexGuid: true },
     });
-    const guidByAsin = new Map<string, string>();
+    const itemByAsin = new Map<string, { asin: string; plexGuid: string }>();
     for (const item of items) {
-      if (item.asin && !guidByAsin.has(item.asin.toLowerCase())) guidByAsin.set(item.asin.toLowerCase(), item.plexGuid);
+      if (item.asin && !itemByAsin.has(item.asin.toLowerCase())) itemByAsin.set(item.asin.toLowerCase(), { asin: item.asin, plexGuid: item.plexGuid });
     }
 
     for (const card of pending) {
       const cardEditions = editions.get(card.asin)!;
       // Merged editions first, then their works siblings
       const order = [...cardEditions, ...cardEditions.flatMap((asin) => siblings.get(asin) ?? [])];
-      const hit = order.find((asin) => guidByAsin.has(asin.toLowerCase()));
+      const hit = order.find((asin) => itemByAsin.has(asin.toLowerCase()));
       if (hit) {
+        const item = itemByAsin.get(hit.toLowerCase())!;
         card.isAvailable = true;
-        card.plexGuid = guidByAsin.get(hit.toLowerCase())!;
+        card.plexGuid = item.plexGuid;
+        libraryItemByCard.set(card.asin, item);
       }
     }
   } catch (error) {
@@ -81,4 +86,5 @@ export async function markOwnedViaEditions(cards: MatchedCard[], editions: CardE
       error: error instanceof Error ? error.message : String(error),
     });
   }
+  return libraryItemByCard;
 }

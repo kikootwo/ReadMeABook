@@ -210,3 +210,12 @@ describe('AudiobookDetailsModal: no different library edition (#325)', () => {
     expect(screen.queryByTestId('requested-edition')).toBeNull();
   });
 });
+
+describe('AudiobookDetailsModal: Report Issue on a card owned through another edition (#639)', () => {
+  it('hands the card plexGuid to the report form', async () => {
+    await open({ isAvailable: true, plexGuid: 'library-item-1' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Report Issue' }));
+    expect(reportProps.at(-1)).toMatchObject({ asin: X, plexGuid: 'library-item-1' });
+  });
+});

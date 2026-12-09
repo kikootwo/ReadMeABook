@@ -231,6 +231,7 @@ export function AudiobookCard({
         requestId={audiobook.requestId}
         requestedByUserId={audiobook.requestedByUserId}
         hasReportedIssue={audiobook.hasReportedIssue}
+        plexGuid={audiobook.plexGuid}
       />
     </>
   );

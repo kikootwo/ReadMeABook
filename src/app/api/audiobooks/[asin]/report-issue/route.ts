@@ -1,6 +1,6 @@
 /**
  * Component: Report Issue API
- * Documentation: documentation/backend/services/reported-issues.md
+ * Documentation: documentation/admin-features/request-deletion.md
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -18,6 +18,8 @@ const ReportIssueSchema = z.object({
   title: z.string().optional(),
   author: z.string().optional(),
   coverArtUrl: z.string().optional(),
+  /** The library item the card links to (a card owned through another edition, #639) */
+  plexGuid: z.string().min(1).max(500).optional(),
 });
 
 /**
@@ -41,9 +43,9 @@ export async function POST(
       const bodyResult = await readJsonBody(req);
       if (!bodyResult.ok) return bodyResult.response;
       const body = bodyResult.data;
-      const { reason, title, author, coverArtUrl } = ReportIssueSchema.parse(body);
+      const { reason, title, author, coverArtUrl, plexGuid } = ReportIssueSchema.parse(body);
 
-      const issue = await reportIssue(asin, req.user.id, reason, { title, author, coverArtUrl });
+      const issue = await reportIssue(asin, req.user.id, reason, { title, author, coverArtUrl, plexGuid });
 
       return NextResponse.json({ success: true, issue }, { status: 201 });
     } catch (error) {

@@ -149,6 +149,7 @@ interface AudiobookDetailsModalProps {
   requestType?: 'audiobook' | 'ebook'; // 'ebook' → Interactive Search searches ebook sources (with requestId when pending/failed/awaiting_search, else by ASIN)
   hideRequestActions?: boolean; // Hides sticky action bar for read-only contexts (BookDate, ShelvesSection)
   hasReportedIssue?: boolean;
+  plexGuid?: string | null; // Library item the card links to (AudiobookCard); Report Issue sends it, so a card owned through another edition reports against that item (#639)
   aiReason?: string | null;
   adminActions?: React.ReactNode; // Optional admin buttons (Approve/Search/Deny) rendered as second row in action bar
 }
