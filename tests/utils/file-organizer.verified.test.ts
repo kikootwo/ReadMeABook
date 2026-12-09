@@ -51,14 +51,14 @@ vi.mock('@/lib/utils/metadata-tagger', async (importOriginal) => ({
   buildMp4FreeformTags: (await importOriginal<typeof import('@/lib/utils/metadata-tagger')>()).buildMp4FreeformTags,
   checkFfmpegAvailable: vi.fn(async () => true),
   addMp4FreeformTags: vi.fn(async () => ({ written: false })),
-  tagMultipleFiles: vi.fn(async (files: string[]) => {
+  tagMultipleFiles: vi.fn(async (files: string[], _values: unknown, outputs: string[]) => {
     const nodeFs = await import('fs');
-    return files.map((filePath) => {
+    return files.map((filePath, i) => {
       if (taggingState.vanish.has(path.basename(filePath))) {
         nodeFs.rmSync(filePath, { force: true });
         return { success: false, filePath, error: 'gone' };
       }
-      const taggedFilePath = `${filePath}.tmp`;
+      const taggedFilePath = outputs[i];
       nodeFs.writeFileSync(taggedFilePath, Buffer.concat([Buffer.from('TAGS'), nodeFs.readFileSync(filePath)]));
       return { success: true, filePath, taggedFilePath };
     });
@@ -186,7 +186,7 @@ describe('FileOrganizer placement records', () => {
     expect(result.records![0]).toMatchObject({
       status: 'copied', verified: true, tagsDropped: 'the tagged version had a different length',
     });
-    expect(fs.existsSync(path.join(source, 'Book.m4b.tmp'))).toBe(false);
+    expect(fs.readdirSync(source).filter((f) => f.endsWith('.tmp'))).toEqual([]);
   });
 
   it.each(['EPERM', 'ENOTSUP'])('a %s chmod after the tagged copy keeps the tagged file and the import succeeds', async (code) => {
