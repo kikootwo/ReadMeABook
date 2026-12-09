@@ -21,9 +21,14 @@ export interface DiscordFormValues {
   requestChannelId: string;
   adminRoleId: string;
   adminNotifyChannelId: string;
+  requesterRoleId: string;
+  requestCardMode: DiscordCardModeValue;
 }
 
-export type DiscordIdKey = 'guildId' | 'requestChannelId' | 'adminRoleId' | 'adminNotifyChannelId';
+/** Where a Discord request's live card goes: the requester's DMs, the request channel, or both. */
+export type DiscordCardModeValue = 'dm' | 'public' | 'both';
+
+export type DiscordIdKey = 'guildId' | 'requestChannelId' | 'adminRoleId' | 'adminNotifyChannelId' | 'requesterRoleId';
 
 export interface DiscordBotStatusView {
   state: 'stopped' | 'starting' | 'running' | 'failed';
@@ -52,6 +57,8 @@ const EMPTY: DiscordFormValues = {
   requestChannelId: '',
   adminRoleId: '',
   adminNotifyChannelId: '',
+  requesterRoleId: '',
+  requestCardMode: 'dm',
 };
 
 const SETTINGS_URL = '/api/admin/settings/discord';
@@ -60,7 +67,7 @@ export const LOAD_ERROR = 'Could not load the saved Discord settings. Test and S
 export const STATUS_POLLS = 5;
 export const STATUS_POLL_MS = 1000;
 export const ID_ERROR = 'Discord IDs are 15 to 20 digits';
-const ID_KEYS: DiscordIdKey[] = ['guildId', 'requestChannelId', 'adminRoleId', 'adminNotifyChannelId'];
+const ID_KEYS: DiscordIdKey[] = ['guildId', 'requestChannelId', 'adminRoleId', 'adminNotifyChannelId', 'requesterRoleId'];
 
 /** Per-field error text for IDs that are filled in but not a Discord ID. */
 export function idErrors(values: DiscordFormValues): Partial<Record<DiscordIdKey, string>> {
@@ -79,6 +86,7 @@ const trimmed = (values: DiscordFormValues): DiscordFormValues => ({
   requestChannelId: values.requestChannelId.trim(),
   adminRoleId: values.adminRoleId.trim(),
   adminNotifyChannelId: values.adminNotifyChannelId.trim(),
+  requesterRoleId: values.requesterRoleId.trim(),
 });
 
 async function readError(response: Response, fallback: string): Promise<string> {
@@ -151,7 +159,7 @@ export function useDiscordSettings() {
   const update = (patch: Partial<DiscordFormValues>) => {
     setValues((current) => ({ ...current, ...patch }));
     // A result for other IDs or another token would mislead
-    if (Object.keys(patch).some((key) => key !== 'enabled')) setTestResult(null);
+    if (Object.keys(patch).some((key) => key !== 'enabled' && key !== 'requestCardMode')) setTestResult(null);
   };
 
   /** Reads the bot status a few times after a Save, until it is running or failed. */
@@ -185,6 +193,7 @@ export function useDiscordSettings() {
         requestChannelId: t.requestChannelId,
         adminRoleId: t.adminRoleId,
         adminNotifyChannelId: t.adminNotifyChannelId,
+        requesterRoleId: t.requesterRoleId,
       };
       const response = await fetchWithAuth('/api/admin/settings/test-discord', {
         method: 'POST',
