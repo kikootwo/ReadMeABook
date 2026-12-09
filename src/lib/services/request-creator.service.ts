@@ -23,7 +23,7 @@ import { createRequestReplacing, RE_REQUESTABLE_STATUSES, RequestAlreadyReplaced
 import { decideAutoReRequest, removedFromLibrarySkip, type AutoReRequestGo } from '@/lib/services/auto-rerequest';
 import { coverForRequestedBook, detailsForNewBook, lookedUpTitleAuthorUpdates, lookUpBookDetails, type BookDetailsSource } from '@/lib/services/request-book-details';
 import { resolveAutoApprove } from '@/lib/utils/permissions';
-import { accessRequestRefusal, ALREADY_AVAILABLE, libraryHolding } from '@/lib/services/library-access.service';
+import { accessRequestRefusal, ALREADY_AVAILABLE, grantable, libraryHolding } from '@/lib/services/library-access.service';
 import { grantAccessRequest } from '@/lib/services/request-approval-access';
 
 const logger = RMABLogger.create('RequestCreator');
@@ -73,6 +73,7 @@ export async function createRequestForUser(
       type: 'audiobook',
       status: { in: ['downloaded', 'available'] },
       deletedAt: null,
+      accessRequest: false, // an access request never holds the book (#624)
     },
   });
 
@@ -90,7 +91,8 @@ export async function createRequestForUser(
     Boolean(existingActiveRequest)
   );
   if (holding) {
-    const refusal = automatic ? ALREADY_AVAILABLE : await accessRequestRefusal(userId, audiobook.asin);
+    // Only an exact ASIN match (or a request row) makes an access request; a looser match gets main's answer
+    const refusal = automatic || !grantable(holding) ? ALREADY_AVAILABLE : await accessRequestRefusal(userId, audiobook.asin);
     if (refusal) return refusal;
   }
   const accessRequest = holding !== null;
@@ -285,8 +287,9 @@ export async function createRequestForUser(
           type: 'audiobook',
           progress: 0,
           releaseDate,
-          // Only an admin clears a mark (#542): a re-request can add one, never drop one
-          explicit: options.explicit === true || replacesRequest?.explicit === true,
+          // Only an admin clears a mark (#542): a re-request can add one, never drop one.
+          // An access request never carries the mark (it would flag a shared library book)
+          explicit: !accessRequest && (options.explicit === true || replacesRequest?.explicit === true),
           ...(accessRequest && { accessRequest: true }),
           ...(replacesRequest?.customSearchTerms && { customSearchTerms: replacesRequest.customSearchTerms }),
           ...(autoReRequest && { autoRerequestCount: autoReRequest.nextCount }),
@@ -319,11 +322,15 @@ export async function createRequestForUser(
     });
   }
 
-  // Auto-approved access request: granted now. If the book left the library meanwhile it stays waiting
-  // (pending notification below) and an admin's approval then searches, as for any request.
+  // Auto-approved access request: granted now. If the book left the library meanwhile, or the grant
+  // failed, it stays waiting (pending notification below) and an admin decides it, as for any request.
   if (accessRequest && !needsApproval) {
-    const grant = await grantAccessRequest(newRequest.id, logger);
-    if (grant.kind === 'granted') return { success: true, request: accessResponse(grant.request), accessTagged: grant.tagged };
+    try {
+      const grant = await grantAccessRequest(newRequest.id, logger);
+      if (grant.kind === 'granted') return { success: true, request: accessResponse(grant.request), accessTagged: grant.tagged };
+    } catch (error) {
+      logger.error(`Access request ${newRequest.id} not granted; it waits for approval`, { error: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   const jobQueue = getJobQueueService();

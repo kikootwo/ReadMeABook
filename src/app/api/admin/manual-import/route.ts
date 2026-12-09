@@ -16,6 +16,7 @@ import { getAudibleService } from '@/lib/integrations/audible.service';
 import { readJsonBody } from '@/lib/utils/request-body';
 import { resolveManualSelection } from '@/lib/utils/disc-layout-fs';
 import { claimImportRequest, resolveEbookSelection, resolveImportTarget } from '@/lib/services/manual-import.service';
+import { refuseAccessRequest } from '@/lib/services/access-request-guard';
 
 const logger = RMABLogger.create('API.Admin.ManualImport');
 
@@ -117,6 +118,9 @@ export async function POST(request: NextRequest) {
         }
         const { kind, stored } = target;
         if (stored) {
+          // An access request (#624) is never imported into: the same 409 as the release routes
+          const accessRefusal = await refuseAccessRequest(stored.id);
+          if (accessRefusal) return accessRefusal;
           if (audiobookId && audiobookId !== stored.audiobookId) {
             return NextResponse.json({ error: 'The request belongs to another book' }, { status: 400 });
           }

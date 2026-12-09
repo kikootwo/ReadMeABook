@@ -204,6 +204,7 @@ export async function POST(request: NextRequest) {
                 audiobookId,
                 type: 'audiobook',
                 deletedAt: null,
+                accessRequest: false, // an access request (#624) is never recycled into an import
               },
               orderBy: { createdAt: 'desc' },
             });
@@ -224,7 +225,7 @@ export async function POST(request: NextRequest) {
                   ? approvalBypassMark('bulk_import', existingRequest.status)
                   : null;
                 const { count } = await prisma.request.updateMany({
-                  where: { id: existingRequest.id, status: existingRequest.status }, // unchanged since it was read
+                  where: { id: existingRequest.id, status: existingRequest.status, accessRequest: false }, // unchanged since it was read
                   data: {
                     status: 'processing',
                     progress: 100,

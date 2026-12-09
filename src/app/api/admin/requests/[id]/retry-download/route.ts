@@ -17,6 +17,7 @@ import { CLIENT_PROTOCOL_MAP, DownloadClientType } from '@/lib/interfaces/downlo
 import { TorrentResult } from '@/lib/utils/ranking-algorithm';
 import { RMABLogger } from '@/lib/utils/logger';
 import { guardTorrentSelection, rejectedSelectionResponse } from '@/lib/services/download-selection-guard';
+import { refuseAccessRequest } from '@/lib/services/access-request-guard';
 
 const logger = RMABLogger.create('API.Admin.Requests.RetryDownload');
 
@@ -65,6 +66,10 @@ export async function POST(
             { status: 404 }
           );
         }
+
+        // An access request (#624) is never searched, downloaded or imported, in any status, for any role
+        const accessRefusal = await refuseAccessRequest(id);
+        if (accessRefusal) return accessRefusal;
 
         if (existingRequest.status !== 'failed') {
           return NextResponse.json(

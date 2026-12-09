@@ -101,21 +101,41 @@ describe('library access (#624)', () => {
   });
 
   describe('libraryHolding (one test for creator, grant and approval)', () => {
-    it('another live available request for the ASIN holds the book even with no library match (#284/#325a)', async () => {
+    it('another live available request for the ASIN that is not an access request holds the book even with no library match (#284/#325a)', async () => {
       prismaMock.request.count.mockResolvedValue(1);
       const { libraryHolding } = await service();
       expect(await libraryHolding(BOOK)).toEqual({ via: 'request' });
       expect(findPlexMatchMock).not.toHaveBeenCalled();
       expect(prismaMock.request.count).toHaveBeenCalledWith({
-        where: { audiobook: { audibleAsin: BOOK.asin }, type: 'audiobook', status: 'available', deletedAt: null },
+        where: { audiobook: { audibleAsin: BOOK.asin }, type: 'audiobook', status: 'available', deletedAt: null, accessRequest: false },
       });
     });
 
-    it('a library match holds it; neither: null', async () => {
+    it('an access request never holds the book: only the library match decides', async () => {
+      // the count reads only rows that are not access requests; a granted access request is not one of them
+      prismaMock.request.count.mockImplementation(async ({ where }: { where: { accessRequest?: boolean } }) => (where.accessRequest === false ? 0 : 1));
       const { libraryHolding } = await service();
       expect(await libraryHolding(BOOK)).toBeNull();
-      findPlexMatchMock.mockResolvedValue({ plexGuid: 'item-1' });
+    });
+
+    it("a library item whose ASIN equals the book's holds it (any case); neither: null", async () => {
+      const { libraryHolding } = await service();
+      expect(await libraryHolding(BOOK)).toBeNull();
+      findPlexMatchMock.mockResolvedValue({ plexGuid: 'item-1', asin: BOOK.asin.toLowerCase() });
       expect(await libraryHolding(BOOK)).toEqual({ via: 'library', plexGuid: 'item-1' });
+    });
+
+    it('a library match whose ASIN differs from the requested id is only a looser match: not grantable', async () => {
+      const { libraryHolding, grantable } = await service();
+      for (const asin of ['B0OTHER001', null]) {
+        findPlexMatchMock.mockResolvedValue({ plexGuid: 'item-1', asin });
+        const holding = await libraryHolding(BOOK);
+        expect(holding).toEqual({ via: 'loose' });
+        expect(grantable(holding)).toBe(false);
+      }
+      expect(grantable({ via: 'request' })).toBe(true);
+      expect(grantable({ via: 'library', plexGuid: 'item-1' })).toBe(true);
+      expect(grantable(null)).toBe(false);
     });
 
     it('a caller that already looked the request up is not read twice', async () => {

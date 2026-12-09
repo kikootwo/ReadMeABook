@@ -124,6 +124,9 @@ export async function createEbookRequestForUser(userId: string, asin: string): P
           status: { in: ['downloaded', 'available'] },
           deletedAt: null,
         },
+        // The parent: a request that owns the book before an access request (#624), so deleting an
+        // access request never takes another user's ebook request with it
+        orderBy: { accessRequest: 'asc' },
       });
     }
 

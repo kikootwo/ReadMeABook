@@ -558,7 +558,7 @@ describe('Request Approval Workflow', () => {
       expect(payload.success).toBe(true);
       expect(payload.message).toContain('approved');
       expect(prismaMock.request.updateMany).toHaveBeenCalledWith({
-        where: { id: 'req-1', status: 'awaiting_approval', deletedAt: null },
+        where: { id: 'req-1', status: 'awaiting_approval', deletedAt: null, accessRequest: false },
         data: { status: 'pending', approvalBypassedBy: null },
       });
       expect(jobQueueMock.addSearchJob).toHaveBeenCalledWith('req-1', {

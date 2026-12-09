@@ -100,6 +100,18 @@ describe('PUT /api/requests/[id]/explicit', () => {
     expect(prismaMock.request.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'req-1', deletedAt: null } }));
   });
 
+  it.each(['user', 'admin'] as const)('an access request (#624) never takes the mark: 403 for the %s, as for a request the caller may not change; nothing written', async (role) => {
+    as(role);
+    prismaMock.request.findFirst.mockResolvedValue(row({ accessRequest: true }));
+
+    const res = await put({ explicit: true });
+
+    expect(res).toEqual({ status: 403, body: { error: 'Forbidden', message: 'An access request to a book already in the library cannot be marked explicit' } });
+    expect(prismaMock.request.findFirst).toHaveBeenCalledWith(expect.objectContaining({ select: expect.objectContaining({ accessRequest: true }) }));
+    expect(prismaMock.request.updateMany).not.toHaveBeenCalled();
+    expect(writeMock).not.toHaveBeenCalled();
+  });
+
   it('not yet available: saved, no ABS call', async () => {
     prismaMock.request.findFirst.mockResolvedValue(row({ status: 'downloading', audiobook: { title: 'Book', absItemId: null } }));
 

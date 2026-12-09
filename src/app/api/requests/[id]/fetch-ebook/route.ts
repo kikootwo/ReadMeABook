@@ -12,6 +12,7 @@ import { getJobQueueService } from '@/lib/services/job-queue.service';
 import { RMABLogger } from '@/lib/utils/logger';
 import { EBOOK_FETCHABLE_STATUSES } from '@/lib/constants/request-statuses';
 import { ebookSourcesEnabled } from '@/lib/services/ebook-sources';
+import { refuseAccessRequest } from '@/lib/services/access-request-guard';
 
 const logger = RMABLogger.create('API.FetchEbook');
 
@@ -46,6 +47,9 @@ export async function POST(
             { status: 404 }
           );
         }
+        // An access request (#624) is never searched, downloaded or imported, in any status, for any role
+        const accessRefusal = await refuseAccessRequest(parentRequestId);
+        if (accessRefusal) return accessRefusal;
 
         // Check if parent request is in completed state
         if (!(EBOOK_FETCHABLE_STATUSES as readonly string[]).includes(parentRequest.status)) {

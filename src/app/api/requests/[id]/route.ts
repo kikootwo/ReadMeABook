@@ -14,6 +14,7 @@ import { ADMIN_REQUEST_DETAIL_INCLUDE, OWNER_REQUEST_DETAIL_SELECT, hidePlacemen
 import { stripProwlarrKeyFromResults } from '@/lib/services/download-selection-guard';
 import { readJsonBody } from '@/lib/utils/request-body';
 import { toJsonSafe } from '@/lib/utils/json-safe';
+import { refuseAccessRequest } from '@/lib/services/access-request-guard';
 
 const logger = RMABLogger.create('API.RequestById');
 
@@ -132,6 +133,9 @@ export async function PATCH(
       if (action === 'cancel') {
         return cancelResponse(await cancelLoadedRequest(requestRecord, { audience: req.user.role === 'admin' ? 'admin' : 'owner' }));
       } else if (action === 'retry') {
+        // An access request (#624) is never searched, downloaded or imported, in any status, for any role
+        const accessRefusal = await refuseAccessRequest(id);
+        if (accessRefusal) return accessRefusal;
         // Retry failed request - allow users to retry their own warn/failed requests
         // Only allow retry for failed, warn, or awaiting_* statuses
         const retryableStatuses = ['failed', 'warn', 'awaiting_search', 'awaiting_import', 'awaiting_release'];

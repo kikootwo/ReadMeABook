@@ -21,6 +21,7 @@ import { NO_TORRENT_CLIENT_MESSAGE } from '@/lib/constants/manual-torrent';
 import { readJsonBody, TORRENT_UPLOAD_JSON_BODY_LIMIT_BYTES } from '@/lib/utils/request-body';
 import { RMABLogger } from '@/lib/utils/logger';
 import type { TorrentResult } from '@/lib/utils/ranking-algorithm';
+import { refuseAccessRequest } from '@/lib/services/access-request-guard';
 
 const logger = RMABLogger.create('API.Admin.Requests.AddTorrent');
 
@@ -73,6 +74,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         const { id } = await params;
         const record = await prisma.request.findFirst({ where: { id, deletedAt: null }, include: { audiobook: true } });
         if (!record) return fail(404, 'NotFound', 'Request not found.');
+        // An access request (#624) is never searched, downloaded or imported, in any status, for any role
+        const accessRefusal = await refuseAccessRequest(id);
+        if (accessRefusal) return accessRefusal;
         if (record.type !== 'audiobook') return fail(409, 'NotAudiobook', 'Add Torrent is for audiobook requests only.');
         if (!(ADVANCEABLE_FROM_INTERACTIVE_SEARCH as readonly string[]).includes(record.status)) {
           return statusRefusal(record.status);

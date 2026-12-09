@@ -64,7 +64,7 @@ describe('createRequestForUser: access requests (#624)', () => {
     settings.backend = 'audiobookshelf';
     settings.tagging = true;
     Object.assign(rows, { active: null, own: null, anyActive: null, ownAvailable: null });
-    findPlexMatchMock.mockResolvedValue({ plexGuid: 'abs-1' });
+    findPlexMatchMock.mockResolvedValue({ plexGuid: 'abs-1', asin: BOOK.asin });
     tagMapMock.mockResolvedValue({ tagByUser: new Map([['user-1', 'req:carol'], ['admin-1', 'req:admin']]) });
     releaseGateMock.mockResolvedValue(false);
     jobQueueMock.addSearchJob.mockResolvedValue(undefined);
@@ -185,5 +185,35 @@ describe('createRequestForUser: access requests (#624)', () => {
     arrange();
     expect(await create()).toEqual({ success: false, reason: 'already_available', message: 'This audiobook is already available in your library' });
     expect(prismaMock.request.create).not.toHaveBeenCalled();
+  });
+
+  it("a request whose id is not the library book's ASIN gets main's answer: already_available, nothing created or granted", async () => {
+    findPlexMatchMock.mockResolvedValue({ plexGuid: 'abs-1', asin: 'B0SOMEOTHER' });
+    expect(await create()).toEqual({ success: false, reason: 'already_available', message: 'This audiobook is already available in your library' });
+    expect(prismaMock.request.create).not.toHaveBeenCalled();
+    expect(grantMock).not.toHaveBeenCalled();
+  });
+
+  it('a granted access request of another user never holds the book: the available-request lookup reads only other rows', async () => {
+    await create();
+    expect(prismaMock.request.findFirst).toHaveBeenCalledWith({
+      where: { audiobook: { audibleAsin: BOOK.asin }, type: 'audiobook', status: { in: ['downloaded', 'available'] }, deletedAt: null, accessRequest: false },
+    });
+  });
+
+  it('an access request never carries the Explicit mark, even when asked for', async () => {
+    await create('user-1', { bypassIgnore: true, explicit: true });
+    expect(createdData()).toMatchObject({ accessRequest: true, explicit: false });
+  });
+
+  it('the auto-grant throws: the request waits for approval, admins get the needs-approval notice, success as for any waiting request', async () => {
+    prismaMock.user.findUnique.mockImplementation(async ({ where, select }: { where: { id: string }; select?: Where }) =>
+      (select && 'role' in select ? { role: 'user', autoApproveRequests: true, plexUsername: 'carol' } : { id: where.id }));
+    grantMock.mockRejectedValue(new Error('database unavailable'));
+    const result = await create();
+
+    expect(result).toMatchObject({ success: true, request: { id: 'req-new', status: 'awaiting_approval', accessRequest: true } });
+    expect(jobQueueMock.addNotificationJob).toHaveBeenCalledWith('request_pending_approval', 'req-new', 'Held Book', 'Author', 'carol');
+    expect(jobQueueMock.addSearchJob).not.toHaveBeenCalled();
   });
 });

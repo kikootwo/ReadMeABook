@@ -128,10 +128,16 @@ describe('POST /api/audiobooks/[asin]/fetch-ebook: availability', () => {
     expect(matcherMock.findPlexMatch).toHaveBeenCalledWith({ asin: ASIN, title: 'The Book', author: 'Ann Author' });
   });
 
+  it('the parent is a request that owns the book before an access request (#624), so deleting one never takes this ebook request', async () => {
+    await post();
+    expect(prismaMock.request.findFirst).toHaveBeenCalledWith(expect.objectContaining({ orderBy: { accessRequest: 'asc' } }));
+  });
+
   it('the available-request lookup skips deleted requests', async () => {
     await post();
     expect(prismaMock.request.findFirst).toHaveBeenCalledWith({
       where: { audiobookId: 'ab-1', type: 'audiobook', status: { in: ['downloaded', 'available'] }, deletedAt: null },
+      orderBy: { accessRequest: 'asc' },
     });
   });
 

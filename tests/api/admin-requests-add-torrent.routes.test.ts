@@ -40,6 +40,8 @@ const prismaMock = vi.hoisted(() => ({
     update: vi.fn(async () => ({})),
   },
   request: {
+    // The access-request guard (#624): the fixture row is never one
+    count: vi.fn(async () => 0),
     findFirst: vi.fn(async ({ where }: { where: { id: string; deletedAt: null } }) => (
       state.request && state.request.id === where.id && state.request.deletedAt === null ? { ...state.request } : null
     )),

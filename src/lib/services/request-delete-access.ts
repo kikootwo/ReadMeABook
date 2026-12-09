@@ -2,24 +2,40 @@
  * Component: Request Delete: access requests (#624)
  * Documentation: documentation/admin-features/request-deletion.md
  *
- * An access request that never downloaded owns no file: deleting it soft-deletes the row only.
+ * An access request owns no file: deleting it soft-deletes the row only, whatever its history.
  * No download cleanup, no folder removal, no backend item delete, no library record cleanup, no
  * book reset. Ebook requests linked to it keep today's rule (undelivered ones are soft-deleted,
  * delivered ones stay, unlinked); parentless ebook requests on the book are left alone.
+ * When another delete removes the book's library copy, its granted access requests move on in the
+ * same transaction (afterLibraryRemovalData, as the scan's removal sweep): no longer `available`.
  */
 
 import { prisma } from '../db';
 import { RMABLogger } from '../utils/logger';
 import { isDelivered, keepDeliveredChildren, type ChildRequests } from './request-delete-children';
 import { refreshDiscordRequestCards } from './discord/discord-runtime';
+import { isAudioFilename } from '../utils/files-hash';
+import type { LibraryFilesOutcome } from './request-delete-files';
 
 const logger = RMABLogger.create('RequestDelete');
 
 export const ACCESS_REQUEST_KEPT_REASON = 'it is an access request: the book stays in the library';
 
-/** True for an audiobook access request with no download record (the delete guard's condition). */
-export function isRowOnlyDelete(request: { accessRequest?: boolean; _count?: { downloadHistory: number } }, isEbook: boolean): boolean {
-  return !isEbook && request.accessRequest === true && request._count?.downloadHistory === 0;
+/**
+ * True for an audiobook access request (the delete guard's condition), download records or not:
+ * a flagged row never owns the book's files, library item or torrent.
+ */
+export function isRowOnlyDelete(request: { accessRequest?: boolean }, isEbook: boolean): boolean {
+  return !isEbook && request.accessRequest === true;
+}
+
+/**
+ * After a delete removed the library copy: true when no audio is left in the book folder (main's
+ * removal sweep then fails a request; audio left, or a kept folder that may hold it: back to downloaded).
+ */
+export function audioGoneAfterDelete(outcome: Extract<LibraryFilesOutcome, { kind: 'removed' | 'gone' | 'none' }>): boolean {
+  if (outcome.kind === 'none') return true;
+  return !(outcome.kept ?? []).some((file) => file.name.endsWith('/') || isAudioFilename(file.name));
 }
 
 /** Ebook requests linked to the access request (never parentless siblings), split as the full delete splits them. */

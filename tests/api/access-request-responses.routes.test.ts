@@ -72,7 +72,7 @@ describe('access request response shapes (#624)', () => {
     settings.backend = 'audiobookshelf';
     settings.tagging = true;
     tagMap.tagByUser = new Map([['user-1', 'req:carol']]);
-    findPlexMatchMock.mockResolvedValue({ plexGuid: 'abs-1' });
+    findPlexMatchMock.mockResolvedValue({ plexGuid: 'abs-1', asin: BOOK.audibleAsin });
     jobQueueMock.addNotificationJob.mockResolvedValue(undefined);
     prismaMock.request.findFirst.mockResolvedValue(null);
     prismaMock.request.count.mockResolvedValue(0);

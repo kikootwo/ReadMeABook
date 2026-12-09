@@ -45,7 +45,7 @@ export function audiobookResultText(result: CreateRequestResult): string {
   if (result.success) {
     const status = (result.request as { status?: unknown } | null)?.status;
     if ((result.request as { accessRequest?: unknown } | null)?.accessRequest === true) {
-      if (status === 'awaiting_approval') return 'Access requested. The book is already in the library; an admin needs to approve it. Nothing will be downloaded.';
+      if (status === 'awaiting_approval') return 'Access requested. The book is already in the library; an admin needs to approve it. Nothing is downloaded while it is there.';
       return result.accessTagged
         ? 'Access granted. The book was already in the library, so nothing was downloaded. Access was granted in Audiobookshelf.'
         : 'Access granted. The book was already in the library, so nothing was downloaded.';
