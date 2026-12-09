@@ -72,6 +72,7 @@ describe('testIndexerServer', () => {
     axiosMock.get.mockResolvedValueOnce(reply(CAPS)).mockResolvedValueOnce(reply(feedXml('')));
     expect((await testIndexerServer(URL, KEY)).serverType).toBe('newznab');
     expect(clientMock.get).toHaveBeenCalledTimes(1);
+    expect(clientMock.get.mock.calls[0][1]).toMatchObject({ maxRedirects: 0 }); // never followed automatically
     expect(JSON.stringify(clientMock.get.mock.calls)).not.toContain('other.test');
     expect(axiosMock.get.mock.calls.every(([url]) => url === 'http://hydra.test:5076/api')).toBe(true);
   });
