@@ -10,7 +10,8 @@
  *   a confirmed probe clears it. A confirmed type change clears the saved indexers
  *   (Prowlarr ids mean nothing on a Newznab server, and the reverse).
  * - Setup wizard: the route probes before writing anything and refuses to finish when the
- *   server does not answer; an answered but unconfirmed type is left absent (Prowlarr).
+ *   server does not answer; an answered but unconfirmed type is left absent (Prowlarr) and
+ *   the unconfirmed marker is set, so the first admin save probes again.
  *   A Newznab server keeps only indexer 1, as the admin indexers save does.
  */
 
@@ -64,6 +65,8 @@ export interface IndexerServerSaveResult {
   indexersCleared: boolean;
   /** False when a probe ran and got no confirmed answer: the stored type was kept */
   serverTypeConfirmed: boolean;
+  /** False only when a probe ran and the address did not answer at all */
+  serverAnswered: boolean;
 }
 
 /** Admin Settings → Indexers save (PUT /api/admin/settings/prowlarr) */
@@ -77,7 +80,8 @@ export async function saveAdminIndexerServer(input: AdminIndexerServerSave): Pro
 
   const probe = unconfirmed || !isSameServiceUrl(input.url, savedUrl) || !input.reusedSaved || input.redetect === true;
   // Detect before writing anything
-  const detected = probe ? (await detectIndexerServer(input.url, input.secret)).serverType : undefined;
+  const detection = probe ? await detectIndexerServer(input.url, input.secret) : undefined;
+  const detected = detection?.serverType;
 
   const writes: ConfigWrite[] = [{ key: 'prowlarr_url', value: input.url }];
   if (!input.reusedSaved) writes.push({ key: 'prowlarr_api_key', value: input.secret, encrypted: true });
@@ -99,7 +103,7 @@ export async function saveAdminIndexerServer(input: AdminIndexerServerSave): Pro
   if (detected && unconfirmed) writes.push({ key: INDEXER_SERVER_TYPE_UNCONFIRMED_KEY, value: 'false' });
 
   await writeTogether(writes);
-  return { serverType, indexersCleared, serverTypeConfirmed: detected !== null };
+  return { serverType, indexersCleared, serverTypeConfirmed: detected !== null, serverAnswered: detection?.answered ?? true };
 }
 
 export interface SetupIndexerServerSave {
@@ -124,6 +128,8 @@ export async function saveSetupIndexerServer(input: SetupIndexerServerSave): Pro
     },
   ];
   if (detected) writes.push({ key: INDEXER_SERVER_TYPE_KEY, value: detected });
+  // Answered but unconfirmed: marked as an admin save marks it, so the next save probes again
+  else writes.push({ key: INDEXER_SERVER_TYPE_UNCONFIRMED_KEY, value: 'true' });
   await writeTogether(writes);
   return detected ?? 'prowlarr';
 }

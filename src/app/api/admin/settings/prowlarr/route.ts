@@ -49,8 +49,8 @@ export async function PUT(request: NextRequest) {
           return NextResponse.json({ error: resolvedKey.error }, { status: 400 });
         }
 
-        // Probes the server only when the URL or key changed (or the client asks for a re-check),
-        // then writes URL, key (only a newly entered one), type and indexers together
+        // Probes the server when the URL or key changed, the client asks for a re-check, or the
+        // type is still unconfirmed, then writes URL, key (only a newly entered one), type and indexers together
         const saved = await saveAdminIndexerServer({
           url,
           secret: resolvedKey.secret,
@@ -67,7 +67,9 @@ export async function PUT(request: NextRequest) {
           success: true,
           message: saved.serverTypeConfirmed
             ? 'Prowlarr settings updated successfully'
-            : 'Settings saved, but the server did not answer, so its type was not checked. Test the connection, then save again.',
+            : saved.serverAnswered
+              ? "Settings saved, but the server's type could not be confirmed. Test the connection, then save again."
+              : 'Settings saved, but the server did not answer, so its type was not checked. Test the connection, then save again.',
           serverType: saved.serverType,
           indexersCleared: saved.indexersCleared,
           serverTypeConfirmed: saved.serverTypeConfirmed,

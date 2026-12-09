@@ -13,6 +13,8 @@ const transactionMock = vi.hoisted(() => vi.fn(async (ops: unknown[]) => ops));
 const clearCacheMock = vi.hoisted(() => vi.fn());
 const detectMock = vi.hoisted(() => vi.fn());
 const invalidateMock = vi.hoisted(() => vi.fn());
+/** Whether the probed address answered at all (only read when the type was not confirmed) */
+const probe = vi.hoisted(() => ({ answered: true }));
 
 vi.mock('@/lib/middleware/auth', () => ({
   requireAuth: (req: unknown, handler: (r: unknown) => unknown) => handler(req),
@@ -26,7 +28,10 @@ vi.mock('@/lib/services/encryption.service', () => ({
   getEncryptionService: () => ({ encrypt: (v: string) => `enc:${v}`, isEncryptedFormat: () => false, decrypt: (v: string) => v }),
 }));
 vi.mock('@/lib/integrations/indexer-server-detect', () => ({
-  detectIndexerServer: async (url: string, key: string) => ({ serverType: await detectMock(url, key), answered: true }),
+  detectIndexerServer: async (url: string, key: string) => {
+    const serverType = await detectMock(url, key);
+    return { serverType, answered: serverType !== null || probe.answered };
+  },
 }));
 vi.mock('@/lib/integrations/prowlarr.service', () => ({ invalidateProwlarrService: invalidateMock }));
 
@@ -42,6 +47,7 @@ async function save(body: Record<string, unknown>) {
 describe('PUT /api/admin/settings/prowlarr: server type', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    probe.answered = true;
     config.values = { prowlarr_url: 'http://prowlarr.test:9696', prowlarr_api_key: 'key-123', prowlarr_indexers: '[{"id":4}]' };
   });
 
@@ -75,11 +81,21 @@ describe('PUT /api/admin/settings/prowlarr: server type', () => {
   it('keeps the stored type and indexers when the new address does not answer', async () => {
     config.values.prowlarr_server_type = 'newznab';
     detectMock.mockResolvedValueOnce(null);
+    probe.answered = false;
     const { status, payload } = await save({ url: 'http://elsewhere.test:5076', apiKey: 'key-456' });
     expect(status).toBe(200);
     expect(written()).toEqual({ prowlarr_url: 'http://elsewhere.test:5076', prowlarr_api_key: 'enc:key-456', prowlarr_server_type_unconfirmed: 'true' });
     expect(payload).toMatchObject({ serverType: 'newznab', indexersCleared: false, serverTypeConfirmed: false });
-    expect(payload.message).toMatch(/not checked/);
+    expect(payload.message).toBe('Settings saved, but the server did not answer, so its type was not checked. Test the connection, then save again.');
+  });
+
+  it('says the type could not be confirmed when the server answered but did not confirm it (for example a refused key)', async () => {
+    detectMock.mockResolvedValueOnce(null);
+    const { status, payload } = await save({ url: 'http://hydra.test:5076', apiKey: 'key-456' });
+    expect(status).toBe(200);
+    expect(written()).toMatchObject({ prowlarr_server_type_unconfirmed: 'true' });
+    expect(payload).toMatchObject({ success: true, serverTypeConfirmed: false });
+    expect(payload.message).toBe("Settings saved, but the server's type could not be confirmed. Test the connection, then save again.");
   });
 
   it('keeps the saved indexers when the type stays the same, and writes no type row for Prowlarr', async () => {

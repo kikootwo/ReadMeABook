@@ -8,7 +8,7 @@ import { RMAB_USER_AGENT } from '../utils/user-agent';
 import { DOWNLOAD_CLIENT_TIMEOUT, PROWLARR_SEARCH_TIMEOUT } from '../constants/download-timeouts';
 import { TorrentResult } from '../utils/ranking-algorithm';
 import { RMABLogger } from '../utils/logger';
-import { foreignProxyLinkOrigins, parseProwlarrBase, sameServerRedirect, urlForLog } from '../utils/prowlarr-url';
+import { foreignProxyLinkOrigins, parseProwlarrBase, requestUrlForLog, sameServerRedirect, urlForLog } from '../utils/prowlarr-url';
 import { MAX_SOURCE_REDIRECT_HOPS } from '../constants/download-source';
 import { fallbackTitles, hasUsableResult, searchQueries } from './prowlarr-query-variations';
 import { newSearchStats, searchErrorMessage, type SearchStats } from '../utils/indexer-search-failures';
@@ -140,9 +140,11 @@ export class ProwlarrService {
       },
     });
 
-    // Debug interceptor to log actual outgoing requests
+    // Debug interceptor to log actual outgoing requests. A redirect hop passes an absolute URL the
+    // server chose: only scheme, host, port and path are logged, never credentials or its query
     this.client.interceptors.request.use((config) => {
-      logger.debug(`Actual request: ${config.method?.toUpperCase()} ${config.baseURL}${config.url}`, { params: config.params });
+      const target = /^[a-z][a-z\d+.-]*:/i.test(config.url ?? '') ? config.url ?? '' : `${config.baseURL ?? ''}${config.url ?? ''}`;
+      logger.debug(`Actual request: ${config.method?.toUpperCase()} ${requestUrlForLog(target)}`, { params: config.params });
       return config;
     });
   }

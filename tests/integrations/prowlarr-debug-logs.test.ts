@@ -41,4 +41,19 @@ describe('ProwlarrService.search debug logging', () => {
     expect(text).toContain('was skipped');
     expect(text).not.toContain(KEY);
   });
+
+  it('logs only scheme, host, port and path of a request, never credentials or the query of a redirect target', async () => {
+    const { ProwlarrService } = await import('@/lib/integrations/prowlarr.service');
+    clientMock.interceptors.request.use.mockClear();
+    new ProwlarrService('http://admin:base-secret@prowlarr.test:9696', KEY);
+    const logRequest = clientMock.interceptors.request.use.mock.calls[0][0] as (config: object) => unknown;
+    logged.length = 0;
+    const baseURL = 'http://admin:base-secret@prowlarr.test:9696/api/v1';
+    logRequest({ method: 'get', baseURL, url: 'https://hop:hop-secret@prowlarr.test:9696/moved/indexer?token=hop-token&x=1' });
+    logRequest({ method: 'get', baseURL, url: '/indexer' });
+    const text = logged.join('\n');
+    expect(text).toContain('GET https://prowlarr.test:9696/moved/indexer');
+    expect(text).toContain('GET http://prowlarr.test:9696/api/v1/indexer');
+    for (const secret of ['base-secret', 'hop-secret', 'admin', 'hop-token', 'token=', '?']) expect(text).not.toContain(secret);
+  });
 });

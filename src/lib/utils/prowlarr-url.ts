@@ -295,3 +295,16 @@ export function urlForLog(url: string | undefined | null): string {
     return '(invalid URL)';
   }
 }
+
+/**
+ * Loggable form of a Prowlarr API request URL: scheme, host, port and path. Never the user
+ * name, password, query or fragment. Used only for requests to the configured Prowlarr server.
+ */
+export function requestUrlForLog(url: string): string {
+  try {
+    const parsed = new URL(url.trim());
+    return `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
+  } catch {
+    return '(invalid URL)';
+  }
+}
