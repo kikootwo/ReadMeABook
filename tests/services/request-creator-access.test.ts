@@ -42,11 +42,12 @@ vi.mock('@/lib/services/works.service', () => ({ getSiblingAsins: async () => ne
 const BOOK = { asin: 'B0HELD0001', title: 'Held Book', author: 'Author' };
 const LIBRARY_BOOK = { id: 'ab-1', audibleAsin: BOOK.asin, title: 'Held Book', author: 'Author', narrator: null, filePath: '/media/Author/Held Book', filesHash: 'f'.repeat(64), absItemId: 'abs-1', coverArtUrl: null };
 
-type Where = Record<string, any>;
+type Where = { status?: string | { in?: string[]; notIn?: string[] }; userId?: string; id?: string } & Record<string, unknown>;
 function findFirst({ where }: { where: Where }) {
-  if (where.status?.in) return rows.active; // downloaded/available for the ASIN
+  const status = typeof where.status === 'object' ? where.status : null;
+  if (status?.in) return rows.active; // downloaded/available for the ASIN
   if (where.status === 'available' && where.userId) return rows.ownAvailable; // library-access: the user's own copy
-  if (where.status?.notIn) return rows.anyActive;
+  if (status?.notIn) return rows.anyActive;
   if (where.userId) return rows.own;
   return null;
 }

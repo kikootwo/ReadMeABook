@@ -354,7 +354,7 @@ export async function createRequestForUser(
 }
 
 /** An access request's response row: flagged, without the library book's stored path, hash or item id. */
-function accessResponse(request: any) {
+function accessResponse<R extends { audiobook?: object | null }>(request: R) {
   const audiobook = request.audiobook && { ...request.audiobook, filePath: undefined, filesHash: undefined, absItemId: undefined };
   return { ...request, accessRequest: true, audiobook };
 }

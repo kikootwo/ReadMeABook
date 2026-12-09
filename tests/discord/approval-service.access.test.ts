@@ -29,7 +29,7 @@ const facadeMock = vi.hoisted(() => ({ decision: vi.fn(), refresh: vi.fn() }));
 const audiobookUpdate = vi.hoisted(() => vi.fn());
 
 vi.mock('@/lib/db', async () => {
-  const fake = (await import('./approval-db-fake')).fakePrisma(db) as any;
+  const fake = (await import('./approval-db-fake')).fakePrisma(db) as unknown as { prisma: Record<string, Record<string, unknown>> };
   fake.prisma.request.count = vi.fn(async () => state.availableCount);
   fake.prisma.audiobook = { update: audiobookUpdate };
   fake.prisma.user = {

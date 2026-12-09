@@ -11,7 +11,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPrismaMock } from '../helpers/prisma';
 
-let authRequest: any;
+let authRequest: { user: { id: string; sub: string; role: string }; url: string; nextUrl: URL; json: ReturnType<typeof vi.fn>; headers: Headers };
 const prismaMock = createPrismaMock();
 const settings = vi.hoisted(() => ({ backend: 'audiobookshelf', tagging: true }));
 const findPlexMatchMock = vi.hoisted(() => vi.fn());
@@ -62,7 +62,7 @@ function asUser(role = 'user', url = 'http://localhost/api/requests', body?: unk
 async function createRequest() {
   asUser('user', 'http://localhost/api/requests', { audiobook: { asin: BOOK.audibleAsin, title: 'Held', author: 'A' } });
   const { POST } = await import('@/app/api/requests/route');
-  const res = await POST(authRequest);
+  const res = await POST(authRequest as never);
   return { status: res.status, body: await res.json() };
 }
 
@@ -116,7 +116,7 @@ describe('access request response shapes (#624)', () => {
     prismaMock.request.findMany.mockResolvedValue([row({ id: 'r-normal' }), row({ id: 'r-access', accessRequest: true })]);
     asUser('user', 'http://localhost/api/requests?limit=20');
     const { GET } = await import('@/app/api/requests/route');
-    const body = await (await GET(authRequest)).json();
+    const body = await (await GET(authRequest as never)).json();
 
     expect(prismaMock.request.findMany).toHaveBeenCalledWith(expect.objectContaining({ omit: { accessRequest: false } }));
     const byId = Object.fromEntries(body.requests.map((r: { id: string }) => [r.id, r]));
@@ -128,7 +128,7 @@ describe('access request response shapes (#624)', () => {
     prismaMock.request.findMany.mockResolvedValue([row({ id: 'r-normal' }), row({ id: 'r-access', accessRequest: true })]);
     asUser('admin');
     const { GET } = await import('@/app/api/admin/requests/pending-approval/route');
-    const body = await (await GET(authRequest)).json();
+    const body = await (await GET(authRequest as never)).json();
     const byId = Object.fromEntries(body.requests.map((r: { id: string }) => [r.id, r]));
     expect(byId['r-normal']).not.toHaveProperty('accessRequest');
     expect(byId['r-access'].accessRequest).toBe(true);
@@ -139,7 +139,7 @@ describe('access request response shapes (#624)', () => {
     prismaMock.request.count.mockResolvedValue(2);
     asUser('admin', 'http://localhost/api/admin/requests');
     const { GET } = await import('@/app/api/admin/requests/route');
-    const res = await GET(authRequest);
+    const res = await GET(authRequest as never);
     const body = await res.json();
     expect(res.status, JSON.stringify(body)).toBe(200);
     const byId = Object.fromEntries(body.requests.map((r: { requestId: string }) => [r.requestId, r]));
@@ -152,7 +152,7 @@ describe('access request response shapes (#624)', () => {
     async function approve(body: unknown = { action: 'approve' }) {
       asUser('admin', 'http://localhost/api/admin/requests/req-1/approve', body);
       const { POST } = await import('@/app/api/admin/requests/[id]/approve/route');
-      const res = await POST(authRequest, { params: Promise.resolve({ id: 'req-1' }) });
+      const res = await POST(authRequest as never, { params: Promise.resolve({ id: 'req-1' }) });
       return { status: res.status, body: await res.json() };
     }
 
