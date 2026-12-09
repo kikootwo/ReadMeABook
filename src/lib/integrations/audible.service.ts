@@ -26,6 +26,7 @@ import {
 } from '../utils/scrape-resilience';
 import { parseRuntime as parseRuntimeUtil } from '../utils/parse-runtime';
 import { extractAllNarrators } from '../utils/extract-narrator';
+import { catalogSearchParams, describeSearch, type SearchFilters } from '../utils/search-filters';
 import { stripHtml } from '../utils/strip-html';
 import { ASIN_PATTERN } from '../utils/asin';
 import {
@@ -549,22 +550,23 @@ export class AudibleService {
     return audiobooks;
   }
 
-  /** Applies the admin language filter; bulk import opts out with `ignoreLanguageFilter` */
+  /** Applies the admin language filter; bulk import opts out with `ignoreLanguageFilter`. `filters` (title/author/narrator) narrow it at Audible; `query` may then be empty */
   async search(
     query: string,
     page: number = 1,
-    { ignoreLanguageFilter = false }: { ignoreLanguageFilter?: boolean } = {},
+    { ignoreLanguageFilter = false, filters = {} }: { ignoreLanguageFilter?: boolean; filters?: SearchFilters } = {},
   ): Promise<AudibleSearchResult> {
     await this.initialize();
+    const searched = describeSearch(query, filters);
 
     try {
-      logger.info(` Searching for "${query}"...`);
+      logger.info(` Searching for ${searched}...`);
 
       const { data: response } = await this.fetchWithRetry(
         '/1.0/catalog/products',
         {
           params: {
-            keywords: query,
+            ...catalogSearchParams(query, filters),
             num_results: AUDIBLE_PAGE_SIZE,
             page: page - 1,
             response_groups: CATALOG_RESPONSE_GROUPS,
@@ -585,7 +587,7 @@ export class AudibleService {
         : { kept: products, hidden: [] };
       const results = kept.map(mapCatalogProduct);
 
-      logger.info(` Found ${results.length} results for "${query}"${hidden.length ? ` (${hidden.length} in other languages hidden)` : ''}`);
+      logger.info(` Found ${results.length} results for ${searched}${hidden.length ? ` (${hidden.length} in other languages hidden)` : ''}`);
 
       // From the raw page: a page whose books were all hidden is not the last one
       return {

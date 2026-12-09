@@ -15,6 +15,8 @@ interface AudiobookGridProps {
   audiobooks: Audiobook[];
   isLoading?: boolean;
   emptyMessage?: string;
+  /** Shown under the empty message, e.g. a "Clear filters" button */
+  emptyAction?: React.ReactNode;
   onRequestSuccess?: () => void;
   cardSize?: number; // 1-9, default 5
   squareCovers?: boolean; // true = square (1:1), false = rectangle (2:3)
@@ -41,6 +43,7 @@ export function AudiobookGrid({
   audiobooks,
   isLoading = false,
   emptyMessage = 'No audiobooks found',
+  emptyAction,
   onRequestSuccess,
   cardSize = 5,
   squareCovers = false,
@@ -66,6 +69,7 @@ export function AudiobookGrid({
           </svg>
         </div>
         <p className="text-gray-500 dark:text-gray-400 text-lg">{emptyMessage}</p>
+        {emptyAction}
       </div>
     );
   }

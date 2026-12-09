@@ -102,6 +102,7 @@ Source of truth: `src/lib/constants/api-tokens.ts` (`API_TOKEN_ALLOWED_ENDPOINTS
 - `PATCH`/`DELETE /api/requests/:id` are NOT on the allowlist. The raw `DELETE /api/requests/:id` handler was removed (405); admin delete is `DELETE /api/admin/requests/:id` (JWT only).
 
 ## GET `/api/audiobooks/search`
+- Query: `q` (keywords), `title`, `author`, `narrator` (all trimmed; at least one non-blank, 400 otherwise; each filter at most 200 characters, 400 over it), `page`. Token docs description: "Search Audible for audiobooks by keywords, with optional title, author and narrator filters." See [audible.md](../../integrations/audible.md#search-filters-title--author--narrator).
 - Auth is optional (route never calls `requireAuth`). An API token counts only on allowlisted endpoints (this one is listed); elsewhere `getOptionalAuthUser` treats it as no caller.
 - Uses `getOptionalAuthUser` to recognize both JWT sessions AND API tokens (same account checks as `requireAuth`) for per-user enrichment (request status, ignore status).
 - Without a checked caller: same results with no request details (`isRequested: false`, request fields `null`) and `isIgnored: false`.

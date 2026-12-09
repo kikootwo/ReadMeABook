@@ -65,6 +65,7 @@
 - **Dedup & works table (cross-ASIN identity)** → [integrations/audible.md](integrations/audible.md#dedup--works-table)
 - **Multi-narrator capture in HTML scrapers** → [integrations/audible.md](integrations/audible.md#narrator-capture-in-html-scrapers)
 - **Series page dual layout (modern/legacy A/B)** → [integrations/audible.md](integrations/audible.md#series-page-dual-layout)
+- **Search filters (Title / Author / Narrator on /search, `title`/`author`/`narrator` API params)** → [integrations/audible.md](integrations/audible.md#search-filters-title--author--narrator), [frontend/components.md](frontend/components.md) (SearchFilterPanel, Search Page)
 - **Series search (catalog API, ranking, book counts, error state)** → [integrations/audible-series-search.md](integrations/audible-series-search.md)
 - **Audible regions, language configs, adding a region, changing region** → [integrations/audible.md](integrations/audible.md#region-configuration)
 - **Audible language filter (admin setting, hidden counts, BookDate/shelf sync single pick)** → [integrations/audible-language-filter.md](integrations/audible-language-filter.md)
