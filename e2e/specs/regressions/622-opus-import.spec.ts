@@ -28,16 +28,15 @@ const STAGE = '/downloads/e2e-622';
 const SRC = `${STAGE}/run-${Date.now().toString(36)}/Opus Book [${ASIN}]`;
 const NAMES = ['01.opus', '02.opus', '03.opus'];
 
-/** Generate the Opus tracks as the app user; returns the encoder that wrote them ('' if none could). */
-function genOpus(): string {
+/** Generate the Opus tracks as the app user (libopus, else ffmpeg's native opus encoder). */
+function genOpus(): void {
   const lines = NAMES.map((name, i) => {
     const out = q(`${SRC}/${name}`);
     const tone = q(`sine=frequency=${330 + i * 50}:duration=${3 + i}`);
-    return `ffmpeg -nostdin -loglevel error -f lavfi -i ${tone} -ac 1 -c:a libopus -b:a 32k -y ${out} 2>/dev/null && echo libopus || `
-      + `{ ffmpeg -nostdin -loglevel error -f lavfi -i ${tone} -ac 2 -ar 48000 -c:a opus -strict -2 -b:a 64k -y ${out} && echo opus; }`;
+    return `ffmpeg -nostdin -loglevel error -f lavfi -i ${tone} -ac 1 -c:a libopus -b:a 32k -y ${out} 2>/dev/null || `
+      + `ffmpeg -nostdin -loglevel error -f lavfi -i ${tone} -ac 2 -ar 48000 -c:a opus -strict -2 -b:a 64k -y ${out}`;
   });
-  asApp(`mkdir -p ${q(SRC)}\n${lines.join('\n')} > ${q(`${SRC}.enc`)}`);
-  return sh(`sort -u ${q(`${SRC}.enc`)} | tr '\\n' ' '`).trim();
+  asApp(`mkdir -p ${q(SRC)}\n${lines.join('\n')}`);
 }
 
 test.afterAll(() => {
@@ -52,10 +51,10 @@ test.afterAll(() => {
 
 test('622: Manual Import lists and imports an Opus-only folder; merge and tagging skipped; request available', async () => {
   const obs: Record<string, any> = { image: process.env.E2E_RMAB_IMAGE || '', src: SRC };
-  obs.encoder = genOpus();
+  genOpus();
   obs.generated = sh(`cd ${q(SRC)}\nfor f in *; do printf '%s\\t%s\\n' "$f" "$(ffprobe -v error -show_entries stream=codec_name -of csv=p=0 "$f")"; done`)
     .split('\n').filter(Boolean);
-  expect(obs.generated, `generated Opus files (${obs.encoder})`).toEqual(NAMES.map((n) => `${n}\topus`));
+  expect(obs.generated, 'generated files carry the opus codec').toEqual(NAMES.map((n) => `${n}\topus`));
 
   const bookId = seedBook(ASIN, 'E2E Opus Book');
   const rmab = await Rmab.loginAdmin();
