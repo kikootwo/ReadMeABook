@@ -4,14 +4,17 @@
  *
  * Runs only at Test Connection and at save, never at runtime:
  * 1. Ask Prowlarr's indexer list, as always (Test: the Prowlarr client's usual timeout; save:
- *    ~15 s). A list means Prowlarr; caps is never asked.
+ *    ~15 s). Redirects are followed by hand and only on the configured server; a redirect to
+ *    another host sends nothing more and counts as "answered, not Prowlarr". A list means
+ *    Prowlarr; caps is never asked.
  * 2. Only when that address answered, but not as Prowlarr: ask `t=caps`. A caps document
- *    makes a Newznab candidate, confirmed by a key check (one small search).
+ *    makes a Newznab candidate, confirmed by a key check (one small search). A caps redirect
+ *    is shown as it is.
  * 3. Otherwise the original Prowlarr error stands. No answer at all means no caps request.
  */
 
 import { ProwlarrIndexerListError, ProwlarrService, type Indexer } from './prowlarr.service';
-import { NEWZNAB_DETECT_TIMEOUT, NewznabBackend } from './newznab.service';
+import { NEWZNAB_DETECT_TIMEOUT, NewznabBackend, NewznabRedirectError } from './newznab.service';
 import { RMABLogger } from '../utils/logger';
 import { urlForLog } from '../utils/prowlarr-url';
 import type { IndexerServerType } from '../utils/indexer-server-type';
@@ -37,7 +40,7 @@ export async function testIndexerServer(
 ): Promise<IndexerServerTestResult> {
   let prowlarrError: unknown;
   try {
-    const indexers = await new ProwlarrService(url, apiKey).getIndexers({ timeout: options.prowlarrTimeout });
+    const indexers = await new ProwlarrService(url, apiKey).getIndexers({ timeout: options.prowlarrTimeout, sameServerOnly: true });
     return { serverType: 'prowlarr', indexers };
   } catch (error) {
     prowlarrError = error;
@@ -49,6 +52,7 @@ export async function testIndexerServer(
   try {
     caps = await backend.probeCaps();
   } catch (error) {
+    if (error instanceof NewznabRedirectError) throw error;
     logger.info(`No caps reply from ${urlForLog(url)}: ${(error as Error).message}`);
   }
   if (!caps) throw prowlarrError;
@@ -58,12 +62,20 @@ export async function testIndexerServer(
   return { serverType: 'newznab', serverName: indexers[0].name, indexers };
 }
 
-/** The server type at a URL and key, or null when it could not be confirmed (no answer, refused key, ...) */
-export async function detectIndexerServerType(url: string, apiKey: string): Promise<IndexerServerType | null> {
+export interface IndexerServerDetection {
+  /** The confirmed type, or null (no answer, refused key, ...) */
+  serverType: IndexerServerType | null;
+  /** False only when the address did not answer at all (refused, timed out, unknown host) */
+  answered: boolean;
+}
+
+/** The server type at a URL and key, for a save. Never throws */
+export async function detectIndexerServer(url: string, apiKey: string): Promise<IndexerServerDetection> {
   try {
-    return (await testIndexerServer(url, apiKey, { prowlarrTimeout: NEWZNAB_DETECT_TIMEOUT })).serverType;
+    return { serverType: (await testIndexerServer(url, apiKey, { prowlarrTimeout: NEWZNAB_DETECT_TIMEOUT })).serverType, answered: true };
   } catch (error) {
     logger.warn(`Could not confirm the indexer server type at ${urlForLog(url)}: ${(error as Error).message}`);
-    return null;
+    const answered = !(error instanceof ProwlarrIndexerListError && !error.answered);
+    return { serverType: null, answered };
   }
 }

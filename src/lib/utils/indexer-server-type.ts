@@ -11,6 +11,9 @@ export type IndexerServerType = 'prowlarr' | 'newznab';
 
 export const INDEXER_SERVER_TYPE_KEY = 'prowlarr_server_type';
 
+/** 'true' while a save's probe could not confirm the type: every later save probes again */
+export const INDEXER_SERVER_TYPE_UNCONFIRMED_KEY = 'prowlarr_server_type_unconfirmed';
+
 export function parseServerType(value: unknown): IndexerServerType {
   return value === 'newznab' ? 'newznab' : 'prowlarr';
 }

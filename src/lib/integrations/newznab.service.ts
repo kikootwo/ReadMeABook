@@ -37,6 +37,13 @@ export class NewznabError extends Error {
   }
 }
 
+/** The server answered with a redirect: shown as it is, never as a Prowlarr error */
+export class NewznabRedirectError extends NewznabError {
+  constructor(message: string) {
+    super(message, true);
+  }
+}
+
 export class NewznabBackend {
   private readonly base: ProwlarrBase | null;
   private serverName: string | null = null;
@@ -84,7 +91,7 @@ export class NewznabBackend {
     if (axios.isAxiosError(error)) {
       const status = error.response?.status;
       if (status && status >= 300 && status < 400) {
-        return this.fail('the server redirected; enter the final address', true);
+        return new NewznabRedirectError(stripApiKey('the server redirected; enter the final address', this.apiKey));
       }
       if (status) return this.fail(`HTTP ${status}`, true);
       return this.fail(error.message || 'No response', false, error.code);
@@ -117,7 +124,7 @@ export class NewznabBackend {
     }
   }
 
-  /** Display name: the caps title, else the host name. Asks caps at most once per instance */
+  /** Display name: the caps title, else the host name. Caps is asked again until it answers */
   async name(): Promise<string> {
     if (this.serverName) return this.serverName;
     try {
@@ -125,8 +132,7 @@ export class NewznabBackend {
     } catch {
       // The host name stands in until a later instance reaches caps
     }
-    this.serverName = this.serverName ?? this.hostLabel;
-    return this.serverName;
+    return this.serverName ?? this.hostLabel;
   }
 
   private async searchFeed(params: Record<string, string | number>, timeout: number): Promise<{ feed: ParsedFeed; name: string }> {
@@ -158,10 +164,10 @@ export class NewznabBackend {
   }
 
   /** `t=search`, with `q` only for a query (RSS sends none). Results carry rebuilt `t=get` links */
-  async search(query: string | undefined, categories: number[]): Promise<TorrentResult[]> {
+  async search(query: string | undefined, categories: number[], timeout = PROWLARR_SEARCH_TIMEOUT): Promise<TorrentResult[]> {
     const params: Record<string, string | number> = { cat: categories.join(','), limit: 100, extended: 1 };
     if (query !== undefined) params.q = query;
-    const { feed } = await this.searchFeed(params, PROWLARR_SEARCH_TIMEOUT);
+    const { feed } = await this.searchFeed(params, timeout);
     logger.info(`${urlForLog(this.base?.origin)} returned ${feed.results.length} results`);
     return feed.results;
   }

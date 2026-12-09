@@ -68,8 +68,15 @@ describe('ProwlarrService (Newznab server)', () => {
     const results = await newznab().getRssFeed(1);
     expect(results).toHaveLength(1);
     expect(axiosMock.get.mock.calls[1][1].params).toEqual({ t: 'search', cat: '3030', limit: 100, extended: 1, apikey: KEY });
+    expect(axiosMock.get.mock.calls[1][1].timeout).toBe(60000); // as Prowlarr RSS
     axiosMock.get.mockResolvedValueOnce(reply(CAPS)).mockRejectedValueOnce(httpError(500));
     await expect(newznab().getRssFeed(1)).rejects.toThrow('Failed to get RSS feed: HTTP 500');
+  });
+
+  it('has no indexer statistics and sends nothing for them', async () => {
+    await expect(newznab().getStats()).rejects.toThrow('Indexer statistics are not available for a Newznab server');
+    expect(clientMock.get).not.toHaveBeenCalled();
+    expect(axiosMock.get).not.toHaveBeenCalled();
   });
 
   it('lists the one indexer and tests the connection with caps', async () => {

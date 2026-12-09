@@ -13,7 +13,7 @@ const axiosMock = vi.hoisted(() => ({
 }));
 vi.mock('axios', () => ({ default: axiosMock, ...axiosMock }));
 
-import { detectIndexerServerType, testIndexerServer } from '@/lib/integrations/indexer-server-detect';
+import { detectIndexerServer, testIndexerServer } from '@/lib/integrations/indexer-server-detect';
 import { CAPS, KEY, feedXml, httpError, noAnswerError, reply } from '../fixtures/newznab-feeds';
 
 const URL = 'http://hydra.test:5076';
@@ -29,7 +29,7 @@ describe('testIndexerServer', () => {
     clientMock.get.mockResolvedValueOnce({ data: [{ id: 3, name: 'A', enable: true, protocol: 'usenet' }] });
     const result = await testIndexerServer(URL, KEY);
     expect(result).toEqual({ serverType: 'prowlarr', indexers: [{ id: 3, name: 'A', enable: true, protocol: 'usenet' }] });
-    expect(clientMock.get).toHaveBeenCalledWith('/indexer');
+    expect(clientMock.get).toHaveBeenCalledWith('/indexer', { maxRedirects: 0 });
     expect(axiosMock.get).not.toHaveBeenCalled();
   });
 
@@ -67,6 +67,39 @@ describe('testIndexerServer', () => {
     }
   });
 
+  it('does not send the key to another host during detection: a redirect elsewhere counts as not Prowlarr', async () => {
+    clientMock.get.mockRejectedValueOnce(httpError(301, { response: { status: 301, headers: { location: 'http://other.test/api/v1/indexer' } } }));
+    axiosMock.get.mockResolvedValueOnce(reply(CAPS)).mockResolvedValueOnce(reply(feedXml('')));
+    expect((await testIndexerServer(URL, KEY)).serverType).toBe('newznab');
+    expect(clientMock.get).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(clientMock.get.mock.calls)).not.toContain('other.test');
+    expect(axiosMock.get.mock.calls.every(([url]) => url === 'http://hydra.test:5076/api')).toBe(true);
+  });
+
+  it('follows a redirect that stays on the configured server (same port, or http to https), and no further', async () => {
+    clientMock.get
+      .mockRejectedValueOnce(httpError(301, { response: { status: 301, headers: { location: 'https://hydra.test/api/v1/indexer' } } }))
+      .mockRejectedValueOnce(httpError(302, { response: { status: 302, headers: { location: '/v2/indexer' } } }))
+      .mockResolvedValueOnce({ data: [{ id: 3, name: 'A', enable: true, protocol: 'usenet' }] });
+    expect((await testIndexerServer(URL, KEY)).serverType).toBe('prowlarr');
+    expect(clientMock.get.mock.calls.map(([url]) => url)).toEqual(['/indexer', 'https://hydra.test/api/v1/indexer', 'https://hydra.test/v2/indexer']);
+    expect(clientMock.get.mock.calls.every(([, options]) => options.maxRedirects === 0)).toBe(true);
+
+    clientMock.get.mockReset();
+    axiosMock.get.mockReset();
+    clientMock.get
+      .mockRejectedValueOnce(httpError(302, { response: { status: 302, headers: { location: 'http://hydra.test:5077/api/v1/indexer' } } }));
+    axiosMock.get.mockRejectedValueOnce(httpError(404));
+    await expect(testIndexerServer(URL, KEY)).rejects.toThrow('Failed to get indexers from Prowlarr');
+    expect(clientMock.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a caps redirect as it is', async () => {
+    clientMock.get.mockRejectedValueOnce(httpError(404));
+    axiosMock.get.mockRejectedValueOnce(httpError(301, { response: { status: 301, headers: { location: 'https://hydra.test/api' } } }));
+    await expect(testIndexerServer(URL, KEY)).rejects.toThrow('the server redirected; enter the final address');
+  });
+
   it('shows the Newznab server description when caps answers but the key is refused', async () => {
     clientMock.get.mockRejectedValueOnce(httpError(404));
     axiosMock.get.mockResolvedValueOnce(reply(CAPS)).mockResolvedValueOnce(reply('<error code="100" description="Incorrect user credentials" />'));
@@ -74,26 +107,26 @@ describe('testIndexerServer', () => {
   });
 });
 
-describe('detectIndexerServerType', () => {
+describe('detectIndexerServer', () => {
   beforeEach(() => {
     clientMock.get.mockReset();
     axiosMock.get.mockReset();
   });
 
-  it('returns null when nothing answers or the type cannot be confirmed', async () => {
+  it('tells no answer from an answer that could not be confirmed', async () => {
     clientMock.get.mockRejectedValueOnce(noAnswerError('ECONNREFUSED'));
-    expect(await detectIndexerServerType(URL, KEY)).toBeNull();
+    expect(await detectIndexerServer(URL, KEY)).toEqual({ serverType: null, answered: false });
     clientMock.get.mockRejectedValueOnce(httpError(401));
     axiosMock.get.mockRejectedValueOnce(httpError(404));
-    expect(await detectIndexerServerType(URL, KEY)).toBeNull();
+    expect(await detectIndexerServer(URL, KEY)).toEqual({ serverType: null, answered: true });
   });
 
   it('returns the detected type, asking Prowlarr with the 15 s bound', async () => {
     clientMock.get.mockResolvedValueOnce({ data: [] });
-    expect(await detectIndexerServerType(URL, KEY)).toBe('prowlarr');
-    expect(clientMock.get).toHaveBeenCalledWith('/indexer', { timeout: 15000 });
+    expect(await detectIndexerServer(URL, KEY)).toEqual({ serverType: 'prowlarr', answered: true });
+    expect(clientMock.get).toHaveBeenCalledWith('/indexer', { maxRedirects: 0, timeout: 15000 });
     clientMock.get.mockRejectedValueOnce(httpError(404));
     axiosMock.get.mockResolvedValueOnce(reply(CAPS)).mockResolvedValueOnce(reply(feedXml('')));
-    expect(await detectIndexerServerType(URL, KEY)).toBe('newznab');
+    expect(await detectIndexerServer(URL, KEY)).toEqual({ serverType: 'newznab', answered: true });
   });
 });

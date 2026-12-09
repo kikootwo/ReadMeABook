@@ -25,7 +25,9 @@ vi.mock('@/lib/services/config.service', () => ({
 vi.mock('@/lib/services/encryption.service', () => ({
   getEncryptionService: () => ({ encrypt: (v: string) => `enc:${v}`, isEncryptedFormat: () => false, decrypt: (v: string) => v }),
 }));
-vi.mock('@/lib/integrations/indexer-server-detect', () => ({ detectIndexerServerType: detectMock }));
+vi.mock('@/lib/integrations/indexer-server-detect', () => ({
+  detectIndexerServer: async (url: string, key: string) => ({ serverType: await detectMock(url, key), answered: true }),
+}));
 vi.mock('@/lib/integrations/prowlarr.service', () => ({ invalidateProwlarrService: invalidateMock }));
 
 const json = (body: unknown) => ({ json: async () => body }) as never;
@@ -75,7 +77,7 @@ describe('PUT /api/admin/settings/prowlarr: server type', () => {
     detectMock.mockResolvedValueOnce(null);
     const { status, payload } = await save({ url: 'http://elsewhere.test:5076', apiKey: 'key-456' });
     expect(status).toBe(200);
-    expect(written()).toEqual({ prowlarr_url: 'http://elsewhere.test:5076', prowlarr_api_key: 'enc:key-456' });
+    expect(written()).toEqual({ prowlarr_url: 'http://elsewhere.test:5076', prowlarr_api_key: 'enc:key-456', prowlarr_server_type_unconfirmed: 'true' });
     expect(payload).toMatchObject({ serverType: 'newznab', indexersCleared: false, serverTypeConfirmed: false });
     expect(payload.message).toMatch(/not checked/);
   });
@@ -92,7 +94,7 @@ describe('PUT /api/admin/settings/prowlarr: server type', () => {
     detectMock.mockResolvedValueOnce(null);
     let result = await save({ url: 'http://prowlarr.test:9696', apiKey: MASK, redetect: true });
     expect(detectMock).toHaveBeenCalledWith('http://prowlarr.test:9696', 'key-123');
-    expect(written()).toEqual({ prowlarr_url: 'http://prowlarr.test:9696' });
+    expect(written()).toEqual({ prowlarr_url: 'http://prowlarr.test:9696', prowlarr_server_type_unconfirmed: 'true' });
     expect(result.payload.serverType).toBe('newznab');
 
     upsertMock.mockClear();
@@ -100,6 +102,37 @@ describe('PUT /api/admin/settings/prowlarr: server type', () => {
     result = await save({ url: 'http://prowlarr.test:9696', apiKey: MASK, redetect: true });
     expect(written()).toEqual({ prowlarr_url: 'http://prowlarr.test:9696', prowlarr_server_type: 'prowlarr', prowlarr_indexers: '[]' });
     expect(result.payload).toMatchObject({ serverType: 'prowlarr', indexersCleared: true });
+  });
+
+  it('probes on every save while the type is unconfirmed: a move to a Prowlarr that was down ends as Prowlarr', async () => {
+    config.values = { prowlarr_url: 'http://hydra.test:5076', prowlarr_api_key: 'key-123', prowlarr_server_type: 'newznab', prowlarr_indexers: '[{"id":1}]' };
+    const apply = () => {
+      for (const [key, value] of Object.entries(written())) config.values[key] = key === 'prowlarr_api_key' ? value.replace(/^enc:/, '') : value;
+      upsertMock.mockClear();
+    };
+
+    detectMock.mockResolvedValueOnce(null); // the new Prowlarr is down
+    let result = await save({ url: 'http://prowlarr.test:9696', apiKey: 'key-456' });
+    expect(result.payload).toMatchObject({ serverType: 'newznab', serverTypeConfirmed: false });
+    apply();
+    expect(config.values.prowlarr_indexers).toBe('[{"id":1}]');
+    expect(config.values.prowlarr_server_type).toBe('newznab');
+    expect(config.values.prowlarr_server_type_unconfirmed).toBe('true');
+
+    detectMock.mockResolvedValueOnce('prowlarr'); // up again: a plain re-save, nothing changed
+    result = await save({ url: 'http://prowlarr.test:9696', apiKey: MASK });
+    expect(detectMock).toHaveBeenLastCalledWith('http://prowlarr.test:9696', 'key-456');
+    expect(written()).toEqual({
+      prowlarr_url: 'http://prowlarr.test:9696',
+      prowlarr_server_type: 'prowlarr',
+      prowlarr_indexers: '[]',
+      prowlarr_server_type_unconfirmed: 'false',
+    });
+    apply();
+    expect(result.payload).toMatchObject({ serverType: 'prowlarr', serverTypeConfirmed: true, indexersCleared: true });
+
+    await save({ url: 'http://prowlarr.test:9696', apiKey: MASK }); // confirmed: back to contacting nothing
+    expect(detectMock).toHaveBeenCalledTimes(2);
   });
 
   it('ignores a redetect value that is not true', async () => {

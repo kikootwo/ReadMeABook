@@ -24,7 +24,7 @@ vi.mock('@/lib/middleware/auth', () => ({
 }));
 
 import { ProwlarrService } from '@/lib/integrations/prowlarr.service';
-import { detectIndexerServerType } from '@/lib/integrations/indexer-server-detect';
+import { detectIndexerServer } from '@/lib/integrations/indexer-server-detect';
 import { newSearchStats, searchErrorMessage } from '@/lib/utils/indexer-search-failures';
 import { CAPS, httpError, reply } from '../fixtures/newznab-feeds';
 
@@ -110,7 +110,7 @@ describe('A reply that is not a valid feed', () => {
     clientMock.get.mockRejectedValue(httpError(404));
     newznabServer();
 
-    expect(await detectIndexerServerType(URL, KEY)).toBeNull();
+    expect(await detectIndexerServer(URL, KEY)).toEqual({ serverType: null, answered: true });
     expect(logged.length).toBeGreaterThan(0);
     expectNoReplyText(logged);
   });
