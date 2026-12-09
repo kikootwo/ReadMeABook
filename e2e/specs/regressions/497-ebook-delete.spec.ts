@@ -2,6 +2,8 @@
  * Component: E2E regression #497 (an ebook request delete removes only the ebook file that request placed)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures --overrides abs-fake-metadata`.
+ *
  * Audiobookshelf backend (default). Audiobooks are imported for real (manual import); ebook files are
  * placed by the app's own organize job (an ebook request + Bull organize_files job). Each case deletes
  * the ebook request through DELETE /api/admin/requests/<id> and checks /media by sha256.

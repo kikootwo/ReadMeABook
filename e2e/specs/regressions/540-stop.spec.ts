@@ -2,6 +2,8 @@
  * Component: E2E regression #540 (the app stops cleanly when the container stops)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures --overrides abs-fake-metadata` next to the stop flags below; judged
+ * on an image built through the harness (`--worktree`) only.
  * run.mjs --stop-specs 540-stop --stop-cycles 4 --stop-time 10 runs the phases below; between two
  * phases the harness runs a timed `docker stop --time 10` on this run's rmab container and starts it
  * again (stop/stop-<n>.json). Times start at Docker's kill event for SIGTERM (daemon clock). The app's

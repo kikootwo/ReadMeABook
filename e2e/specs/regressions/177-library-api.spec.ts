@@ -2,7 +2,8 @@
  * Component: E2E #177 Library API gating (GET /api/library and ?live=1 on the built image)
  * Documentation: documentation/testing/e2e-harness.md
  *
- * Default flags; exec bridge. Seeds one stack over psql: a followed library book (stored link to an
+ * Run with `--offline-fixtures`; exec bridge.
+ * Seeds one stack over psql: a followed library book (stored link to an
  * item of another ASIN) with an ebook organized onto its row, a scan-only library book, and requests
  * in every status group, one by a soft-deleted account and one by a live account of the same name.
  * Three viewers call the full list and live mode: a non-admin with no stake in the failed book, the

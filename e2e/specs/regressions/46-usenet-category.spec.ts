@@ -2,7 +2,7 @@
  * Component: E2E regression #46 / #579 (download client category on fake SABnzbd, cleanup in another app's category)
  * Documentation: documentation/testing/e2e-harness.md
  *
- * Default flags; exec bridge. One stack for all three books:
+ * Run with `--offline-fixtures --overrides abs-fake-metadata`; exec bridge. One stack for all three books:
  *   1  custom new `AudioBooks-E2E` via the API: stored with ownedCategory; two grabs (phm, martian) send one
  *      set_config in total (SABnzbd's array category list read by name, names compared in any case); both import
  *   2  pre-existing `books` at `other-app` (artemis), its job folder already holding another app's file;

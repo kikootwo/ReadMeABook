@@ -2,6 +2,8 @@
  * Component: E2E sign-in attempt limits through the real /login page
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures`.
+ *
  * Runs only when it is the one spec of its runner phase (`--specs signin-limits`, or as one
  * entry with `--isolate-specs`), and skips otherwise: it leaves the admin account at its limit
  * for unknown browsers, which would refuse later specs on the same stack. Works in both backend modes (Audiobookshelf mode

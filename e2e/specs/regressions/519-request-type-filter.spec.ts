@@ -2,7 +2,7 @@
  * Component: E2E regression #519 (Type filter in admin Request Management)
  * Documentation: documentation/testing/e2e-harness.md
  *
- * Run with the default flags (trusted, exec bridge; no overrides). Seeds two fake-ASIN books, one
+ * Run with `--offline-fixtures` (trusted, exec bridge). Seeds two fake-ASIN books, one
  * with a failed ebook request and one with an available audiobook request (admin-owned, rows
  * only, so no job picks them up). On /admin, Request Management: the Type select lists All Types,
  * Audiobooks and Ebooks; Ebooks sends `type=ebook`, the answer holds only ebook requests (ours

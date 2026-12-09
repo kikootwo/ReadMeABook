@@ -2,6 +2,8 @@
  * Component: E2E regression #526 (an audiobook request delete removes only the files that request placed)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures --overrides abs-fake-metadata`.
+ *
  * Audiobookshelf backend (default). The audio is imported for real (manual import); Book.epub is
  * placed by the app's own ebook organize job (recorded, #497) for an ebook request linked to the
  * audiobook request, as the automatic one is. cover.jpg is written beside them when the import

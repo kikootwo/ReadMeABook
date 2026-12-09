@@ -15,9 +15,12 @@
  * heal and the collapse split are proven by the page's position labels (same series, known and
  * different positions). Every GET records its layout (modern rows carry language/releaseDate)
  * and how many rows carry a position. audible.de answering 503 skips the spec with that reason.
+ * The page test waits for every series call of a load to settle. The page renders whatever data
+ * arrived, so when any call answered 200 the page is judged on that data with every assertion;
+ * the 503 skip applies only when no call of the load answered 200.
  */
 
-import { test, expect, type Browser } from '@playwright/test';
+import { test, expect, type Browser, type Request } from '@playwright/test';
 import { evidencePath, execBridgeAvailable, EXEC_BRIDGE_SKIP, Rmab, snap, stackLogsSync, writeEvidence } from '../../lib/harness';
 import { psql, sqlStr } from './242-helpers';
 import { activeLibraryId } from './177-library-helpers';
@@ -32,6 +35,8 @@ const WORK = 'e2e-599-stale-work';
 const GUID = 'e2e-599-vol1';
 const COVER_HOST = 'm.media-amazon.com';
 const CACHE_WAIT_MS = 62_000;
+/** A series call that meets 503s retries for up to about a minute before it answers */
+const PAGE_SETTLE_MS = 150_000;
 
 type Book = { asin: string; title: string; seriesPart?: string; language?: string; releaseDate?: string; isAvailable?: boolean };
 const samples: Array<{ step: string; status: number; layout?: string; rows?: number; labelled?: number }> = [];
@@ -69,12 +74,24 @@ function record(step: string, status: number, books?: Book[]) {
   });
 }
 
+/** Length of the rmab log so far: a check given it reads only what was logged after this point */
+function rmabLogMark(): number {
+  return stackLogsSync('rmab').length;
+}
+
 /** A 404 here means the scrape failed; skip when audible.de answered 503, fail otherwise. The
- *  logger prints the error as JSON on the lines after "Failed to scrape", so look a few lines on */
-function skipOn503(status: number) {
+ *  logger prints the error as JSON (`"error": "Request failed with status code 503"`) a few lines
+ *  after "Failed to scrape" (in the log stream it can also land just before it), so look a few
+ *  lines either way. Only that error text counts: the app's own retry line
+ *  (`Request failed (503), retrying ...`) is not an answer. `since` (a `rmabLogMark()`) limits the
+ *  check to the log of one page load. */
+function skipOn503(status: number, since = 0) {
   if (status !== 404) return;
-  const logs = stackLogsSync('rmab');
-  test.skip(new RegExp(`Failed to scrape series detail ${SERIES}[^\\n]*(?:\\n[^\\n]*){0,3}503`).test(logs), 'audible.de answered 503 for the series page');
+  const logs = stackLogsSync('rmab').slice(since);
+  const failed = `Failed to scrape series detail ${SERIES}`;
+  const error503 = 'Request failed with status code 503';
+  const answered503 = new RegExp(`${failed}[^\\n]*(?:\\n[^\\n]*){0,3}${error503}|${error503}[^\\n]*(?:\\n[^\\n]*){0,3}${failed}`);
+  test.skip(answered503.test(logs), 'audible.de answered 503 for the series page');
 }
 
 async function getSeries(rmab: Rmab, step: string): Promise<{ status: number; books?: Book[] }> {
@@ -156,14 +173,53 @@ async function seriesShot(browser: Browser, name: string, view: { width: number;
       ? route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="500" height="500"><rect width="500" height="500" fill="#4a6b8a"/></svg>' })
       : route.abort());
   const page = await ctx.newPage();
+  // Every series call the page makes (it can make more than one), settled before anything on the
+  // page is looked at
+  const statuses: number[] = [];
+  let books: Book[] | undefined;
+  let pending = 0;
+  let lastChange = Date.now();
+  const isSeriesCall = (req: Request) => new URL(req.url()).pathname === `/api/series/${SERIES}`;
+  page.on('request', (req) => { if (isSeriesCall(req)) { pending++; lastChange = Date.now(); } });
+  page.on('requestfinished', async (req) => {
+    if (!isSeriesCall(req)) return;
+    // A call still in flight when the context closes rejects here: it counts as no answer (0),
+    // like a failed request, never as a 404 that the 503 check could turn into a skip
+    let status = 0;
+    let answer: Book[] | undefined;
+    try {
+      const res = await req.response();
+      status = res?.status() ?? 0;
+      if (status === 200) answer = (await res!.json().catch(() => undefined))?.series?.books;
+    } catch {
+      status = 0;
+    }
+    record(`page-${name}`, status, answer);
+    // Newest 200 first: the page shows the newest data that arrived
+    if (status === 200) books = [...(answer ?? []), ...(books ?? [])];
+    statuses.push(status);
+    pending--;
+    lastChange = Date.now();
+  });
+  page.on('requestfailed', (req) => {
+    if (!isSeriesCall(req)) return;
+    record(`page-${name}`, 0);
+    statuses.push(0);
+    pending--;
+    lastChange = Date.now();
+  });
+  const logMark = rmabLogMark();
   try {
-    const seriesRes = page.waitForResponse((r) => new URL(r.url()).pathname === `/api/series/${SERIES}`);
     await page.goto(`/series/${SERIES}`);
-    const res = await seriesRes;
-    const books: Book[] = (await res.json().catch(() => ({})))?.series?.books ?? [];
-    record(`page-${name}`, res.status(), books);
-    skipOn503(res.status());
-    const vol2 = books.find((b) => b.asin === V2);
+    // Settled: at least one answer, none in flight, and no new call for 2 s
+    await expect.poll(() => statuses.length > 0 && pending === 0 && Date.now() - lastChange >= 2_000, {
+      message: `every /api/series/${SERIES} call of the page answered`,
+      timeout: PAGE_SETTLE_MS,
+    }).toBe(true);
+    // The page renders whatever data arrived, so a 200 is always judged: the 503 skip applies only
+    // when no call of this load answered 200, and reads this load's log only
+    if (!statuses.includes(200)) statuses.forEach((status) => skipOn503(status, logMark));
+    const vol2 = (books ?? []).find((b) => b.asin === V2);
     expect(vol2, 'vol 2 in the page data').toBeTruthy();
     await expect(page.getByText(vol2!.title).first()).toBeVisible({ timeout: 30_000 });
     // The shot shows the book grid (vols 1-3 apart), not the series header
@@ -180,7 +236,7 @@ async function seriesShot(browser: Browser, name: string, view: { width: number;
 }
 
 test('#599: the series page shows the volumes apart (1280 light, 375 dark)', async ({ browser }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(2 * PAGE_SETTLE_MS + 120_000);
   await seriesShot(browser, 'series-1280-light', { width: 1280, height: 800, dark: false });
   await seriesShot(browser, 'series-375-dark', { width: 375, height: 812, dark: true });
 });

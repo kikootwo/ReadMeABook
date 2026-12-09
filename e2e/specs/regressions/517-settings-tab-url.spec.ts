@@ -2,7 +2,7 @@
  * Component: E2E regression #517 (Settings keeps its tab in ?tab=)
  * Documentation: documentation/testing/e2e-harness.md
  *
- * No flags needed (default Audiobookshelf mode). Admin session from bootstrap's storage state:
+ * Run with `--offline-fixtures` (default Audiobookshelf mode). Admin session from bootstrap's storage state:
  *   1  /admin/settings?tab=paths opens Paths; a reload keeps it
  *   2  clicking Download Client puts ?tab=download in the address with no server round trip
  *      (no RSC request), back returns to Paths, forward to Download Client

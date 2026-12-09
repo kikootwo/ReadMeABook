@@ -2,7 +2,8 @@
  * Component: E2E regression #571 (replacing a book from a reported issue keeps its requester)
  * Documentation: documentation/testing/e2e-harness.md
  *
- * Audiobookshelf backend, no flags (fixture book martian, real ABS). Schedules off (back on at the end),
+ * Audiobookshelf backend, run with `--offline-fixtures --overrides abs-fake-metadata`
+ * (fixture book martian, real ABS). Schedules off (back on at the end),
  * requester tags on through the settings API. A local user alice<r> (auto-approve) is registered.
  * 1. alice requests martian: a real download of release "good" → organize → ABS item → recently-added
  *    check → `available`, the item tagged `req:alice<r>`.

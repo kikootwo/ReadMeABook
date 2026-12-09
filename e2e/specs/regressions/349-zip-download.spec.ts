@@ -2,6 +2,7 @@
  * Component: E2E multi-file request download (zip through the download link, archiver 8)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Default flags, not `--offline-fixtures`.
  * Smoke scenario book (3 mp3 tracks) is requested, downloaded and organized. One more audio file,
  * whose name holds backslashes, is copied into the book folder. The download link from
  * POST /api/requests/:id/download-token is fetched with no auth header, and the zip is read back

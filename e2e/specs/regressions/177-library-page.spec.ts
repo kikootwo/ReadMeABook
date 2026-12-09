@@ -2,7 +2,7 @@
  * Component: E2E #177 Library page (/library on the built image, three viewers)
  * Documentation: documentation/testing/e2e-harness.md
  *
- * Default flags; exec bridge. Seeds ten books over psql (every status group, a delivered book merged
+ * `--offline-fixtures` (the flags it passed with); exec bridge. Seeds ten books over psql (every status group, a delivered book merged
  * with its library row, four scan-only books, three authors with several books each) owned by a
  * requester, another user and the admin (the users are added by the admin, not signed up, so a
  * rerun on a kept stack stays under the sign-up limit). Through the real page: the admin's grid
@@ -17,6 +17,8 @@
  * user sees public fields only and the page never calls the request detail route. The header for an
  * admin with a 16 character name, BookDate shown and an update available fits at 768, 1024, 1100
  * and 1280, with the update dot at 1024-1279 (option B, not shipped, drawn by CSS for comparison).
+ * That test needs an image built through the harness (APP_VERSION=e2e-<sha>): on one built without
+ * APP_VERSION (`unknown`, no update check) it fails at once and says so.
  * Evidence: `177p/*.jpg`, `177p/header.json`.
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -33,6 +35,7 @@ test.skip(!execBridgeAvailable(), EXEC_BRIDGE_SKIP);
 test.describe.configure({ mode: 'serial' });
 
 const DIR = '177p';
+const NO_APP_VERSION = 'this image was built without APP_VERSION: build it through the harness (--worktree), not with a bare docker build';
 let requester: Viewer;
 let other: Viewer;
 let longAdmin: Viewer;
@@ -277,6 +280,11 @@ test('#177 page: another user sees public fields only and no request detail call
 test('#177 page: the admin header fits at 768, 1024, 1100 and 1280 (16 character name, BookDate, an update)', async ({ browser, baseURL }) => {
   const ctx = await contextFor(browser, baseURL!, longAdmin);
   const page = await ctx.newPage();
+  // The header's update check runs only on an image that carries a version: the harness builds
+  // with APP_VERSION=e2e-<sha>, a bare docker build leaves it `unknown`. Say so instead of timing out.
+  const versionRes = await page.request.get('/api/version');
+  expect(versionRes.status(), 'GET /api/version').toBe(200);
+  expect((await versionRes.json()).fullVersion, NO_APP_VERSION).not.toBe('unknown');
   await page.route('**/api/bookdate/config', (route) => route.fulfill({ json: { config: { isVerified: true, isEnabled: true } } }));
   // An update is available (the image's e2e version reads as 0, so any release is newer)
   await page.route('https://raw.githubusercontent.com/**', (route) => route.fulfill({ json: { version: '99.0.0' } }));

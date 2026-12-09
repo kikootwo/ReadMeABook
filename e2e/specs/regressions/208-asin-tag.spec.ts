@@ -18,6 +18,8 @@
  * written. No fixture book has a subtitle on Audible, so SUBTITLE is covered by the unit and
  * real-ffmpeg tests only.
  * Requests all three fixture books (phm too, like smoke): run with --isolate-specs next to other specs.
+ * Run with the default flags, not `--offline-fixtures` (with or without `--overrides abs-fake-metadata`):
+ * it needs the real lookup's title and genres, and the fake metadata carries no genres.
  */
 
 import { test, expect } from '@playwright/test';

@@ -2,6 +2,8 @@
  * Component: E2E regression #332 (a failed download tries the next-ranked release before the request fails)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures --overrides abs-fake-metadata`.
+ *
  * Real fake-client failures (fake qBittorrent `error`, fake SABnzbd `Failed` "Out of retention") on
  * automatic grabs. Each test uses its own fixture book and an inline scenario; releases get distinct
  * titles (the blocklist matches normalized names) and are ranked by seeders (usenet scores as full).

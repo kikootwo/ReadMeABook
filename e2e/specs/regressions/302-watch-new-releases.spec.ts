@@ -2,6 +2,8 @@
  * Component: E2E regression #302 (watch an author or series for new releases only)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures`.
+ *
  * UI and persistence only: RMAB's own Audible calls can't be faked here, so the release filter
  * itself is proven by unit tests (tests/services/watched-lists-*.test.ts).
  *   1  Author page Watch dialog: Entire catalog preselected and focused; keyboard (arrow, Space)

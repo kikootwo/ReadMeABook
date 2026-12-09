@@ -2,7 +2,7 @@
  * Component: E2E regression #423 across an upgrade (rows from before the fix carry no ownership)
  * Documentation: documentation/testing/e2e-harness.md
  *
- * run.mjs --upgrade-from <tag> --upgrade-specs 423-upgrade runs this file on the release image
+ * run.mjs --upgrade-from <tag> --upgrade-specs 423-upgrade --offline-fixtures runs this file on the release image
  * (E2E_PHASE=upgrade-seed), then on the branch image on the same volumes (upgrade-verify).
  *   seed:   B martian grabbed normally; A artemis already in qBittorrent (seeded 2 days before the
  *           grab). Indexer 1 seeds without limit, so the release's own cleanup keeps both (it is

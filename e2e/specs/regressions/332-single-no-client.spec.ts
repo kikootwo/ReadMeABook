@@ -2,6 +2,8 @@
  * Component: E2E regression #332 (one failing release; no download client configured)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures --overrides abs-fake-metadata`.
+ *
  * 1. phm, scenario failed-download (one release the fake qBittorrent fails at 30%): the next search
  *    finds only the blocked release, so the request fails: 1 block, 1 grab, 2 request_error
  *    (the attempt message, then the final one).

@@ -2,6 +2,8 @@
  * Component: E2E regression #77 (an admin adds a local user from the Users page)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures`.
+ *
  * Audiobookshelf mode, self-registration OFF and admin approval ON for the spec (put back after):
  *   1  1280 px, light: page with Add User, empty dialog, taken-name error (the admin's own name in
  *      upper case), list after adding

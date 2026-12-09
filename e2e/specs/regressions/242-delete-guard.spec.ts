@@ -2,6 +2,8 @@
  * Component: E2E regression #242 (post-import cleanup must never delete library content)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures --overrides media-bind,abs-fake-metadata`.
+ *
  * Scenario usenet-smoke (fake SABnzbd, indexer 2, "Remove after processing" on), path mapping off.
  * Stack override: the media volume is also mounted in rmab at /downloads/media-bind (case 1E).
  * The first test seeds the library through a real usenet download (and is case 3A); every later

@@ -2,6 +2,8 @@
  * Component: E2E regression #511 (tagging an M4B with a cover keeps every chapter)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures --overrides abs-fake-metadata`.
+ *
  * ffmpeg 9 takes the LCM of every stream's time base as the mp4 movie timescale; with a cover
  * (1/90000) next to 22.05 kHz audio that is 4,410,000, and a chapter over 487 s no longer fits
  * the QuickTime chapter track: ffmpeg drops its sample and still exits 0. The fixture's chapters

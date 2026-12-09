@@ -2,7 +2,8 @@
  * Component: E2E regression #46 (download client category: qBittorrent, the card, the modal, the wizard)
  * Documentation: documentation/testing/e2e-harness.md
  *
- * Default flags; exec bridge (psql, library listing). One stack for all three books:
+ * Run with `--offline-fixtures --overrides abs-fake-metadata`; exec bridge (psql, library listing).
+ * One stack for all three books:
  *   1  default unchanged (phm): bootstrap's `readmeabook`; create/edit only `readmeabook`, add autoTMM=true,
  *      no savepath; the card has no Category line (shot)
  *   2  custom new via the modal (martian): `audiobooks-e2e`, no note; stored with ownedCategory; the grab

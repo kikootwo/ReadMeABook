@@ -2,6 +2,7 @@
  * Component: E2E regression #312 (a re-request keeps the failed request's blocklist)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Default flags, not `--offline-fixtures`.
  * Scenario failed-download: one torrent release ("broken") that the fake qBittorrent fails at 30%.
  * The download fails, the request goes to `failed` and the release is auto-blocked. A re-request
  * through POST /api/requests (createRequestForUser, the same path shelf sync and watched lists use;

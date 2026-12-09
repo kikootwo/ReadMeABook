@@ -2,7 +2,7 @@
  * Component: E2E regression #174 (Apprise Tag help text for {user})
  * Documentation: documentation/testing/e2e-harness.md
  *
- * No flags needed. Admin session from bootstrap's storage state:
+ * Run with `--offline-fixtures`. Admin session from bootstrap's storage state:
  *   1  Settings > Notifications > Apprise opens the add form; the Tag field shows the {user} help
  *      text (the name rule and its Jane Doe example, at most 3 lines) and the e.g. placeholder;
  *      Config Key "family" and Tag "admin, user-{user}" typed

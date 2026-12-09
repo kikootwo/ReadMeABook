@@ -2,7 +2,8 @@
  * Component: E2E regression #46 (usenet cleanup when a job has no folder of its own)
  * Documentation: documentation/testing/e2e-harness.md
  *
- * Default flags; exec bridge; its own stack (`--isolate-specs`: it grabs phm). Fake SABnzbd category `audio`
+ * Run with `--offline-fixtures --overrides abs-fake-metadata`; exec bridge;
+ * its own stack (`--isolate-specs`: it grabs phm). Fake SABnzbd category `audio`
  * at `shared-app*` (a trailing `*` turns off job folders, as in SABnzbd), whose folder already holds another
  * app's real .mp3. PUT `Audio`: stored `audio`, not ReadMeABook's own. phm lands straight in
  * /downloads/shared-app; ReadMeABook imports every audio file there, and with "remove after processing" on

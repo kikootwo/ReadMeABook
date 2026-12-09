@@ -2,6 +2,8 @@
  * Component: E2E verified-import cleanup (delete only what verifiably reached the library), cases 1-6
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures --overrides abs-fake-metadata`.
+ *
  * Seed: scenario usenet-smoke (fake SABnzbd, indexer 2, "Remove after processing" on) imports book phm
  * into the library L; a copy of /media taken inside rmab restores L before every case. Cases trigger
  * real manual imports (POST /api/admin/manual-import, as the UI does) or a real usenet download, and

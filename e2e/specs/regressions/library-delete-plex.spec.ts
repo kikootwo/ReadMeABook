@@ -1,5 +1,5 @@
 /**
- * Component: E2E library delete guard, Plex mode (run with --backend plex)
+ * Component: E2E library delete guard, Plex mode (run with --offline-fixtures --backend plex --overrides abs-fake-metadata)
  * Documentation: documentation/testing/e2e-harness.md
  *
  * fake Plex lists <media>/audiobooks/<Author>/<Title ASIN> folders as albums (its DELETE removes the
