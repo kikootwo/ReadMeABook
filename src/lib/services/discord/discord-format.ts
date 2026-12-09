@@ -9,7 +9,7 @@
 
 /** discord-api-types v10 values used by the handlers. */
 export const ComponentType = { ActionRow: 1, Button: 2, StringSelect: 3, TextInput: 4 } as const;
-export const ButtonStyle = { Primary: 1, Secondary: 2 } as const;
+export const ButtonStyle = { Primary: 1, Secondary: 2, Success: 3, Danger: 4 } as const;
 export const TextInputStyle = { Short: 1 } as const;
 export const MessageFlags = { Ephemeral: 64 } as const;
 export const ApplicationCommandType = { ChatInput: 1 } as const;
@@ -27,6 +27,11 @@ export const DISCORD_LIMITS = {
 
 /** Mentions are never parsed from bot text (the client default too). */
 export const NO_MENTIONS = { parse: [] as never[] };
+
+/** Replaces a message (or deferred reply) with plain text and no buttons or embed. */
+export function textOnly(content: string) {
+  return { content, embeds: [], components: [], allowedMentions: NO_MENTIONS };
+}
 
 /**
  * Single line, trimmed, at most `max` UTF-16 units (an ellipsis marks a cut). Cuts between
