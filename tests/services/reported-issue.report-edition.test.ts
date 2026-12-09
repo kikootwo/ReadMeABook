@@ -243,6 +243,15 @@ describe('reportIssue: no book is linked to the library item', () => {
     expect(issues).toEqual([expect.objectContaining({ audiobookId: 'book-lib' })]);
   });
 
+  it('several saved books of the item ASIN (any case): records on the oldest', async () => {
+    books.push(book('newer', { audibleAsin: LIBRARY_ASIN, createdAt: new Date('2026-03-01') }));
+    books.push(book('older', { audibleAsin: LIBRARY_ASIN.toLowerCase(), createdAt: new Date('2025-01-01') }));
+
+    await reportIssue(CARD_ASIN, 'user-1', 'Audio skips', CARD);
+
+    expect(issues).toEqual([expect.objectContaining({ audiobookId: 'older' })]);
+  });
+
   it('stores a lowercase item ASIN trimmed as the library has it, and a second report meets the 409', async () => {
     prismaMock.plexLibrary.findUnique.mockResolvedValue({ ...LIBRARY_ITEM, asin: ` ${LIBRARY_ASIN.toLowerCase()} ` });
 
