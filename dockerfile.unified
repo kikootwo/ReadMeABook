@@ -36,8 +36,12 @@ RUN groupadd --system --gid 105 redis && \
     useradd --system --uid 102 --gid 106 --home-dir /var/lib/postgresql --shell /bin/bash \
         --comment "PostgreSQL administrator,,," postgres
 
-# Install PostgreSQL, Redis, supervisord, and gosu (for reliable user switching)
+# Install PostgreSQL, Redis, supervisord, and gosu (for reliable user switching).
+# systemd-standalone-sysusers meets postgresql-common 297+'s systemd-sysusers dependency, which apt would
+# otherwise meet with full systemd and dbus (and a build-time machine ID); apt then also picks
+# systemd-standalone-tmpfiles for the systemd-tmpfiles dependency. Nothing in the container runs systemd.
 RUN apt-get update && apt-get install -y \
+    systemd-standalone-sysusers \
     postgresql-16 \
     postgresql-client-16 \
     redis-server \
