@@ -87,7 +87,7 @@ export async function createRequestForUser(
   // Already in the library (an available request, or a library match): refused, or an access request
   const holding = await libraryHolding(
     { asin: audiobook.asin, title: audiobook.title, author: audiobook.author, narrator: audiobook.narrator },
-    existingActiveRequest !== null
+    Boolean(existingActiveRequest)
   );
   if (holding) {
     const refusal = automatic ? ALREADY_AVAILABLE : await accessRequestRefusal(userId, audiobook.asin);
