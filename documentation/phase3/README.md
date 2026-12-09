@@ -45,6 +45,7 @@ Automatic searches keep the ranked candidate list. If Prowlarr returns HTTP `429
 ## Related Docs
 
 - [Prowlarr](./prowlarr.md)
+- [Newznab server](./newznab.md)
 - [Download Clients](./download-clients.md) - Multi-client management, protocol routing
 - [qBittorrent](./qbittorrent.md)
 - [SABnzbd](./sabnzbd.md)
