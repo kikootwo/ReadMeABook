@@ -303,10 +303,11 @@ Update user (includes autoApproveRequests field)
 - Each card displays:
   - Book block: `ApprovalCardBook` (`src/app/admin/components/ApprovalCardBook.tsx`, #625)
   - Cover follows the square-covers preference: square `w-[5.5rem]`, else 2:3 `w-16`
-  - Text column `flex-col justify-between`: title row (title `truncate` semibold, `title` = full title; then **Ebook** pill on ebook requests or rose **Explicit** pill on a marked audiobook request while `useExplicitMarkEnabled()`; then the ⓘ, 28 px, only when `audibleAsin` is set)
-  - Authors (`summarizeCredits`, as My Requests; `title` = stored string) + " · <year>" (`audiobooks.year`; the authors truncate first); "Narrated by …" when the book has a narrator
-  - Requester avatar + username · relative time ("2 hours ago") on one line, `text-xs gray-500`/dark `gray-400`, level with the cover's bottom
-  - Full credits: the ⓘ details window (author and narrator as stored); a book without an ASIN has no ⓘ, so only the hover `title` holds them
+  - Text column `flex-col justify-between`: title row (title semibold, `title` = full title, `truncate` with an ASIN, wraps without one; then **Ebook** pill on ebook requests or rose **Explicit** pill on a marked audiobook request while `useExplicitMarkEnabled()`; then the ⓘ, 28 px, only when `audibleAsin` is set)
+  - With an ASIN: authors (`summarizeCredits`, as My Requests; the names truncate, " and N more" and " · <year>" (`audiobooks.year`) stay) and "Narrated by …" (same rule); the ⓘ details window has the stored strings
+  - Without an ASIN (no ⓘ): the stored author (+ " · <year>") and narrator strings in full, wrapping; no hover-only text
+  - Ebook requests: no narrator line (the request points at the audiobook's record)
+  - Requester avatar + username · relative time ("2 hours ago"), `text-xs leading-5 gray-500`/dark `gray-400`, level with the cover's bottom; the name is never cut: it wraps (`break-words`), the time follows or takes the next line
   - Payload fields used: `explicit`, `audiobook.narrator`, `audiobook.year` (already in GET pending-approval)
   - Approve button (green, checkmark icon)
   - Search button (blue, magnifier icon) — opens InteractiveTorrentSearchModal

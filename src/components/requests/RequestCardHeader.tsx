@@ -49,13 +49,16 @@ export function requestCardBook(
   };
 }
 
-/** A summarized credit list: the names may be cut, " and N more" never is (it stays on one line) */
+/**
+ * A summarized credit list: the names may be cut, " and N more" never is (it stays on one line).
+ * `cut`: flex items in a one-line row (whitespace-pre keeps the leading space a flex item drops);
+ * else inline text in a wrapping line (nowrap lets the space collapse at a line start).
+ */
 function Summary({ summary, cut }: { summary: CreditSummary; cut: boolean }) {
   return (
     <>
       <span className={cut ? 'min-w-0 truncate' : undefined}>{summary.names}</span>
-      {/* whitespace-pre: keeps the leading space, which a flex item would drop */}
-      {summary.more && <span className="flex-shrink-0 whitespace-pre">{summary.more}</span>}
+      {summary.more && <span className={cut ? 'flex-shrink-0 whitespace-pre' : 'whitespace-nowrap'}>{summary.more}</span>}
     </>
   );
 }
