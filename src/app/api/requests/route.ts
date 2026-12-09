@@ -72,6 +72,7 @@ export async function POST(request: NextRequest) {
           duplicate: { error: 'DuplicateRequest', status: 409 },
           user_not_found: { error: 'UserNotFound', status: 404 },
           ignored: { error: 'Ignored', status: 409 },
+          access_unavailable: { error: 'AccessUnavailable', status: 409 },
         };
         const mapped = statusMap[result.reason] || { error: 'RequestError', status: 500 };
         return NextResponse.json(
@@ -183,6 +184,7 @@ export async function GET(request: NextRequest) {
             select: { id: true, plexUsername: true },
           },
         },
+        omit: { accessRequest: false }, // #624: sent only when true
         orderBy: { createdAt: 'desc' },
         take: limit + 1, // fetch one extra to determine if there's a next page
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
@@ -209,6 +211,7 @@ export async function GET(request: NextRequest) {
           placedEbookFiles: undefined,
           approvalBypassedBy: undefined,
           discordCards: undefined,
+          accessRequest: r.accessRequest ? true : undefined,
         };
       });
       // An admin's page carries stored picks: they go out without the indexer key

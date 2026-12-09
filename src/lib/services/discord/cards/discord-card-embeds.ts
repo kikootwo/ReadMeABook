@@ -19,6 +19,8 @@ export interface CardRequest {
   status: string;
   type: string;
   deletedAt: Date | null;
+  /** An access request (#624): a book already in the library, nothing is downloaded. */
+  accessRequest?: boolean;
   discordCards: unknown;
   audiobook: { title: string; author: string; narrator: string | null; coverArtUrl: string | null };
   user: { plexUsername: string; discordUserId: string | null };
@@ -133,7 +135,9 @@ export function requestCardBody(request: CardRequest): MessageBody {
 export function approvalBody(request: CardRequest, adminRoleId: string): MessageBody {
   const ping = adminRoleId ? `<@&${adminRoleId}> ` : '';
   return {
-    content: `${ping}A request needs approval.`,
+    content: request.accessRequest
+      ? `${ping}An access request needs approval: the book is already in the library, so approving it downloads nothing.`
+      : `${ping}A request needs approval.`,
     embeds: [bookEmbedBase(request, [field('Narrator', request.audiobook.narrator), field('Requested by', request.user.plexUsername)])],
     components: [
       {

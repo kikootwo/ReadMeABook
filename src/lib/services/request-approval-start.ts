@@ -34,9 +34,12 @@ export const APPROVAL_INCLUDE = {
   user: { select: { id: true, plexUsername: true } },
 } as const;
 
+/** The access-request flag (#624) is read here; responses carry it only when true (hidePlacementRecord). */
+const WITH_ACCESS_FLAG = { accessRequest: false } as const;
+
 /** A request with the approval relations (`where` may add deletedAt etc.). */
 export function findApprovalRequest(where: Prisma.RequestWhereInput) {
-  return prisma.request.findFirst({ where, include: APPROVAL_INCLUDE });
+  return prisma.request.findFirst({ where, include: APPROVAL_INCLUDE, omit: WITH_ACCESS_FLAG });
 }
 
 export type ApprovalRequest = NonNullable<Awaited<ReturnType<typeof findApprovalRequest>>>;
@@ -73,7 +76,7 @@ export async function claimFromApproval(id: string, data: Prisma.RequestUpdateMa
  */
 export async function readClaimed(existing: ApprovalRequest, claimed: Partial<ApprovalRequest>): Promise<ApprovalRequest> {
   try {
-    const row = await prisma.request.findUnique({ where: { id: existing.id }, include: APPROVAL_INCLUDE });
+    const row = await prisma.request.findUnique({ where: { id: existing.id }, include: APPROVAL_INCLUDE, omit: WITH_ACCESS_FLAG });
     if (row) return hidePlacementRecord(row);
   } catch (error) {
     logger.warn(`Could not read request ${existing.id} after the decision`, { error: errorForLog(error) });

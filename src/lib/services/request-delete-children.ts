@@ -37,7 +37,7 @@ interface ChildRow {
   placedEbookFiles?: unknown;
 }
 
-function isDelivered(child: ChildRow): boolean {
+export function isDelivered(child: ChildRow): boolean {
   return readPlacements(child.placedEbookFiles) !== null || child.status === 'downloaded' || !!child.completedAt;
 }
 
