@@ -16,13 +16,14 @@
  * after FinishedAt is read, never from the daemon's replay buffer (its last 256 events, which the other
  * stacks' execs can push the kill out of). `killToDieSeconds` (to Docker's `die` event) and `stopSeconds`
  * (the docker CLI's wall time on the host) also count the daemon's work after the exit, which a busy
- * machine stretches by seconds; they are recorded only.
+ * machine stretches by seconds; they are recorded only, and judge a VM clock step (stop-clock.mjs).
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { LABEL, childEnv, run } from './docker.mjs';
+import { clockSkew, fakeArrContainer, probeClock, stopWithRetries } from './stop-clock.mjs';
 
 const HEALTH_TIMEOUT_MS = 180_000;
 const STOP_SIGNAL = '15'; // SIGTERM, Docker's default: dockerfile.unified sets no STOPSIGNAL
@@ -154,14 +155,19 @@ function eventStream(id) {
   };
 }
 
-/** Timed stop + start of the rmab container; returns what the next phase and summary.json need. */
-export async function stopAndStart(id, stopTime) {
+/**
+ * Timed stop + start of the rmab container; returns what the next phase and summary.json need. `clockId`
+ * (a container that stays up) is probed just before and after the stop for a VM clock step (stop-clock.mjs).
+ */
+export async function stopAndStart(id, stopTime, clockId = null) {
   const startedAt = new Date().toISOString();
   const stream = eventStream(id);
   const streamLive = await stream.live();
+  const probeBefore = probeClock(clockId);
   const t0 = process.hrtime.bigint();
   run('docker', ['stop', '--time', String(stopTime), id]);
   const stopSeconds = Number(process.hrtime.bigint() - t0) / 1e9;
+  const clock = clockSkew(probeBefore, probeClock(clockId));
   const [code, started, finished] = inspect(id, '{{.State.ExitCode}} {{.State.StartedAt}} {{.State.FinishedAt}}').split(/\s+/);
   // The die is logged after the exit, seconds late on a busy host; recorded only, so wait for it briefly
   await stream.waitFor(/^\d+ \S+ die\b/m, 5000);
@@ -181,16 +187,22 @@ export async function stopAndStart(id, stopTime) {
   return {
     startedAt, stopTime, appStopSeconds: app.appSeconds, containerStopSeconds: container.seconds,
     pgCheckpointSeconds: app.pgCheckpointSeconds, killToDieSeconds: container.killToDieSeconds,
-    stopSeconds: Math.round(stopSeconds * 100) / 100, exitedAt: rfc3339Ns(finished) === null ? null : finished,
+    stopSeconds: Math.round(stopSeconds * 100) / 100, clock, exitedAt: rfc3339Ns(finished) === null ? null : finished,
     appExitLine: app.appLine, stopEvents: container.events, streamLive,
     exitCode: /^\d+$/.test(code ?? '') ? Number(code) : null, // unread is null, never 0
     health, healthySeconds: status === 'healthy' ? Math.round((Date.now() - t1) / 1000) : null,
   };
 }
 
+/** RMAB_E2E_STOP_FORCE_INVALID=<cycles, e.g. 2,4>: those cycles' first reading counts as invalid (retry self-check). */
+const forcedInvalid = () => new Set(String(process.env.RMAB_E2E_STOP_FORCE_INVALID || '').split(',').map((s) => Number(s.trim())).filter(Boolean));
+
 /**
- * Phases stop-0 … stop-<cycles>, one timed stop/start between each pair. `up`, `playwright` and
- * `saveLogs` come from run.mjs.
+ * Phases stop-0 … stop-<cycles>, one timed stop/start between each pair. A reading spoiled by a VM clock
+ * step (stop-clock.mjs) is kept (stop/stop-<k>-try-<a>-invalid.json, `valid: false` in `stops`) and the
+ * stop is repeated after phase stop-<k-1>-rearm-<a> (E2E_STOP_REARM=<k>) sets its scenario up again.
+ * Each reading carries `stopIndex`, its place among all stops of the run (= the container start it ended).
+ * `up`, `playwright` and `saveLogs` come from run.mjs.
  */
 export async function stopFlow(ctx, image, { up, playwright, saveLogs }) {
   const { opts } = ctx;
@@ -202,16 +214,31 @@ export async function stopFlow(ctx, image, { up, playwright, saveLogs }) {
   ctx.summary.stops = [];
   up(ctx, image);
   const id = rmabContainer(ctx.project);
+  const clockId = fakeArrContainer(ctx.project);
+  const forced = forcedInvalid();
   let status = 0;
+  let stopIndex = 0;
   for (let n = 0; n <= cycles; n++) {
     // Every phase runs (a failure in one is recorded, not fatal), so a run on main shows each difference
     const phase = await playwright(ctx, specs, `stop-${n}`, { E2E_STOP_RESULTS: JSON.stringify(ctx.summary.stops) });
     status = Math.max(status, phase);
     if (n === cycles) break;
-    const result = { cycle: n + 1, ...(await stopAndStart(id, stopTime)) };
-    ctx.summary.stops.push(result);
-    fs.writeFileSync(path.join(dir, `stop-${n + 1}.json`), `${JSON.stringify(result, null, 2)}\n`);
-    saveLogs(ctx, `compose-after-stop-${n + 1}.log`);
+    const cycle = n + 1;
+    const { reading, rearmStatus } = await stopWithRetries({
+      cycle,
+      forceInvalid: forced.has(cycle),
+      stopOnce: async () => ({ cycle, stopIndex: ++stopIndex, ...(await stopAndStart(id, stopTime, clockId)) }),
+      rearm: (attempt) => playwright(ctx, specs, `stop-${n}-rearm-${attempt}`, {
+        E2E_STOP_RESULTS: JSON.stringify(ctx.summary.stops), E2E_STOP_REARM: String(cycle),
+      }),
+      record: (r) => {
+        ctx.summary.stops.push(r);
+        if (!r.valid) fs.writeFileSync(path.join(dir, `stop-${cycle}-try-${r.attempt}-invalid.json`), `${JSON.stringify(r, null, 2)}\n`);
+      },
+    });
+    status = Math.max(status, rearmStatus);
+    fs.writeFileSync(path.join(dir, `stop-${cycle}.json`), `${JSON.stringify(reading, null, 2)}\n`);
+    saveLogs(ctx, `compose-after-stop-${cycle}.log`);
   }
   return status;
 }
