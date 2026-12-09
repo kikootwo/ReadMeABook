@@ -26,7 +26,7 @@ const TITLE = 'E2E Shared Title 629';
 const ASIN = { one: 'B0E2E62901', two: 'B0E2E62902' } as const;
 const RUN = `run-${Date.now().toString(36)}`;
 const SRC = `/downloads/e2e-629/${RUN}/Shared Title`;
-const TRACK_SECONDS = [40, 45, 50];
+const TRACK_SECONDS = [240, 250, 260]; // long enough that the held merge is still running after its short step
 const TOTAL_SECONDS = TRACK_SECONDS.reduce((a, b) => a + b, 0);
 const TEMP = '/tmp/readmeabook';
 
@@ -97,7 +97,7 @@ test('#629 two imports of one title from one folder: each merges and tags in its
       out.importOne = { status: resOne.status, body: bodyOne };
       expect(resOne.status, 'book 1 import accepted').toBe(200);
       pid = await heldPid();
-      step(pid, 3_000);
+      step(pid, 500);
       out.tempWhileOneHeld = tempListing();
 
       // Book 2: same folder, same title, runs to the end while book 1 is held
