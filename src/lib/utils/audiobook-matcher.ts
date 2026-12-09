@@ -9,6 +9,7 @@
 import { prisma } from '@/lib/db';
 import { LibraryItem } from '@/lib/services/library';
 import { getSiblingAsins } from '@/lib/services/works.service';
+import { type CardEditions, markOwnedViaEditions } from './collapsed-card-editions';
 import { RMABLogger } from './logger';
 
 // Module-level logger
@@ -160,10 +161,13 @@ export async function enrichAudiobookWithMatch(audiobook: AudiobookMatchInput & 
  * @param audiobooks - Audiobooks to enrich
  * @param userId - Checked caller's id (`requireAuth` / `getOptionalAuthUser`). Request details
  *   (status, ids, requester name) are added only when it is set; without it every book reports none.
+ * @param editions - Dedup views: editions merged into each card (`editionsByCard`); a card is owned
+ *   when any of them is in the library.
  */
 export async function enrichAudiobooksWithMatches(
   audiobooks: Array<AudiobookMatchInput & Record<string, any>>,
-  userId?: string
+  userId?: string,
+  editions?: CardEditions
 ) {
   // Batch parallel DB queries to avoid connection pool exhaustion
   const BATCH_SIZE = 5;
@@ -179,6 +183,8 @@ export async function enrichAudiobooksWithMatches(
       }
     }
   }
+
+  if (editions) await markOwnedViaEditions(results, editions);
 
   // Works-table sibling expansion: check if unmatched ASINs have siblings in the library
   try {
