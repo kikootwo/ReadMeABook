@@ -9,6 +9,7 @@
 import { prisma } from '@/lib/db';
 import { LibraryItem } from '@/lib/services/library';
 import { getSiblingAsins } from '@/lib/services/works.service';
+import type { OwningLibraryItem } from '@/lib/services/reported-issue.service';
 import { type CardEditions, markOwnedViaEditions } from './collapsed-card-editions';
 import { RMABLogger } from './logger';
 
@@ -184,9 +185,9 @@ export async function enrichAudiobooksWithMatches(
     }
   }
 
-  // Card ASIN -> ASIN of the library item that owns it through another edition or a works sibling:
-  // a report from that card is recorded against the item (#639), so its issue state shows on the card
-  const libraryAsinByCard = editions ? await markOwnedViaEditions(results, editions) : new Map<string, string>();
+  // Card ASIN -> the library item that owns it through another edition or a works sibling: a report
+  // from that card is recorded against the item (#639), so its issue state shows on the card
+  const libraryItemByCard = editions ? await markOwnedViaEditions(results, editions) : new Map<string, OwningLibraryItem>();
 
   // Works-table sibling expansion: check if unmatched ASINs have siblings in the library
   try {
@@ -221,7 +222,7 @@ export async function enrichAudiobooksWithMatches(
               );
               (result as any).isAvailable = true;
               (result as any).plexGuid = libMatch?.plexGuid || null;
-              if (libMatch?.asin) libraryAsinByCard.set(result.asin, libMatch.asin);
+              if (libMatch?.asin) libraryItemByCard.set(result.asin, { asin: libMatch.asin, plexGuid: libMatch.plexGuid });
             }
           }
 
@@ -321,10 +322,9 @@ export async function enrichAudiobooksWithMatches(
 
   // Enrich with reported issue status
   const { getOpenIssuesByAsins } = await import('@/lib/services/reported-issue.service');
-  const asinsWithIssues = await getOpenIssuesByAsins([...new Set([...asins, ...libraryAsinByCard.values()])]);
+  const asinsWithIssues = await getOpenIssuesByAsins(asins, libraryItemByCard);
   for (const result of results) {
-    const libraryAsin = libraryAsinByCard.get(result.asin);
-    (result as any).hasReportedIssue = asinsWithIssues.has(result.asin) || (!!libraryAsin && asinsWithIssues.has(libraryAsin));
+    (result as any).hasReportedIssue = asinsWithIssues.has(result.asin);
   }
 
   logger.debug('Batch summary', {

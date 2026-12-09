@@ -10,6 +10,7 @@
 
 import { prisma } from '@/lib/db';
 import { getSiblingAsins } from '@/lib/services/works.service';
+import type { OwningLibraryItem } from '@/lib/services/reported-issue.service';
 import type { DedupGroup } from './deduplicate-audiobooks';
 import { RMABLogger } from './logger';
 
@@ -46,12 +47,12 @@ interface MatchedCard {
 /**
  * Catalog views: an unmatched card becomes available when a merged edition (else a works sibling
  * of one) is in the library; `plexGuid` follows that library item. Returns card ASIN -> that
- * library item's ASIN (its issue state, #639). Best-effort: on error nothing changes.
+ * library item (its issue state, #639). Best-effort: on error nothing changes.
  */
-export async function markOwnedViaEditions(cards: MatchedCard[], editions: CardEditions): Promise<Map<string, string>> {
-  const libraryAsinByCard = new Map<string, string>();
+export async function markOwnedViaEditions(cards: MatchedCard[], editions: CardEditions): Promise<Map<string, OwningLibraryItem>> {
+  const libraryItemByCard = new Map<string, OwningLibraryItem>();
   const pending = cards.filter((card) => !card.isAvailable && editions.has(card.asin));
-  if (pending.length === 0) return libraryAsinByCard;
+  if (pending.length === 0) return libraryItemByCard;
 
   try {
     const merged = [...new Set(pending.flatMap((card) => editions.get(card.asin)!))];
@@ -77,7 +78,7 @@ export async function markOwnedViaEditions(cards: MatchedCard[], editions: CardE
         const item = itemByAsin.get(hit.toLowerCase())!;
         card.isAvailable = true;
         card.plexGuid = item.plexGuid;
-        libraryAsinByCard.set(card.asin, item.asin);
+        libraryItemByCard.set(card.asin, item);
       }
     }
   } catch (error) {
@@ -85,5 +86,5 @@ export async function markOwnedViaEditions(cards: MatchedCard[], editions: CardE
       error: error instanceof Error ? error.message : String(error),
     });
   }
-  return libraryAsinByCard;
+  return libraryItemByCard;
 }

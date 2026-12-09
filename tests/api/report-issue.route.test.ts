@@ -58,11 +58,14 @@ describe('POST /api/audiobooks/:asin/report-issue: plexGuid', () => {
     });
   });
 
-  it('still accepts a body without plexGuid', async () => {
+  it('still accepts a body without plexGuid: the service gets no guid and the answer is unchanged', async () => {
     const res = await post({ reason: 'Audio skips', title: 'Card Title' });
 
     expect(res.status).toBe(201);
-    expect(reportIssueMock).toHaveBeenCalledWith(ASIN, 'user-1', 'Audio skips', expect.objectContaining({ plexGuid: undefined }));
+    expect(await res.json()).toEqual({ success: true, issue: { id: 'issue-1' } });
+    expect(reportIssueMock).toHaveBeenCalledTimes(1);
+    expect(reportIssueMock).toHaveBeenCalledWith(ASIN, 'user-1', 'Audio skips', { title: 'Card Title', author: undefined, coverArtUrl: undefined });
+    expect(reportIssueMock.mock.calls[0][3].plexGuid).toBeUndefined();
   });
 
   it('rejects an over-long plexGuid with a 400 and no report', async () => {

@@ -8,68 +8,20 @@
  */
 
 import { prisma } from '@/lib/db';
-import { findPlexMatch } from '@/lib/utils/audiobook-matcher';
 import { RMABLogger } from '@/lib/utils/logger';
 import { UNAPPROVED_STATUSES } from '@/lib/constants/request-statuses';
-import { coverForRequestedBook, detailsForNewBook, lookUpBookDetails, type BookDetailsSource } from '@/lib/services/request-book-details';
+import { audiobookToReport, type ReportMetadata } from '@/lib/services/reported-issue-book';
+import { ReportedIssueError } from '@/lib/services/reported-issue-error';
 
 const logger = RMABLogger.create('ReportedIssue');
 
 /** The way out when a replace keeps the current files (the guard keeps refusing until they are gone). */
 const REPLACE_EXIT = 'Remove those files manually, then re-request the book after the next library scan.';
 
-type ReportMetadata = { title?: string; author?: string; coverArtUrl?: string; plexGuid?: string };
-
-/**
- * The book an issue is recorded against: the card's own ASIN when it is in the library. Otherwise a
- * card owned through another edition (#639) links the library item by `plexGuid`: that item's ASIN,
- * with its own title/author as the fallback details (never the card's). Else a 404.
- */
-async function bookToReport(asin: string, metadata?: ReportMetadata): Promise<{ asin: string; fallback: Omit<ReportMetadata, 'plexGuid'> }> {
-  const { plexGuid, ...sent } = metadata ?? {};
-  const plexMatch = await findPlexMatch({ asin, title: sent.title || '', author: sent.author || '' });
-  if (plexMatch) return { asin, fallback: sent };
-
-  const item = plexGuid ? await prisma.plexLibrary.findUnique({ where: { plexGuid }, select: { asin: true, title: true, author: true } }) : null;
-  const itemAsin = item?.asin?.trim();
-  if (!item || !itemAsin) throw new ReportedIssueError('This audiobook is not currently in your library', 404);
-  logger.info(`Card ${asin} is owned through library item ${plexGuid}: reporting against its ASIN ${itemAsin}`);
-  return { asin: itemAsin, fallback: { title: item.title, author: item.author } };
-}
-
-/** Report an issue with an available audiobook */
+/** Report an issue with an available audiobook (the row it lands on: reported-issue-book.ts) */
 export async function reportIssue(cardAsin: string, reporterId: string, reason: string, metadata?: ReportMetadata) {
-  // Validate the book is in the library (or the library item the card links to)
-  const { asin, fallback } = await bookToReport(cardAsin, metadata);
-
-  // Find or create audiobook record for this ASIN
-  let audiobook = await prisma.audiobook.findFirst({
-    where: { audibleAsin: asin },
-  });
-
-  if (!audiobook) {
-    // Title, author and cover from the Audible lookup; the sent ones only when it has none (a sent cover only if an Audible image)
-    let lookedUp: BookDetailsSource | null = null;
-    try {
-      lookedUp = await lookUpBookDetails(asin, { fillSeries: false });
-    } catch (error) {
-      logger.warn(`Audible lookup failed for ASIN ${asin}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-    const details = detailsForNewBook(lookedUp, {
-      title: fallback.title || 'Unknown Title',
-      author: fallback.author || 'Unknown Author',
-    });
-    audiobook = await prisma.audiobook.create({
-      data: {
-        audibleAsin: asin,
-        title: details.title,
-        author: details.author,
-        coverArtUrl: coverForRequestedBook(lookedUp, fallback.coverArtUrl),
-        status: 'requested',
-      },
-    });
-    logger.info(`Created audiobook record for ASIN ${asin} to link reported issue`);
-  }
+  // The book in the library (or the library item the card links to), found or created
+  const audiobook = await audiobookToReport(cardAsin, metadata);
 
   // Check for existing open issue
   const existingIssue = await prisma.reportedIssue.findFirst({
@@ -354,42 +306,44 @@ export async function getOpenIssues() {
   });
 }
 
-/**
- * Batch query for open issues by ASINs (used for enrichment in audiobook-matcher)
- */
-export async function getOpenIssuesByAsins(asins: string[]): Promise<Set<string>> {
-  if (asins.length === 0) return new Set();
+/** A library item a card is owned through (another edition or a works sibling, #639) */
+export type OwningLibraryItem = { asin: string; plexGuid: string };
 
+/**
+ * Batch query for open issues by ASINs (used for enrichment in audiobook-matcher). A card in
+ * `ownedThrough` is in the set too when a report from it would meet an open issue
+ * (reported-issue-book.ts): on the book linked to its library item, or on the book with that
+ * item's ASIN (ignoring case). One query either way.
+ */
+export async function getOpenIssuesByAsins(asins: string[], ownedThrough: Map<string, OwningLibraryItem> = new Map()): Promise<Set<string>> {
+  const items = [...ownedThrough.values()];
+  if (asins.length === 0 && items.length === 0) return new Set();
+
+  const byAsin = { audibleAsin: { in: [...new Set([...asins, ...items.flatMap((i) => [i.asin, i.asin.toUpperCase()])])] } };
+  const guids = [...new Set(items.map((i) => i.plexGuid))];
   const issues = await prisma.reportedIssue.findMany({
     where: {
       status: 'open',
-      audiobook: {
-        audibleAsin: { in: asins },
-      },
+      audiobook: guids.length === 0 ? byAsin : { OR: [byAsin, { absItemId: { in: guids } }, { plexGuid: { in: guids } }] },
     },
     select: {
       audiobook: {
-        select: { audibleAsin: true },
+        select: { audibleAsin: true, absItemId: true, plexGuid: true },
       },
     },
   });
 
-  return new Set(
-    issues
-      .map((i) => i.audiobook.audibleAsin)
-      .filter((asin): asin is string => asin !== null)
-  );
+  const keys = new Set<string>(); // ASINs (as stored), 'ASIN:' + upper-cased ASIN, 'GUID:' + linked item
+  for (const { audiobook } of issues) {
+    if (audiobook.audibleAsin) keys.add(audiobook.audibleAsin).add(`ASIN:${audiobook.audibleAsin.toUpperCase()}`);
+    if (audiobook.absItemId) keys.add(`GUID:${audiobook.absItemId}`);
+    if (audiobook.plexGuid) keys.add(`GUID:${audiobook.plexGuid}`);
+  }
+  const withIssue = new Set(asins.filter((asin) => keys.has(asin)));
+  for (const [cardAsin, item] of ownedThrough) {
+    if (keys.has(`GUID:${item.plexGuid}`) || keys.has(`ASIN:${item.asin.toUpperCase()}`)) withIssue.add(cardAsin);
+  }
+  return withIssue;
 }
 
-/**
- * Custom error class for reported issues
- */
-export class ReportedIssueError extends Error {
-  constructor(
-    message: string,
-    public statusCode: number
-  ) {
-    super(message);
-    this.name = 'ReportedIssueError';
-  }
-}
+export { ReportedIssueError };

@@ -3,12 +3,18 @@
  * Documentation: documentation/admin-features/request-deletion.md
  *
  * A card owned through another edition links that library item by `plexGuid`. When the card's own
- * ASIN is not in the library, the issue is recorded against the linked library item's ASIN, with
- * that item's details (never the card's). An unknown item, or one without an ASIN, gets the usual 404.
+ * ASIN is not in the library, the issue is recorded against the book the scanner linked to that item
+ * (so a replace finds its request); with no linked book, against the book with the item's ASIN
+ * (matched ignoring case, else created with the item's details, never the card's). An unknown
+ * item, or one with neither a linked book nor an ASIN, gets the usual 404.
+ * The audiobooks and reported_issues tables are small in-memory fakes that apply the query filters.
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPrismaMock } from '../helpers/prisma';
+
+type Book = { id: string; audibleAsin: string | null; absItemId: string | null; plexGuid: string | null; title: string; author: string; createdAt: Date; activeRequests: number };
+type Issue = { id: string; audiobookId: string; status: string };
 
 const prismaMock = { ...createPrismaMock(), reportedIssue: { findFirst: vi.fn(), create: vi.fn() } };
 const audibleServiceMock = vi.hoisted(() => ({ getAudiobookDetails: vi.fn() }));
@@ -27,85 +33,200 @@ const { reportIssue } = await import('@/lib/services/reported-issue.service');
 
 const CARD_ASIN = 'B0CARDED01';
 const LIBRARY_ASIN = 'B0LIBRARY1';
+const REQUESTED_ASIN = 'B0REQUEST1';
 const LIBRARY_GUID = 'library-item-1';
 const CARD = { title: 'Card Title', author: 'Card Author', coverArtUrl: 'https://m.media-amazon.com/images/I/card._SL500_.jpg', plexGuid: LIBRARY_GUID };
 const LIBRARY_ITEM = { plexGuid: LIBRARY_GUID, asin: LIBRARY_ASIN, title: 'Library Title', author: 'Library Author' };
 
+let books: Book[];
+let issues: Issue[];
+
+function book(id: string, fields: Partial<Book>): Book {
+  return { id, audibleAsin: null, absItemId: null, plexGuid: null, title: `Title ${id}`, author: `Author ${id}`, createdAt: new Date('2026-01-01'), activeRequests: 0, ...fields };
+}
+
+/** audibleAsin filter: a plain value (exact) or { equals, mode: 'insensitive' } */
+function asinMatches(row: Book, filter: string | { equals: string; mode?: string }) {
+  if (typeof filter === 'string') return row.audibleAsin === filter;
+  return filter.mode === 'insensitive' ? row.audibleAsin?.toLowerCase() === filter.equals.toLowerCase() : row.audibleAsin === filter.equals;
+}
+
+const byCreated = (a: Book, b: Book) => a.createdAt.getTime() - b.createdAt.getTime();
+/** The row as the database returns it (the request count is only for the fake's _count) */
+function stored(b: Book) {
+  const row: Partial<Book> = { ...b };
+  delete row.activeRequests;
+  return row;
+}
+const createdBooks = () => books.filter((b) => b.id.startsWith('new-'));
+
 beforeEach(() => {
   vi.clearAllMocks();
+  books = [];
+  issues = [];
   findPlexMatchMock.mockResolvedValue(null);
   prismaMock.plexLibrary.findUnique.mockResolvedValue(LIBRARY_ITEM);
   audibleServiceMock.getAudiobookDetails.mockResolvedValue(null);
-  prismaMock.audiobook.findFirst.mockResolvedValue(null);
-  prismaMock.audiobook.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'book-1', ...data }));
-  prismaMock.reportedIssue.findFirst.mockResolvedValue(null);
-  prismaMock.reportedIssue.create.mockResolvedValue({ id: 'issue-1', reporter: { plexUsername: 'u' } });
+  prismaMock.audiobook.findFirst.mockImplementation(async ({ where }: { where: { audibleAsin: string | { equals: string; mode?: string } } }) => {
+    const row = books.filter((b) => asinMatches(b, where.audibleAsin)).sort(byCreated)[0];
+    return row ? stored(row) : null;
+  });
+  prismaMock.audiobook.findMany.mockImplementation(async ({ where }: { where: { OR: Array<{ absItemId?: string; plexGuid?: string }> } }) =>
+    books
+      .filter((b) => where.OR.some((c) => (c.absItemId !== undefined && b.absItemId === c.absItemId) || (c.plexGuid !== undefined && b.plexGuid === c.plexGuid)))
+      .sort(byCreated)
+      .map((b) => ({ ...stored(b), _count: { requests: b.activeRequests } }))
+  );
+  prismaMock.audiobook.create.mockImplementation(async ({ data }: { data: Partial<Book> }) => {
+    const row = book(`new-${books.length + 1}`, data);
+    books.push(row);
+    return stored(row);
+  });
+  prismaMock.reportedIssue.findFirst.mockImplementation(async ({ where }: { where: { audiobookId: string; status: string } }) =>
+    issues.find((i) => i.audiobookId === where.audiobookId && i.status === where.status) ?? null
+  );
+  prismaMock.reportedIssue.create.mockImplementation(async ({ data }: { data: { audiobookId: string } }) => {
+    const issue = { id: `issue-${issues.length + 1}`, audiobookId: data.audiobookId, status: 'open' };
+    issues.push(issue);
+    return { ...issue, reporter: { plexUsername: 'u' } };
+  });
   jobQueueMock.addNotificationJob.mockResolvedValue(undefined);
 });
 
-describe('reportIssue: a card owned through another edition', () => {
-  it('records the issue against the linked library item ASIN, with that item details', async () => {
+describe('reportIssue: the library item has a linked book (delivered through a request for another ASIN)', () => {
+  it('records the issue on the linked book and creates no book', async () => {
+    books.push(book('delivered', { audibleAsin: REQUESTED_ASIN, absItemId: LIBRARY_GUID, activeRequests: 1 }));
+
     await reportIssue(CARD_ASIN, 'user-1', 'Audio skips', CARD);
 
-    expect(prismaMock.plexLibrary.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { plexGuid: LIBRARY_GUID } }));
-    expect(audibleServiceMock.getAudiobookDetails).toHaveBeenCalledWith(LIBRARY_ASIN, { fillSeries: false });
-    expect(prismaMock.audiobook.findFirst).toHaveBeenCalledWith({ where: { audibleAsin: LIBRARY_ASIN } });
-    expect(prismaMock.audiobook.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ audibleAsin: LIBRARY_ASIN, title: 'Library Title', author: 'Library Author', coverArtUrl: undefined }),
-    });
-    expect(prismaMock.reportedIssue.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ audiobookId: 'book-1' }) }));
+    expect(issues).toEqual([expect.objectContaining({ audiobookId: 'delivered', status: 'open' })]);
+    expect(createdBooks()).toEqual([]);
   });
 
-  it('takes the Audible details of the library item ASIN when the lookup has them', async () => {
+  it('finds a book linked through plexGuid (Plex) as well as absItemId (Audiobookshelf)', async () => {
+    books.push(book('plex-linked', { audibleAsin: REQUESTED_ASIN, plexGuid: LIBRARY_GUID }));
+
+    await reportIssue(CARD_ASIN, 'user-1', 'Audio skips', CARD);
+
+    expect(issues).toEqual([expect.objectContaining({ audiobookId: 'plex-linked' })]);
+    expect(createdBooks()).toEqual([]);
+  });
+
+  it('prefers the linked book that has an active request over an older one without', async () => {
+    books.push(book('older-bare', { audibleAsin: LIBRARY_ASIN, absItemId: LIBRARY_GUID, createdAt: new Date('2025-01-01') }));
+    books.push(book('requested', { audibleAsin: REQUESTED_ASIN, absItemId: LIBRARY_GUID, createdAt: new Date('2026-02-01'), activeRequests: 1 }));
+
+    await reportIssue(CARD_ASIN, 'user-1', 'Audio skips', CARD);
+
+    expect(issues).toEqual([expect.objectContaining({ audiobookId: 'requested' })]);
+  });
+
+  it('takes the oldest linked book when none has an active request', async () => {
+    books.push(book('newer', { audibleAsin: REQUESTED_ASIN, plexGuid: LIBRARY_GUID, createdAt: new Date('2026-03-01') }));
+    books.push(book('oldest', { audibleAsin: LIBRARY_ASIN, absItemId: LIBRARY_GUID, createdAt: new Date('2025-06-01') }));
+
+    await reportIssue(CARD_ASIN, 'user-1', 'Audio skips', CARD);
+
+    expect(issues).toEqual([expect.objectContaining({ audiobookId: 'oldest' })]);
+  });
+
+  it('uses the linked book over a book with the item ASIN', async () => {
+    books.push(book('bare-lib', { audibleAsin: LIBRARY_ASIN, createdAt: new Date('2025-01-01') }));
+    books.push(book('delivered', { audibleAsin: REQUESTED_ASIN, absItemId: LIBRARY_GUID, activeRequests: 1 }));
+
+    await reportIssue(CARD_ASIN, 'user-1', 'Audio skips', CARD);
+
+    expect(issues).toEqual([expect.objectContaining({ audiobookId: 'delivered' })]);
+  });
+
+  it('answers 409 on a second report from the card, with no second issue', async () => {
+    books.push(book('delivered', { audibleAsin: REQUESTED_ASIN, absItemId: LIBRARY_GUID, activeRequests: 1 }));
+    await reportIssue(CARD_ASIN, 'user-1', 'Audio skips', CARD);
+
+    await expect(reportIssue(CARD_ASIN, 'user-2', 'Still skips', CARD)).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'An issue has already been reported for this audiobook',
+    });
+    expect(issues).toHaveLength(1);
+  });
+
+  it('records on the linked book even when the library item has no ASIN', async () => {
+    prismaMock.plexLibrary.findUnique.mockResolvedValue({ ...LIBRARY_ITEM, asin: null });
+    books.push(book('delivered', { audibleAsin: REQUESTED_ASIN, absItemId: LIBRARY_GUID }));
+
+    await reportIssue(CARD_ASIN, 'user-1', 'Audio skips', CARD);
+
+    expect(issues).toEqual([expect.objectContaining({ audiobookId: 'delivered' })]);
+  });
+});
+
+describe('reportIssue: no book is linked to the library item', () => {
+  it('creates a book with the item ASIN and the item details, and records on it', async () => {
+    await reportIssue(CARD_ASIN, 'user-1', 'Audio skips', CARD);
+
+    expect(audibleServiceMock.getAudiobookDetails).toHaveBeenCalledWith(LIBRARY_ASIN, { fillSeries: false });
+    expect(createdBooks()).toEqual([expect.objectContaining({ audibleAsin: LIBRARY_ASIN, title: 'Library Title', author: 'Library Author' })]);
+    expect(prismaMock.audiobook.create).toHaveBeenCalledWith({ data: expect.objectContaining({ coverArtUrl: undefined }) });
+    expect(issues).toEqual([expect.objectContaining({ audiobookId: createdBooks()[0].id })]);
+  });
+
+  it('takes the Audible details of the item ASIN when the lookup has them', async () => {
     audibleServiceMock.getAudiobookDetails.mockResolvedValue({ asin: LIBRARY_ASIN, title: 'Looked Up Title', author: 'Looked Up Author' });
 
     await reportIssue(CARD_ASIN, 'user-1', 'Audio skips', CARD);
 
-    expect(prismaMock.audiobook.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ audibleAsin: LIBRARY_ASIN, title: 'Looked Up Title', author: 'Looked Up Author' }),
-    });
+    expect(createdBooks()).toEqual([expect.objectContaining({ audibleAsin: LIBRARY_ASIN, title: 'Looked Up Title', author: 'Looked Up Author' })]);
   });
 
-  it('links a saved book of the library item ASIN as it is', async () => {
-    prismaMock.audiobook.findFirst.mockResolvedValue({ id: 'book-lib', audibleAsin: LIBRARY_ASIN, title: 'Library Title', author: 'Library Author' });
+  it('records on a saved book of the item ASIN as it is', async () => {
+    books.push(book('book-lib', { audibleAsin: LIBRARY_ASIN }));
 
     await reportIssue(CARD_ASIN, 'user-1', 'Audio skips', CARD);
 
-    expect(prismaMock.audiobook.create).not.toHaveBeenCalled();
-    expect(prismaMock.reportedIssue.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ audiobookId: 'book-lib' }) }));
+    expect(createdBooks()).toEqual([]);
+    expect(issues).toEqual([expect.objectContaining({ audiobookId: 'book-lib' })]);
   });
 
-  it('answers 409 when the library item edition already has an open issue', async () => {
-    prismaMock.audiobook.findFirst.mockResolvedValue({ id: 'book-lib', audibleAsin: LIBRARY_ASIN, title: 'Library Title', author: 'Library Author' });
-    prismaMock.reportedIssue.findFirst.mockResolvedValue({ id: 'issue-0', status: 'open' });
+  it('matches the saved book ignoring case and padding of the item ASIN', async () => {
+    prismaMock.plexLibrary.findUnique.mockResolvedValue({ ...LIBRARY_ITEM, asin: ` ${LIBRARY_ASIN.toLowerCase()} ` });
+    books.push(book('book-lib', { audibleAsin: LIBRARY_ASIN }));
 
-    await expect(reportIssue(CARD_ASIN, 'user-1', 'Audio skips', CARD)).rejects.toMatchObject({
-      statusCode: 409,
-      message: 'An issue has already been reported for this audiobook',
-    });
-    expect(prismaMock.reportedIssue.findFirst).toHaveBeenCalledWith({ where: { audiobookId: 'book-lib', status: 'open' } });
-    expect(prismaMock.reportedIssue.create).not.toHaveBeenCalled();
+    await reportIssue(CARD_ASIN, 'user-1', 'Audio skips', CARD);
+
+    expect(createdBooks()).toEqual([]);
+    expect(issues).toEqual([expect.objectContaining({ audiobookId: 'book-lib' })]);
+  });
+
+  it('stores a lowercase item ASIN upper-cased, so a second report meets the 409', async () => {
+    prismaMock.plexLibrary.findUnique.mockResolvedValue({ ...LIBRARY_ITEM, asin: LIBRARY_ASIN.toLowerCase() });
+
+    await reportIssue(CARD_ASIN, 'user-1', 'Audio skips', CARD);
+    await expect(reportIssue(CARD_ASIN, 'user-2', 'Still skips', CARD)).rejects.toMatchObject({ statusCode: 409 });
+
+    expect(createdBooks()).toEqual([expect.objectContaining({ audibleAsin: LIBRARY_ASIN })]);
+    expect(issues).toHaveLength(1);
   });
 });
 
 describe('reportIssue: the linked library item cannot be used', () => {
   it('answers 404 when no library item has the sent plexGuid', async () => {
     prismaMock.plexLibrary.findUnique.mockResolvedValue(null);
+    books.push(book('stale-link', { audibleAsin: REQUESTED_ASIN, absItemId: LIBRARY_GUID }));
 
     await expect(reportIssue(CARD_ASIN, 'user-1', 'Audio skips', CARD)).rejects.toMatchObject({
       statusCode: 404,
       message: 'This audiobook is not currently in your library',
     });
-    expect(prismaMock.audiobook.create).not.toHaveBeenCalled();
-    expect(prismaMock.reportedIssue.create).not.toHaveBeenCalled();
+    expect(createdBooks()).toEqual([]);
+    expect(issues).toEqual([]);
   });
 
-  it('answers 404 when the library item has no ASIN', async () => {
+  it('answers 404 when the library item has neither a linked book nor an ASIN', async () => {
     prismaMock.plexLibrary.findUnique.mockResolvedValue({ ...LIBRARY_ITEM, asin: null });
 
     await expect(reportIssue(CARD_ASIN, 'user-1', 'Audio skips', CARD)).rejects.toMatchObject({ statusCode: 404 });
-    expect(prismaMock.audiobook.findFirst).not.toHaveBeenCalled();
-    expect(prismaMock.reportedIssue.create).not.toHaveBeenCalled();
+    expect(createdBooks()).toEqual([]);
+    expect(issues).toEqual([]);
   });
 
   it('answers 404 without a library lookup when no plexGuid was sent', async () => {
@@ -115,15 +236,15 @@ describe('reportIssue: the linked library item cannot be used', () => {
 });
 
 describe('reportIssue: a card that matches by its own ASIN', () => {
-  it('ignores the sent plexGuid and records against the card ASIN', async () => {
+  it('ignores the sent plexGuid and records against the card ASIN, as before', async () => {
     findPlexMatchMock.mockResolvedValue({ plexGuid: 'own-item' });
+    books.push(book('delivered', { audibleAsin: REQUESTED_ASIN, absItemId: LIBRARY_GUID, activeRequests: 1 }));
 
     await reportIssue(CARD_ASIN, 'user-1', 'Audio skips', CARD);
 
     expect(prismaMock.plexLibrary.findUnique).not.toHaveBeenCalled();
     expect(prismaMock.audiobook.findFirst).toHaveBeenCalledWith({ where: { audibleAsin: CARD_ASIN } });
-    expect(prismaMock.audiobook.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ audibleAsin: CARD_ASIN, title: 'Card Title', author: 'Card Author' }),
-    });
+    expect(createdBooks()).toEqual([expect.objectContaining({ audibleAsin: CARD_ASIN, title: 'Card Title', author: 'Card Author' })]);
+    expect(issues).toEqual([expect.objectContaining({ audiobookId: createdBooks()[0].id })]);
   });
 });
