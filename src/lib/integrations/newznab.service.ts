@@ -5,7 +5,9 @@
  * Used by ProwlarrService when the stored server type is 'newznab'. Every request:
  * - goes to the configured server's API path only, with `maxRedirects: 0` (a 3xx fails);
  * - carries the key only as the `apikey` query parameter, never as a header;
- * - logs only the scheme + host and an error message (never params, config or headers).
+ * - logs only the server's scheme + host and an error message (never params, config or headers);
+ * - every error message has the key removed, and a reply that is not a valid feed gives a
+ *   fixed message with none of the reply in it.
  */
 
 import axios from 'axios';
@@ -43,8 +45,13 @@ export class NewznabBackend {
     this.base = parseProwlarrBase(baseUrl);
   }
 
+  /** Every NewznabError is made here, so no message can carry the key */
+  private fail(message: string, answered: boolean, code?: string): NewznabError {
+    return new NewznabError(stripApiKey(message, this.apiKey), answered, code);
+  }
+
   private requireBase(): ProwlarrBase {
-    if (!this.base) throw new NewznabError('Invalid indexer server URL', false);
+    if (!this.base) throw this.fail('Invalid indexer server URL', false);
     return this.base;
   }
 
@@ -77,13 +84,12 @@ export class NewznabBackend {
     if (axios.isAxiosError(error)) {
       const status = error.response?.status;
       if (status && status >= 300 && status < 400) {
-        return new NewznabError('the server redirected; enter the final address', true);
+        return this.fail('the server redirected; enter the final address', true);
       }
-      if (status) return new NewznabError(`HTTP ${status}`, true);
-      return new NewznabError(stripApiKey(error.message || 'No response', this.apiKey), false, error.code);
+      if (status) return this.fail(`HTTP ${status}`, true);
+      return this.fail(error.message || 'No response', false, error.code);
     }
-    const message = error instanceof Error ? error.message : String(error);
-    return new NewznabError(stripApiKey(message, this.apiKey), false);
+    return this.fail(error instanceof Error ? error.message : String(error), false);
   }
 
   /** `t=caps`: the server's title when the reply is a caps document, null when it answered something else */
@@ -126,9 +132,16 @@ export class NewznabBackend {
   private async searchFeed(params: Record<string, string | number>, timeout: number): Promise<{ feed: ParsedFeed; name: string }> {
     const name = await this.name();
     const body = await this.request({ t: 'search', ...params }, timeout);
-    const feed = parseFeed(body, { mode: 'newznab', indexerName: name, base: this.requireBase(), apiKey: this.apiKey });
-    if (feed.error) throw new NewznabError(`${name}: ${feed.error.description || `error ${feed.error.code}`}`, true);
-    if (!feed.hasChannel) throw new NewznabError(`${name} did not return a search result feed`, true);
+    const base = this.requireBase();
+    let feed: ParsedFeed;
+    try {
+      feed = parseFeed(body, { mode: 'newznab', indexerName: name, base, apiKey: this.apiKey });
+    } catch {
+      // FeedParseError, or anything else reading the reply: never the reply's own text
+      throw this.fail(`${name} sent a reply that is not a valid feed`, true);
+    }
+    if (feed.error) throw this.fail(`${name}: ${feed.error.description || `error ${feed.error.code}`}`, true);
+    if (!feed.hasChannel) throw this.fail(`${name} did not return a search result feed`, true);
     return { feed, name };
   }
 
