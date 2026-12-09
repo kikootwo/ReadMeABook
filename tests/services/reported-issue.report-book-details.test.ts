@@ -34,6 +34,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   findPlexMatchMock.mockResolvedValue({ plexGuid: 'item-1' });
   audibleServiceMock.getAudiobookDetails.mockResolvedValue(null);
+  prismaMock.audiobook.findMany.mockResolvedValue([]); // no book linked to the library item
   prismaMock.audiobook.findFirst.mockResolvedValue(null);
   prismaMock.audiobook.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'book-1', ...data }));
   prismaMock.reportedIssue.findFirst.mockResolvedValue(null);
