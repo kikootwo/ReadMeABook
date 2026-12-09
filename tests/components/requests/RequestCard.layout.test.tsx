@@ -15,14 +15,20 @@ vi.mock('@/lib/hooks/useRequests', () => ({
   useCancelRequest: () => ({ cancelRequest: vi.fn(), isLoading: false }),
 }));
 vi.mock('@/components/audiobooks/AudiobookDetailsModal', () => ({ AudiobookDetailsModal: () => null }));
-vi.mock('next/image', () => ({ __esModule: true, default: (props: any) => <img {...props} /> }));
+vi.mock('next/image', () => ({
+  __esModule: true,
+  // eslint-disable-next-line @next/next/no-img-element
+  default: ({ fill, alt, ...props }: React.ImgHTMLAttributes<HTMLImageElement> & { fill?: boolean }) => <img alt={alt ?? ''} data-fill={fill ? 'true' : undefined} {...props} />,
+}));
 vi.mock('@/contexts/PreferencesContext', () => ({ usePreferences: () => preferences }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-1', role: 'user' } }) }));
 vi.mock('@/lib/hooks/useExplicitMark', () => ({ useExplicitMarkEnabled: () => false, useSetExplicit: () => ({ setExplicit: vi.fn() }) }));
 
 import { RequestCard } from '@/components/requests/RequestCard';
 
-const baseRequest = {
+type CardRequest = React.ComponentProps<typeof RequestCard>['request'];
+
+const baseRequest: CardRequest = {
   id: 'req-1',
   status: 'pending',
   progress: 0,
@@ -38,8 +44,7 @@ const fullBook = {
   seriesPart: '1',
   description: '  A made-up summary.\n\nSecond paragraph.  ',
 };
-const card = (request: Partial<typeof baseRequest> & { audiobook?: Record<string, unknown>; [k: string]: unknown }) =>
-  render(<RequestCard request={{ ...baseRequest, ...request } as any} />);
+const card = (request: Partial<CardRequest>) => render(<RequestCard request={{ ...baseRequest, ...request }} />);
 
 afterEach(() => {
   preferences.squareCovers = false;
@@ -89,7 +94,7 @@ describe('RequestCard header', () => {
   });
 
   it('keeps the status and Ebook labels as visible text at every width (no icon-only pill)', () => {
-    card({ status: 'available', type: 'ebook', audiobook: fullBook } as any);
+    card({ status: 'available', type: 'ebook', audiobook: fullBook });
     const badges = screen.getByTestId('request-card-badges');
     expect(within(badges).getByText('Available').className).not.toContain('sr-only');
     expect(within(badges).getByText('Ebook')).toBeInTheDocument();
@@ -110,7 +115,7 @@ describe('RequestCard header', () => {
   });
 
   it('puts the bar, the error toggle and the date row outside the cover row', () => {
-    card({ status: 'failed', errorMessage: 'Boom', audiobook: fullBook } as any);
+    card({ status: 'failed', errorMessage: 'Boom', audiobook: fullBook });
     const footer = screen.getByTestId('request-card-footer');
     expect(footer).toHaveTextContent(/Requested just now/);
     expect(footer.contains(screen.getByRole('heading', { name: 'Test Book' }))).toBe(false);
