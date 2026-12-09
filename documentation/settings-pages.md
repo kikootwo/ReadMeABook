@@ -278,11 +278,15 @@ src/app/admin/settings/
 2. **Changing indexer settings** (enable/disable, priority, seeding time, RSS):
    - No test required
    - Can save immediately if URL/API key unchanged
-3. **Changing URL or API key:**
+3. **Newznab server (#635):** one hint under the URL (`NEWZNAB_HINT`, `src/components/admin/indexers/newznab-hint.ts`, also in the wizard): "A Newznab server (one indexer, or NZBHydra2) also works here, for Usenet only." Labels stay Prowlarr.
+   - Test/Fetch reads `serverType` (`prowlarr`|`newznab`). The list's type is the saved `prowlarr.serverType` (settings GET), or the other one while `prowlarr.redetect` is set (client only). A result of another type clears the configured indexers (`onClearIndexers`, even after "Keep saved indexers") and says why; `redetect` = result differs from the saved type (kept off the object when false, so a test alone leaves no unsaved change).
+   - Newznab Test message: `Connected to a Newznab server (<serverName>), Usenet only. Found 1 indexer`, plus `. Searches find nothing until a Usenet client (SABnzbd or NZBGet) is added under Download Client` when `GET download-clients` has no enabled Usenet client.
+   - Save (`saveIndexerServer` in `lib/helpers.ts`): `PUT prowlarr {url, apiKey, redetect?}`; a refusal shows the route's `error` as returned (e.g. a URL with `?` or `#`); the answer's `serverType` replaces the shown one and `redetect` is dropped (`withSavedServerType`), except when `serverTypeConfirmed:false`, whose `message` is shown as an error. `indexersCleared` with no list in the save reloads the list.
+4. **Changing URL or API key:**
    - Validation required before saving
    - User clicks "Test Connection"
    - On success: Indexers refresh automatically, "Save Changes" enabled
-4. **Button text adapts:**
+5. **Button text adapts:**
    - "Test Connection" when URL/API key changed
    - "Refresh Indexers" when connection info unchanged
 
