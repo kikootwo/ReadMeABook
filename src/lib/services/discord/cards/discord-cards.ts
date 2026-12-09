@@ -129,9 +129,10 @@ async function decisionAfter(now: CardRequest): Promise<'approved' | 'denied' | 
 /**
  * Posts the cards for a request just made in Discord, stores their IDs (an empty list still
  * marks the request as made in Discord), then refreshes once if the status moved or the request
- * was deleted meanwhile. A
- * decision made while the cards were being posted found none to update: it is applied here
- * (the approval message shows it and the requester gets the decision DM).
+ * was deleted meanwhile. A decision made while the cards were being posted found none to
+ * update: it is applied here (the approval message shows it and the requester gets the decision
+ * DM), unless the decision's own sync ran after the IDs were stored and already did (the
+ * approval message is then no longer in the list), so the requester gets one DM.
  */
 export async function announceRequest(bot: DiscordBotService, requestId: string): Promise<void> {
   const client = bot.getClient();
@@ -167,8 +168,17 @@ export async function announceRequest(bot: DiscordBotService, requestId: string)
   if (!now || (now.status === request.status && !now.deletedAt)) return;
   const decision = request.status === 'awaiting_approval' ? await decisionAfter(now) : undefined;
   if (decision) {
+    // The decision's own sync drops the approval message once it has shown it (and sent the DM)
+    if (approvalAlreadySynced(posted, now)) return;
     await syncApprovalDecision(bot, requestId, decision);
   } else {
     await refreshRequestCards(bot, requestId);
   }
+}
+
+/** True when an approval message was posted here and is no longer in the stored list. */
+function approvalAlreadySynced(posted: CardRef[], now: CardRequest): boolean {
+  const approval = posted.find((ref) => ref.kind === 'approval');
+  if (!approval) return false;
+  return !parseCardRefs(now.discordCards).some((ref) => ref.messageId === approval.messageId);
 }

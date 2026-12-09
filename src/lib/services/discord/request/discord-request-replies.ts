@@ -27,7 +27,7 @@ export const TEXT = {
   staleChoice: 'That choice is no longer valid. Run /request again.',
   bookNotFound: 'That book could not be loaded from Audible. Try again in a moment.',
   confirm: 'Request this book?',
-  cancelled: 'Cancelled. Nothing was requested.',
+  cancelled: 'Cancelled.',
   requesting: 'Requesting…',
   cancelling: 'Cancelling…',
   alreadyWorking: 'Already working on that request. One moment.',
