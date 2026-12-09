@@ -131,10 +131,10 @@ async function decisionAfter(now: CardRequest): Promise<'approved' | 'denied' | 
  * marks the request as made in Discord), then refreshes once if the status moved or the request
  * was deleted meanwhile. A decision made while the cards were being posted found none to
  * update: it is applied here (the approval message shows it and the requester gets the decision
- * DM). It is skipped when the decision's own sync has already finished by the read-back (the
- * approval message is then no longer in the list), which avoids a second DM in that case only:
- * if that sync is still running at the read-back, both run and a second, identical DM is still
- * possible.
+ * DM). It is skipped once the approval message has been updated (by the decision's sync or
+ * another refresh; it is then no longer in the list at the read-back), which avoids a second
+ * DM in that case only: if the decision's sync is still running at the read-back, both run and
+ * a second, identical DM is still possible.
  */
 export async function announceRequest(bot: DiscordBotService, requestId: string): Promise<void> {
   const client = bot.getClient();
