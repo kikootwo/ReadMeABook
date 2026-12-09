@@ -5,7 +5,8 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, requireAdmin, AuthenticatedRequest } from '@/lib/middleware/auth';
-import { ProwlarrService } from '@/lib/integrations/prowlarr.service';
+import { testIndexerServer } from '@/lib/integrations/indexer-server-detect';
+import { indexerUrlProblem } from '@/lib/utils/prowlarr-url';
 import { RMABLogger } from '@/lib/utils/logger';
 import { resolveSecretForUrl } from '@/lib/utils/saved-credential';
 import { savedProwlarrCredential } from '@/lib/services/saved-credentials.service';
@@ -28,6 +29,11 @@ export async function POST(request: NextRequest) {
           );
         }
 
+        const urlProblem = typeof url === 'string' ? indexerUrlProblem(url) : 'URL and API key must be text';
+        if (urlProblem) {
+          return NextResponse.json({ success: false, error: urlProblem }, { status: 400 });
+        }
+
         // A masked API key reuses the saved one — only for the saved Prowlarr URL
         const resolved = await resolveSecretForUrl({
           kind: 'prowlarr',
@@ -41,19 +47,17 @@ export async function POST(request: NextRequest) {
         }
         const actualApiKey = resolved.secret;
 
-        // Create a new ProwlarrService instance with test credentials
-        const prowlarrService = new ProwlarrService(url, actualApiKey);
-
-        // Test connection and get indexers
-        const indexers = await prowlarrService.getIndexers();
-
-        // Only return enabled indexers
-        const enabledIndexers = indexers.filter((indexer) => indexer.enable);
+        // Prowlarr as always; a Newznab server only when that address answered but not as Prowlarr
+        const result = await testIndexerServer(url, actualApiKey);
+        // Prowlarr: only enabled indexers. A Newznab server is its one indexer
+        const enabledIndexers = result.indexers.filter((indexer) => indexer.enable);
 
         return NextResponse.json({
           success: true,
+          serverType: result.serverType,
+          ...(result.serverName ? { serverName: result.serverName } : {}),
           indexerCount: enabledIndexers.length,
-          totalIndexers: indexers.length,
+          totalIndexers: result.indexers.length,
           indexers: enabledIndexers.map((indexer) => ({
             id: indexer.id,
             name: indexer.name,

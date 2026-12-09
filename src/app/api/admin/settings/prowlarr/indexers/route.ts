@@ -10,6 +10,16 @@ import { getConfigService } from '@/lib/services/config.service';
 import { RMABLogger } from '@/lib/utils/logger';
 import { invalidIndexerLimit, toSavedIndexerConfig, type IndexerConfigInput } from '@/lib/utils/indexer-config';
 import { readJsonBody } from '@/lib/utils/request-body';
+import { INDEXER_SERVER_TYPE_KEY, parseServerType } from '@/lib/utils/indexer-server-type';
+
+/** The stored server type; Prowlarr when it can't be read */
+async function storedServerType() {
+  try {
+    return parseServerType(await getConfigService().get(INDEXER_SERVER_TYPE_KEY));
+  } catch {
+    return 'prowlarr' as const;
+  }
+}
 
 const logger = RMABLogger.create('API.Admin.Settings.ProwlarrIndexers');
 
@@ -66,10 +76,11 @@ export async function GET(request: NextRequest) {
         });
       } catch (error) {
         logger.error('Failed to fetch indexers', { error: error instanceof Error ? error.message : String(error) });
+        const newznab = (await storedServerType()) === 'newznab';
         return NextResponse.json(
           {
             success: false,
-            error: 'Failed to fetch Prowlarr indexers',
+            error: newznab ? 'Failed to fetch indexers from the Newznab server' : 'Failed to fetch Prowlarr indexers',
             message: error instanceof Error ? error.message : 'Unknown error',
           },
           { status: 500 }
@@ -124,8 +135,11 @@ export async function PUT(request: NextRequest) {
           }
         }
 
-        // Convert to the persisted shape
-        const enabledIndexers = enabled.map((indexer: IndexerConfigInput) => toSavedIndexerConfig(indexer));
+        // Convert to the persisted shape. A Newznab server has one indexer, id 1: other ids are dropped
+        const newznab = enabled.length > 0 && (await storedServerType()) === 'newznab';
+        const enabledIndexers = enabled
+          .filter((indexer: IndexerConfigInput) => !newznab || indexer.id === 1)
+          .map((indexer: IndexerConfigInput) => toSavedIndexerConfig(indexer));
 
         // Save to configuration (matches wizard format)
         const configUpdates = [

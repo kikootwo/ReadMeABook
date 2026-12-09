@@ -39,11 +39,12 @@ export function newSearchStats(): SearchStats {
   return { queriesSent: 0, queriesFailed: 0, failures: [] };
 }
 
-/** An error's message for logs and responses: no "Failed to search Prowlarr" prefix, URLs masked, capped */
+/** An error's message for logs and responses: no "Failed to search Prowlarr" / "Indexer search failed" prefix, URLs masked, capped */
 export function searchErrorMessage(error: unknown): string {
   const raw = error instanceof Error ? error.message : 'Unknown error';
   const message = raw
     .replace(/^Failed to search Prowlarr: /, '')
+    .replace(/^Indexer search failed: /, '')
     .replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '[url]')
     .trim();
   return (message || 'Unknown error').slice(0, MESSAGE_MAX);

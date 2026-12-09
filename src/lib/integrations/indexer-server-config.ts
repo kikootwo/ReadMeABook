@@ -1,0 +1,110 @@
+/**
+ * Component: Indexer Server Config Writes (URL, key, server type, saved indexers)
+ * Documentation: documentation/phase3/newznab.md
+ *
+ * The server type is decided here only, by the server's own probe, and written
+ * together with the URL and key in one transaction:
+ * - Admin save: probes only when the URL or key changed, or the client asks for a
+ *   re-check (`redetect`). A probe with no confirmed answer writes no type and
+ *   clears nothing. A confirmed type change clears the saved indexers (Prowlarr
+ *   ids mean nothing on a Newznab server, and the reverse).
+ * - Setup wizard: probes once; an unconfirmed type is left absent (reads as Prowlarr).
+ */
+
+import { prisma } from '@/lib/db';
+import { getConfigService } from '@/lib/services/config.service';
+import { getEncryptionService } from '@/lib/services/encryption.service';
+import { isSameServiceUrl } from '@/lib/utils/saved-credential';
+import { INDEXER_SERVER_TYPE_KEY, parseServerType, type IndexerServerType } from '@/lib/utils/indexer-server-type';
+import { detectIndexerServerType } from './indexer-server-detect';
+
+const CONNECTION_KEYS = ['prowlarr_url', 'prowlarr_api_key', INDEXER_SERVER_TYPE_KEY, 'prowlarr_indexers'];
+
+interface ConfigWrite {
+  key: string;
+  value: string;
+  encrypted?: boolean;
+}
+
+/** Upsert every write in one transaction, then drop the cached values */
+async function writeTogether(writes: ConfigWrite[]): Promise<void> {
+  const encryption = getEncryptionService();
+  await prisma.$transaction(
+    writes.map(({ key, value, encrypted }) => {
+      const stored = encrypted ? encryption.encrypt(value) : value;
+      const data = encrypted ? { value: stored, encrypted: true } : { value: stored };
+      return prisma.configuration.upsert({ where: { key }, update: data, create: { key, ...data } });
+    })
+  );
+  // The whole family, written or not, so the next read (and re-save) sees the database
+  const cache = getConfigService();
+  for (const key of new Set([...CONNECTION_KEYS, ...writes.map((w) => w.key)])) cache.clearCache(key);
+}
+
+export interface AdminIndexerServerSave {
+  url: string;
+  /** The key to use: typed, or the saved one (`reusedSaved`) */
+  secret: string;
+  reusedSaved: boolean;
+  /** The client's last test found another type than the saved one: probe again */
+  redetect?: boolean;
+}
+
+export interface IndexerServerSaveResult {
+  serverType: IndexerServerType;
+  indexersCleared: boolean;
+  /** False when a probe ran and got no confirmed answer: the stored type was kept */
+  serverTypeConfirmed: boolean;
+}
+
+/** Admin Settings → Indexers save (PUT /api/admin/settings/prowlarr) */
+export async function saveAdminIndexerServer(input: AdminIndexerServerSave): Promise<IndexerServerSaveResult> {
+  const config = getConfigService();
+  const savedUrl = (await config.get('prowlarr_url')) || process.env.PROWLARR_URL || null;
+  const rawType = await config.get(INDEXER_SERVER_TYPE_KEY);
+  const storedType = parseServerType(rawType);
+
+  const probe = !isSameServiceUrl(input.url, savedUrl) || !input.reusedSaved || input.redetect === true;
+  // Detect before writing anything
+  const detected = probe ? await detectIndexerServerType(input.url, input.secret) : undefined;
+
+  const writes: ConfigWrite[] = [{ key: 'prowlarr_url', value: input.url }];
+  if (!input.reusedSaved) writes.push({ key: 'prowlarr_api_key', value: input.secret, encrypted: true });
+
+  let serverType = storedType;
+  let indexersCleared = false;
+  if (detected) {
+    serverType = detected;
+    // An install without the key that finds Prowlarr keeps having no key (absent reads as Prowlarr)
+    if (rawType !== detected && !(rawType === null && detected === 'prowlarr')) {
+      writes.push({ key: INDEXER_SERVER_TYPE_KEY, value: detected });
+    }
+    if (detected !== storedType) {
+      writes.push({ key: 'prowlarr_indexers', value: '[]' });
+      indexersCleared = true;
+    }
+  }
+
+  await writeTogether(writes);
+  return { serverType, indexersCleared, serverTypeConfirmed: detected !== null };
+}
+
+export interface SetupIndexerServerSave {
+  url: string;
+  apiKey: string;
+  /** Saved indexer list, already in the persisted shape (JSON) */
+  indexersJson: string;
+}
+
+/** Setup wizard save (POST /api/setup/complete): URL, key, indexers and the detected type */
+export async function saveSetupIndexerServer(input: SetupIndexerServerSave): Promise<IndexerServerType> {
+  const detected = await detectIndexerServerType(input.url, input.apiKey);
+  const writes: ConfigWrite[] = [
+    { key: 'prowlarr_url', value: input.url },
+    { key: 'prowlarr_api_key', value: input.apiKey, encrypted: true },
+    { key: 'prowlarr_indexers', value: input.indexersJson },
+  ];
+  if (detected) writes.push({ key: INDEXER_SERVER_TYPE_KEY, value: detected });
+  await writeTogether(writes);
+  return detected ?? 'prowlarr';
+}

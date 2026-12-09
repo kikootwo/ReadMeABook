@@ -34,8 +34,8 @@ export const SOURCE_UNAVAILABLE_MESSAGE = "Couldn't reach Anna's Archive to prep
 export async function checkClientDownloadUrl(url: unknown): Promise<GuardResult<string>> {
   if (typeof url !== 'string' || url.trim() === '') return { ok: false, error: 'Download URL is required' };
   if (isMagnetUri(url)) return { ok: true, value: url };
-  const { base } = await getProwlarrConnection();
-  const rewritten = toConfiguredProwlarrUrl(url, base);
+  const { base, serverType } = await getProwlarrConnection();
+  const rewritten = toConfiguredProwlarrUrl(url, base, { serverType });
   return rewritten ? { ok: true, value: rewritten } : { ok: false, error: UNTRUSTED_DOWNLOAD_URL_MESSAGE };
 }
 

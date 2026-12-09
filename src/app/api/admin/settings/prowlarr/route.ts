@@ -5,10 +5,9 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, requireAdmin, AuthenticatedRequest } from '@/lib/middleware/auth';
-import { prisma } from '@/lib/db';
-import { getEncryptionService } from '@/lib/services/encryption.service';
-import { getConfigService } from '@/lib/services/config.service';
 import { invalidateProwlarrService } from '@/lib/integrations/prowlarr.service';
+import { saveAdminIndexerServer } from '@/lib/integrations/indexer-server-config';
+import { indexerUrlProblem } from '@/lib/utils/prowlarr-url';
 import { RMABLogger } from '@/lib/utils/logger';
 import { resolveSecretForUrl } from '@/lib/utils/saved-credential';
 import { savedProwlarrCredential } from '@/lib/services/saved-credentials.service';
@@ -22,7 +21,7 @@ export async function PUT(request: NextRequest) {
       try {
         const bodyResult = await readJsonBody(request);
         if (!bodyResult.ok) return bodyResult.response;
-        const { url, apiKey } = bodyResult.data;
+        const { url, apiKey, redetect } = bodyResult.data;
 
         if (!url || !apiKey) {
           return NextResponse.json(
@@ -32,6 +31,10 @@ export async function PUT(request: NextRequest) {
         }
         if (typeof url !== 'string' || typeof apiKey !== 'string') {
           return NextResponse.json({ error: 'URL and API key must be text' }, { status: 400 });
+        }
+        const urlProblem = indexerUrlProblem(url);
+        if (urlProblem) {
+          return NextResponse.json({ error: urlProblem }, { status: 400 });
         }
 
         // A masked key keeps the saved one — only when the URL stays the saved URL (checked before saving)
@@ -46,38 +49,28 @@ export async function PUT(request: NextRequest) {
           return NextResponse.json({ error: resolvedKey.error }, { status: 400 });
         }
 
-        // Encrypt first, so a failure can't leave the saved key paired with a new URL
-        const encryptedApiKey = resolvedKey.reusedSaved ? null : getEncryptionService().encrypt(resolvedKey.secret);
-
-        // Update configuration
-        await prisma.configuration.upsert({
-          where: { key: 'prowlarr_url' },
-          update: { value: url },
-          create: { key: 'prowlarr_url', value: url },
+        // Probes the server only when the URL or key changed (or the client asks for a re-check),
+        // then writes URL, key (only a newly entered one), type and indexers together
+        const saved = await saveAdminIndexerServer({
+          url,
+          secret: resolvedKey.secret,
+          reusedSaved: resolvedKey.reusedSaved,
+          redetect: redetect === true,
         });
-
-        // Only update API key if a new one was entered
-        if (encryptedApiKey) {
-          await prisma.configuration.upsert({
-            where: { key: 'prowlarr_api_key' },
-            update: { value: encryptedApiKey, encrypted: true },
-            create: { key: 'prowlarr_api_key', value: encryptedApiKey, encrypted: true },
-          });
-        }
-
-        // Written straight to the DB: drop cached values so the next read (and re-save) sees them
-        const configCache = getConfigService();
-        configCache.clearCache('prowlarr_url');
-        configCache.clearCache('prowlarr_api_key');
 
         // Invalidate cached singleton so background jobs use new credentials
         invalidateProwlarrService();
 
-        logger.info('Prowlarr settings updated');
+        logger.info(`Prowlarr settings updated (server type: ${saved.serverType}${saved.serverTypeConfirmed ? '' : ', not confirmed'})`);
 
         return NextResponse.json({
           success: true,
-          message: 'Prowlarr settings updated successfully',
+          message: saved.serverTypeConfirmed
+            ? 'Prowlarr settings updated successfully'
+            : 'Settings saved, but the server did not answer, so its type was not checked. Test the connection, then save again.',
+          serverType: saved.serverType,
+          indexersCleared: saved.indexersCleared,
+          serverTypeConfirmed: saved.serverTypeConfirmed,
         });
       } catch (error) {
         logger.error('Failed to update Prowlarr settings', { error: error instanceof Error ? error.message : String(error) });

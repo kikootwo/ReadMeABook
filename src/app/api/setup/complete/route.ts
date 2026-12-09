@@ -16,6 +16,8 @@ import { getSchedulerService } from '@/lib/services/scheduler.service';
 import { RMABLogger } from '@/lib/utils/logger';
 import { toSavedIndexerConfig, type IndexerConfigInput } from '@/lib/utils/indexer-config';
 import { readJsonBody } from '@/lib/utils/request-body';
+import { indexerUrlProblem } from '@/lib/utils/prowlarr-url';
+import { saveSetupIndexerServer } from '@/lib/integrations/indexer-server-config';
 import { resolveSetupCategories, withSetupCategory } from '@/lib/services/setup-download-categories';
 
 const logger = RMABLogger.create('API.Setup.Complete');
@@ -129,6 +131,13 @@ export async function POST(request: NextRequest) {
         { success: false, error: 'Missing required configuration fields' },
         { status: 400 }
       );
+    }
+
+    const prowlarrUrlProblem = typeof prowlarr.url === 'string' && typeof prowlarr.api_key === 'string'
+      ? indexerUrlProblem(prowlarr.url)
+      : 'Prowlarr URL and API key must be text';
+    if (prowlarrUrlProblem) {
+      return NextResponse.json({ success: false, error: prowlarrUrlProblem }, { status: 400 });
     }
 
     // Validate download client(s)
@@ -419,28 +428,12 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Prowlarr configuration
-    await prisma.configuration.upsert({
-      where: { key: 'prowlarr_url' },
-      update: { value: prowlarr.url },
-      create: { key: 'prowlarr_url', value: prowlarr.url },
-    });
-
-    const encryptedProwlarrApiKey = encryptionService.encrypt(prowlarr.api_key);
-    await prisma.configuration.upsert({
-      where: { key: 'prowlarr_api_key' },
-      update: { value: encryptedProwlarrApiKey, encrypted: true },
-      create: { key: 'prowlarr_api_key', value: encryptedProwlarrApiKey, encrypted: true },
-    });
-
-    // Same persisted shape as the Indexers settings tab saves
-    const savedIndexers = JSON.stringify(
-      prowlarr.indexers.map((indexer: IndexerConfigInput) => toSavedIndexerConfig(indexer))
-    );
-    await prisma.configuration.upsert({
-      where: { key: 'prowlarr_indexers' },
-      update: { value: savedIndexers },
-      create: { key: 'prowlarr_indexers', value: savedIndexers },
+    // Prowlarr (or Newznab server) configuration: URL, key, indexers and the detected server type.
+    // Same persisted indexer shape as the Indexers settings tab saves
+    await saveSetupIndexerServer({
+      url: prowlarr.url,
+      apiKey: prowlarr.api_key,
+      indexersJson: JSON.stringify(prowlarr.indexers.map((indexer: IndexerConfigInput) => toSavedIndexerConfig(indexer))),
     });
 
     // Download clients configuration (multi-client support)

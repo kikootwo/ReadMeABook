@@ -26,6 +26,7 @@ import {
   urlForLog,
   withApiKeyParam,
 } from '@/lib/utils/prowlarr-url';
+import type { IndexerServerType } from '@/lib/utils/indexer-server-type';
 
 const logger = RMABLogger.create('DownloadSource');
 
@@ -33,6 +34,8 @@ const logger = RMABLogger.create('DownloadSource');
 export interface SourceAuth {
   prowlarrBaseUrl: string;
   apiKey: string;
+  /** Which download-link shape may carry the key; absent means Prowlarr */
+  serverType?: IndexerServerType;
 }
 
 export interface FetchSourceOptions {
@@ -113,7 +116,7 @@ export async function fetchDownloadSource(url: string, options: FetchSourceOptio
       throw new DownloadSourceTimeoutError(options.timeoutMs);
     }
 
-    const sendKey = !!auth && isProwlarrDownloadUrl(currentUrl, prowlarrBase);
+    const sendKey = !!auth && isProwlarrDownloadUrl(currentUrl, prowlarrBase, auth?.serverType);
     const requestUrl = sendKey ? withApiKeyParam(currentUrl, auth!.apiKey) : currentUrl;
     const headers: Record<string, string> = { 'User-Agent': RMAB_USER_AGENT };
     if (sendKey) headers['X-Api-Key'] = auth!.apiKey;

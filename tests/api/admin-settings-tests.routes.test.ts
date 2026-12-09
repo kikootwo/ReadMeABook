@@ -52,6 +52,11 @@ vi.mock('@/lib/integrations/plex.service', () => ({
 }));
 
 vi.mock('@/lib/integrations/prowlarr.service', () => ({
+  ProwlarrIndexerListError: class extends Error {
+    constructor(readonly answered: boolean) {
+      super('Failed to get indexers from Prowlarr');
+    }
+  },
   ProwlarrService: class {
     constructor() {}
     getIndexers = prowlarrMock.getIndexers;

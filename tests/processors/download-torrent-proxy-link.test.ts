@@ -69,7 +69,7 @@ describe('processDownloadTorrent: Prowlarr link published on another address (#2
     expect(addDownload).toHaveBeenCalledTimes(1);
     const [url, options] = addDownload.mock.calls[0];
     expect(url).toBe('http://admin:S3cret@prowlarr:9696/prowlarr/12/download?link=abc&file=Book');
-    expect(options.sourceAuth).toEqual({ prowlarrBaseUrl: CONFIGURED, apiKey: KEY });
+    expect(options.sourceAuth).toEqual({ prowlarrBaseUrl: CONFIGURED, apiKey: KEY, serverType: 'prowlarr' });
     // The configured credentials are only on the fetch, never stored
     expect(JSON.stringify(prismaMock.downloadHistory.create.mock.calls)).not.toContain('S3cret');
   });
