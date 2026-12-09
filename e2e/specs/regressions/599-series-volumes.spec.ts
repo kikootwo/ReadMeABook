@@ -73,12 +73,21 @@ function record(step: string, status: number, books?: Book[]) {
   });
 }
 
+/** Length of the rmab log so far: a check given it reads only what was logged after this point */
+function rmabLogMark(): number {
+  return stackLogsSync('rmab').length;
+}
+
 /** A 404 here means the scrape failed; skip when audible.de answered 503, fail otherwise. The
- *  logger prints the error as JSON on the lines after "Failed to scrape", so look a few lines on */
-function skipOn503(status: number) {
+ *  logger prints the error as JSON a few lines after "Failed to scrape" (in the log stream it can
+ *  also land just before it), so look a few lines either way. `since` (a `rmabLogMark()`) limits
+ *  the check to the log of one page load. */
+function skipOn503(status: number, since = 0) {
   if (status !== 404) return;
-  const logs = stackLogsSync('rmab');
-  test.skip(new RegExp(`Failed to scrape series detail ${SERIES}[^\\n]*(?:\\n[^\\n]*){0,3}503`).test(logs), 'audible.de answered 503 for the series page');
+  const logs = stackLogsSync('rmab').slice(since);
+  const failed = `Failed to scrape series detail ${SERIES}`;
+  const answered503 = new RegExp(`${failed}[^\\n]*(?:\\n[^\\n]*){0,3}503|503[^\\n]*(?:\\n[^\\n]*){0,3}${failed}`);
+  test.skip(answered503.test(logs), 'audible.de answered 503 for the series page');
 }
 
 async function getSeries(rmab: Rmab, step: string): Promise<{ status: number; books?: Book[] }> {
@@ -186,6 +195,7 @@ async function seriesShot(browser: Browser, name: string, view: { width: number;
     pending--;
     lastChange = Date.now();
   });
+  const logMark = rmabLogMark();
   try {
     await page.goto(`/series/${SERIES}`);
     // Settled: at least one answer, none in flight, and no new call for 2 s
@@ -193,7 +203,8 @@ async function seriesShot(browser: Browser, name: string, view: { width: number;
       message: `every /api/series/${SERIES} call of the page answered`,
       timeout: PAGE_SETTLE_MS,
     }).toBe(true);
-    statuses.forEach((status) => skipOn503(status));
+    // Decided per load, from this load's answers and this load's log only
+    statuses.forEach((status) => skipOn503(status, logMark));
     const vol2 = (books ?? []).find((b) => b.asin === V2);
     expect(vol2, 'vol 2 in the page data').toBeTruthy();
     await expect(page.getByText(vol2!.title).first()).toBeVisible({ timeout: 30_000 });
