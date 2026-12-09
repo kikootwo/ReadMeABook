@@ -55,6 +55,10 @@ vi.mock('@/components/ui/Toast', () => ({
   useToast: () => toastMock,
 }));
 
+vi.mock('@/contexts/PreferencesContext', () => ({
+  usePreferences: () => ({ squareCovers: true }),
+}));
+
 vi.mock('@/components/requests/InteractiveTorrentSearchModal', () => ({
   InteractiveTorrentSearchModal: () => null,
 }));

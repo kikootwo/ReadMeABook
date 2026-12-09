@@ -310,3 +310,14 @@ describe('LibraryActions', () => {
     await screen.findByText('Download started for Dune');
   });
 });
+
+describe('LibraryDetail: series part', () => {
+  it.each([
+    ['Book 1', 'Dune Chronicles · Book 1'],
+    ['2', 'Dune Chronicles · Book 2'],
+  ])('prints %j once ("Book N" only for a bare number)', (seriesPart, text) => {
+    renderDetail(item({ series: 'Dune Chronicles', seriesPart }));
+    expect(screen.getByText(text, { exact: false })).toBeInTheDocument();
+    expect(screen.queryByText(/Book Book/)).toBeNull();
+  });
+});

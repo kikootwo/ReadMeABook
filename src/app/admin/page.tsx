@@ -13,12 +13,11 @@ import { ActiveDownloadsTable } from './components/ActiveDownloadsTable';
 import { RecentRequestsTable } from './components/RecentRequestsTable';
 import { ToastProvider, useToast } from '@/components/ui/Toast';
 import { ReportedIssuesSection } from './components/ReportedIssuesSection';
+import { ApprovalCardBook } from './components/ApprovalCardBook';
 import { InteractiveTorrentSearchModal } from '@/components/requests/InteractiveTorrentSearchModal';
 import { AudiobookDetailsModal } from '@/components/audiobooks/AudiobookDetailsModal';
 import { BulkImportWizard } from '@/components/admin/BulkImportWizard';
 import { TorrentResult } from '@/lib/utils/ranking-algorithm';
-import { InformationCircleIcon } from '@heroicons/react/24/outline';
-import { formatDistanceToNow } from 'date-fns';
 import { useState } from 'react';
 
 interface SelectedTorrentData {
@@ -38,10 +37,13 @@ interface PendingApprovalRequest {
   id: string;
   createdAt: string;
   type: 'audiobook' | 'ebook';
+  explicit?: boolean;
   selectedTorrent: SelectedTorrentData | null;
   audiobook: {
     title: string;
     author: string;
+    narrator?: string | null;
+    year?: number | null;
     coverArtUrl: string | null;
     audibleAsin: string | null;
   };
@@ -229,94 +231,18 @@ function PendingApprovalSection({ requests }: { requests: PendingApprovalRequest
           return (
             <div
               key={request.id}
-              className="relative bg-white dark:bg-gray-800 border-2 border-amber-200 dark:border-amber-800 rounded-lg shadow-sm hover:shadow-md transition-shadow overflow-hidden"
+              // A column: the action bar sits at the bottom, so the cards in one row end level
+              className="relative flex flex-col bg-white dark:bg-gray-800 border-2 border-amber-200 dark:border-amber-800 rounded-lg shadow-sm hover:shadow-md transition-shadow overflow-hidden"
             >
-              {/* Info Button — opens AudiobookDetailsModal */}
-              {request.audiobook.audibleAsin && (
-                <button
-                  onClick={() => {
+              {/* Card Content: cover, title row (pills, details button), credits, requester */}
+              <div className="p-4">
+                <ApprovalCardBook
+                  request={request}
+                  onShowDetails={() => {
                     setDetailsAsin(request.audiobook.audibleAsin);
                     setDetailsRequestId(request.id);
                   }}
-                  className="absolute top-2 right-2 z-10 p-1 text-gray-400 hover:text-blue-500 dark:hover:text-blue-400 transition-colors rounded-full hover:bg-gray-100 dark:hover:bg-gray-700"
-                  title="View book details"
-                  aria-label="View book details"
-                >
-                  <InformationCircleIcon className="w-5 h-5" />
-                </button>
-              )}
-
-              {/* Card Content */}
-              <div className="p-4">
-                <div className="flex gap-3">
-                  {/* Cover Image */}
-                  <div className="flex-shrink-0">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={request.audiobook.coverArtUrl || '/placeholder_cover.svg'}
-                      alt={request.audiobook.title}
-                      className="w-16 h-16 rounded object-cover"
-                      onError={(e) => { (e.target as HTMLImageElement).src = '/placeholder_cover.svg'; }}
-                    />
-                  </div>
-
-                  {/* Book Info */}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-bold text-gray-900 dark:text-gray-100 truncate">
-                        {request.audiobook.title}
-                      </h3>
-                      {request.type === 'ebook' && (
-                        <span
-                          className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium flex-shrink-0"
-                          style={{
-                            backgroundColor: 'rgba(241, 111, 25, 0.15)',
-                            color: '#f16f19',
-                            border: '1px solid rgba(241, 111, 25, 0.3)',
-                          }}
-                        >
-                          Ebook
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-sm text-gray-600 dark:text-gray-400 truncate">
-                      {request.audiobook.author}
-                    </p>
-
-                    {/* User Info */}
-                    <div className="flex items-center gap-2 mt-2">
-                      {request.user.avatarUrl ? (
-                        <img
-                          src={request.user.avatarUrl}
-                          alt={request.user.plexUsername}
-                          className="w-5 h-5 rounded-full"
-                        />
-                      ) : (
-                        <div className="w-5 h-5 rounded-full bg-gray-300 dark:bg-gray-600 flex items-center justify-center">
-                          <svg
-                            className="w-3 h-3 text-gray-600 dark:text-gray-400"
-                            fill="currentColor"
-                            viewBox="0 0 20 20"
-                          >
-                            <path
-                              fillRule="evenodd"
-                              d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z"
-                              clipRule="evenodd"
-                            />
-                          </svg>
-                        </div>
-                      )}
-                      <span className="text-xs text-gray-600 dark:text-gray-400">
-                        {request.user.plexUsername}
-                      </span>
-                    </div>
-
-                    {/* Timestamp */}
-                    <p className="text-xs text-gray-500 dark:text-gray-500 mt-1">
-                      {formatDistanceToNow(new Date(request.createdAt), { addSuffix: true })}
-                    </p>
-                  </div>
-                </div>
+                />
               </div>
 
               {/* Pre-Selected Release */}
@@ -387,7 +313,7 @@ function PendingApprovalSection({ requests }: { requests: PendingApprovalRequest
               )}
 
               {/* Action Buttons */}
-              <div className="border-t border-amber-200 dark:border-amber-800 bg-gray-50 dark:bg-gray-900/50 px-4 py-3 flex gap-2">
+              <div data-testid="approval-actions" className="mt-auto border-t border-amber-200 dark:border-amber-800 bg-gray-50 dark:bg-gray-900/50 px-4 py-3 flex gap-2">
                 <ApprovalActionButtons
                   isLoading={isLoading}
                   onApprove={() => handleApproveRequest(request.id)}

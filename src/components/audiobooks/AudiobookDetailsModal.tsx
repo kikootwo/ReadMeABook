@@ -30,6 +30,7 @@ import { ExplicitCheckbox } from '@/components/requests/ExplicitCheckbox';
 import { useExplicitMarkEnabled, useSetExplicit } from '@/lib/hooks/useExplicitMark';
 import { useLibraryEdition } from '@/lib/hooks/useLibraryEdition';
 import { RequestedEditionLine } from '@/components/audiobooks/RequestedEditionLine';
+import { seriesLine } from '@/lib/utils/series-part';
 
 interface AudiobookDetailsModalProps {
   asin: string;
@@ -461,10 +462,10 @@ export function AudiobookDetailsModal({
                           }}
                           className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors"
                         >
-                          {shown.series}{shown.seriesPart ? `, Book ${shown.seriesPart}` : ''}
+                          {seriesLine(shown.series, shown.seriesPart)}
                         </Link>
                       ) : (
-                        <span>{shown.series}{shown.seriesPart ? `, Book ${shown.seriesPart}` : ''}</span>
+                        <span>{seriesLine(shown.series, shown.seriesPart)}</span>
                       )}
                     </p>
                   )}
