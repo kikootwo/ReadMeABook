@@ -30,6 +30,7 @@ import { ExplicitCheckbox } from '@/components/requests/ExplicitCheckbox';
 import { useExplicitMarkEnabled, useSetExplicit } from '@/lib/hooks/useExplicitMark';
 import { useLibraryEdition } from '@/lib/hooks/useLibraryEdition';
 import { RequestedEditionLine } from '@/components/audiobooks/RequestedEditionLine';
+import { LibraryAccessButton, type LibraryAccess } from '@/components/audiobooks/LibraryAccessButton';
 import { seriesLine } from '@/lib/utils/series-part';
 
 interface AudiobookDetailsModalProps {
@@ -60,6 +61,9 @@ interface AudiobookDetailsModalProps {
   aiReason?: string | null;
   /** Optional admin action buttons (Approve / Search / Deny) rendered as a second row in the action bar */
   adminActions?: React.ReactNode;
+  /** Search cards, book in the library, requester tags on: the caller's access state (LibraryAccessButton) */
+  libraryAccess?: LibraryAccess | null;
+  onLibraryAccessChange?: (access: LibraryAccess | null) => void;
 }
 
 // Status helper
@@ -112,6 +116,8 @@ export function AudiobookDetailsModal({
   plexGuid = null,
   aiReason = null,
   adminActions,
+  libraryAccess = null,
+  onLibraryAccessChange,
 }: AudiobookDetailsModalProps) {
   const { user } = useAuth();
   const { squareCovers } = usePreferences();
@@ -707,12 +713,7 @@ export function AudiobookDetailsModal({
               {/* Main Action */}
               <div className="flex-1">
                 {status.type === 'available' ? (
-                  <button
-                    disabled
-                    className="w-full py-3 px-4 rounded-xl font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-900/30"
-                  >
-                    In Your Library
-                  </button>
+                  <LibraryAccessButton audiobook={audiobook} access={libraryAccess} onAccessChange={onLibraryAccessChange} onNotify={showNotification} onRequested={() => { setTimeout(onClose, 1500); onRequestSuccess?.(); }} />
                 ) : status.canRequest ? (
                   <button
                     onClick={handleRequest}

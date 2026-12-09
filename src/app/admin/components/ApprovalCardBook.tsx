@@ -10,7 +10,7 @@ import { formatDistanceToNow } from 'date-fns';
 import { InformationCircleIcon } from '@heroicons/react/24/outline';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useExplicitMarkEnabled } from '@/lib/hooks/useExplicitMark';
-import { EbookPill, ExplicitPill } from '@/components/requests/EbookPill';
+import { AccessRequestPill, EbookPill, ExplicitPill } from '@/components/requests/EbookPill';
 import { summarizeCredits } from '@/lib/utils/credits';
 import { cn } from '@/lib/utils/cn';
 
@@ -18,6 +18,7 @@ export interface ApprovalCardBookRequest {
   type: 'audiobook' | 'ebook';
   createdAt: string;
   explicit?: boolean; // #542: a pill while the Explicit mark setting is on
+  accessRequest?: boolean; // book already in the library: approval adds access, no download
   audiobook: {
     title: string;
     author: string;
@@ -69,6 +70,7 @@ export function ApprovalCardBook({ request, onShowDetails }: ApprovalCardBookPro
             </h3>
             {request.type === 'ebook' && <EbookPill />}
             {explicitMarkOn && request.explicit && request.type !== 'ebook' && <ExplicitPill />}
+            {request.accessRequest === true && request.type !== 'ebook' && <AccessRequestPill />}
             {audiobook.audibleAsin && (
               // 28 px target; -my-1 keeps the 20 px title row, so cards with and without it line up
               <button

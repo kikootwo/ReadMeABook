@@ -21,7 +21,8 @@ import { SelectPageCheckbox, SelectRowCheckbox } from './SelectionCheckbox';
 import { useRequestSelection } from './useRequestSelection';
 import { useBulkRun } from './useBulkRun';
 import { requestPhase, requestPhaseText } from '@/lib/constants/request-statuses';
-import { ExplicitPill } from '@/components/requests/EbookPill';
+import { AccessRequestPill, ExplicitPill } from '@/components/requests/EbookPill';
+import { DeleteRequestMessage } from './DeleteRequestMessage';
 
 interface RecentRequest {
   requestId: string;
@@ -44,6 +45,7 @@ interface RecentRequest {
   customSearchTerms?: string | null;
   blockedCount?: number;
   explicit?: boolean; // #542
+  accessRequest?: boolean; // book already in the library: delete removes the row only
   inLibrary?: boolean; // bulk delete leaves these alone (#212)
 }
 
@@ -227,6 +229,7 @@ export function RecentRequestsTable({ ebookSidecarEnabled = false, annasArchiveB
   const [selectedRequest, setSelectedRequest] = useState<{
     id: string;
     title: string;
+    accessRequest?: boolean;
   } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isFetchingEbook, setIsFetchingEbook] = useState(false);
@@ -392,7 +395,7 @@ export function RecentRequestsTable({ ebookSidecarEnabled = false, annasArchiveB
   };
 
   const handleDeleteClick = (requestId: string, title: string) => {
-    setSelectedRequest({ id: requestId, title });
+    setSelectedRequest({ id: requestId, title, accessRequest: requests.find((r) => r.requestId === requestId)?.accessRequest === true });
     setShowDeleteConfirm(true);
   };
 
@@ -424,7 +427,7 @@ export function RecentRequestsTable({ ebookSidecarEnabled = false, annasArchiveB
 
       setShowDeleteConfirm(false);
       setSelectedRequest(null);
-      if (filesKeptReason) {
+      if (filesKeptReason && !selectedRequest.accessRequest) { // an access request keeps the book by design
         toast.warning(`Request deleted; files kept: ${filesKeptReason}`, 10000);
       } else if (folderKept) {
         // The audio went; the book folder stays with what it still holds (#526)
@@ -774,6 +777,7 @@ export function RecentRequestsTable({ ebookSidecarEnabled = false, annasArchiveB
                             </span>
                           )}
                           {explicitMarkOn && request.explicit && request.type !== 'ebook' && <ExplicitPill />}
+                          {request.accessRequest === true && request.type !== 'ebook' && <AccessRequestPill />}
                           {(request.blockedCount ?? 0) > 0 && (
                             <BlockedReleasesChip
                               requestId={request.requestId}
@@ -957,23 +961,7 @@ export function RecentRequestsTable({ ebookSidecarEnabled = false, annasArchiveB
       <ConfirmDialog
         isOpen={showDeleteConfirm}
         title="Delete Request?"
-        message={
-          selectedRequest ? (
-            <div>
-              <p className="mb-3">
-                This will delete the request for &quot;{selectedRequest.title}&quot; and:
-              </p>
-              <ul className="list-disc list-inside space-y-1 text-sm">
-                <li>Remove the request (allowing it to be re-requested)</li>
-                <li>Delete files from the media directory</li>
-                <li>Keep torrent seeding if time remaining</li>
-              </ul>
-              <p className="mt-3 font-semibold">Are you sure?</p>
-            </div>
-          ) : (
-            ''
-          )
-        }
+        message={selectedRequest ? <DeleteRequestMessage title={selectedRequest.title} accessRequest={selectedRequest.accessRequest} /> : ''}
         confirmLabel={isDeleting ? 'Deleting...' : 'Delete'}
         cancelLabel="Cancel"
         confirmVariant="danger"

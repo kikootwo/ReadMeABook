@@ -9,7 +9,7 @@ import React from 'react';
 import Image from 'next/image';
 import { StatusBadge } from './StatusBadge';
 import { RequestCardHeader, requestCardBook } from './RequestCardHeader';
-import { EbookPill } from './EbookPill';
+import { AccessRequestPill, EbookPill } from './EbookPill';
 import { Button } from '@/components/ui/Button';
 import { useCancelRequest } from '@/lib/hooks/useRequests';
 import { cn } from '@/lib/utils/cn';
@@ -37,6 +37,7 @@ interface RequestCardProps {
     downloadAvailable?: boolean;
     releaseDate?: string | Date | null;
     explicit?: boolean; // #542
+    accessRequest?: boolean; // the book is already in the library: approval adds access, no download
     audiobook: {
       id: string;
       audibleAsin?: string;
@@ -185,6 +186,7 @@ export function RequestCard({ request, showActions = true, onChanged }: RequestC
                 <>
                   <StatusBadge status={request.status} progress={request.progress} />
                   {isEbook && <EbookPill />}
+                  {request.accessRequest === true && !isEbook && <AccessRequestPill />}
                 </>
               }
               note={
