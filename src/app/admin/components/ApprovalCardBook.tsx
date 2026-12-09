@@ -12,6 +12,7 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import { useExplicitMarkEnabled } from '@/lib/hooks/useExplicitMark';
 import { EbookPill, ExplicitPill } from '@/components/requests/EbookPill';
 import { summarizeCredits } from '@/lib/utils/credits';
+import { cn } from '@/lib/utils/cn';
 
 export interface ApprovalCardBookRequest {
   type: 'audiobook' | 'ebook';
@@ -39,9 +40,13 @@ export function ApprovalCardBook({ request, onShowDetails }: ApprovalCardBookPro
   const { squareCovers } = usePreferences();
   const explicitMarkOn = useExplicitMarkEnabled(); // same rule as the requests table
   const { audiobook, user } = request;
-  const authors = summarizeCredits(audiobook.author).text || audiobook.author;
-  const narrator = audiobook.narrator?.trim() || null;
-  const narrators = narrator ? summarizeCredits(narrator).text : null;
+  // With an ASIN the ⓘ window holds the full credits, so the lines may summarize and cut the names.
+  // Without one, nothing else shows them: the stored strings show in full and wrap.
+  const full = !audiobook.audibleAsin;
+  const authors = summarizeCredits(audiobook.author);
+  // An ebook request points at the audiobook's record: its narrator is not the ebook's
+  const narrator = request.type === 'ebook' ? null : audiobook.narrator?.trim() || null;
+  const narrators = summarizeCredits(narrator);
 
   return (
     <div className="flex gap-3">
@@ -59,7 +64,7 @@ export function ApprovalCardBook({ request, onShowDetails }: ApprovalCardBookPro
         <div className="min-w-0">
           {/* The title gives way first; the pills and the ⓘ keep their size */}
           <div className="flex items-start gap-1.5 min-w-0">
-            <h3 title={audiobook.title} className="flex-1 min-w-0 text-sm font-semibold text-gray-900 dark:text-gray-100 truncate">
+            <h3 title={audiobook.title} className={cn('flex-1 min-w-0 text-sm font-semibold text-gray-900 dark:text-gray-100', full ? 'break-words' : 'truncate')}>
               {audiobook.title}
             </h3>
             {request.type === 'ebook' && <EbookPill />}
@@ -77,19 +82,38 @@ export function ApprovalCardBook({ request, onShowDetails }: ApprovalCardBookPro
               </button>
             )}
           </div>
-          {/* The authors give way first, so the year stays */}
-          <p data-testid="approval-authors" title={audiobook.author} className="flex min-w-0 text-sm font-medium text-gray-700 dark:text-gray-200">
-            <span className="truncate">{authors}</span>
-            {audiobook.year ? <span className="flex-shrink-0 whitespace-pre">{` · ${audiobook.year}`}</span> : null}
-          </p>
-          {narrators && (
-            <p data-testid="approval-narrators" title={`Narrated by ${narrator}`} className="text-sm text-gray-600 dark:text-gray-300 truncate">
-              Narrated by {narrators}
-            </p>
+          {full ? (
+            <>
+              <p data-testid="approval-authors" className="text-sm font-medium text-gray-700 dark:text-gray-200 break-words">
+                {audiobook.author}{audiobook.year ? ` · ${audiobook.year}` : null}
+              </p>
+              {narrator && (
+                <p data-testid="approval-narrators" className="text-sm text-gray-600 dark:text-gray-300 break-words">
+                  Narrated by {narrator}
+                </p>
+              )}
+            </>
+          ) : (
+            <>
+              {/* The names give way first; " and N more" and the year stay */}
+              <p data-testid="approval-authors" className="flex min-w-0 text-sm font-medium text-gray-700 dark:text-gray-200">
+                <span className="truncate">{authors.names}</span>
+                {authors.more && <span className="flex-shrink-0 whitespace-pre">{authors.more}</span>}
+                {audiobook.year ? <span className="flex-shrink-0 whitespace-pre">{` · ${audiobook.year}`}</span> : null}
+              </p>
+              {narrator && (
+                <p data-testid="approval-narrators" className="flex min-w-0 text-sm text-gray-600 dark:text-gray-300">
+                  <span className="flex-shrink-0 whitespace-pre">Narrated by </span>
+                  <span className="truncate">{narrators.names}</span>
+                  {narrators.more && <span className="flex-shrink-0 whitespace-pre">{narrators.more}</span>}
+                </p>
+              )}
+            </>
           )}
         </div>
 
-        <div data-testid="approval-requester" className="flex items-center gap-2 min-w-0 text-xs text-gray-500 dark:text-gray-400">
+        {/* The name shows whole: it wraps (a long unbroken one breaks), the time follows or takes its own line */}
+        <div data-testid="approval-requester" className="flex items-start gap-2 min-w-0 text-xs leading-5 text-gray-500 dark:text-gray-400">
           {user.avatarUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={user.avatarUrl} alt={user.plexUsername} className="w-5 h-5 rounded-full flex-shrink-0" />
@@ -100,9 +124,11 @@ export function ApprovalCardBook({ request, onShowDetails }: ApprovalCardBookPro
               </svg>
             </div>
           )}
-          <span className="truncate">{user.plexUsername}</span>
-          <span aria-hidden="true">·</span>
-          <span className="whitespace-nowrap">{formatDistanceToNow(new Date(request.createdAt), { addSuffix: true })}</span>
+          <span className="min-w-0 break-words">
+            <span data-testid="approval-requester-name">{user.plexUsername}</span>
+            <span aria-hidden="true"> · </span>
+            <span className="whitespace-nowrap">{formatDistanceToNow(new Date(request.createdAt), { addSuffix: true })}</span>
+          </span>
         </div>
       </div>
     </div>

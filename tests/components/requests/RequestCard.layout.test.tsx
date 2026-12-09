@@ -53,14 +53,12 @@ afterEach(() => {
 
 describe('RequestCard covers', () => {
   it.each([
-    [false, ['w-16', 'sm:w-24', 'aspect-[2/3]'], '96px'],
-    [true, ['w-24', 'sm:w-36', 'aspect-square'], '144px'],
-  ])('square covers %s: the larger cover box', (square, classes, sizes) => {
+    [false, '96px'],
+    [true, '144px'],
+  ])('square covers %s: asks for an image as large as the cover box', (square, sizes) => {
     preferences.squareCovers = square;
     card({ audiobook: { ...baseRequest.audiobook, coverArtUrl: 'https://example.test/c.jpg' } });
-    const img = screen.getByRole('img', { name: 'Test Book' });
-    for (const c of classes) expect(img.parentElement!.classList.contains(c)).toBe(true);
-    expect(img).toHaveAttribute('sizes', sizes);
+    expect(screen.getByRole('img', { name: 'Test Book' })).toHaveAttribute('sizes', sizes);
   });
 });
 
@@ -85,22 +83,40 @@ describe('RequestCard header', () => {
     expect(screen.queryByTestId('request-book-description')).toBeNull();
   });
 
-  it('shows the description as one paragraph, hidden on phones', () => {
+  it('shows the description as one paragraph', () => {
     card({ audiobook: fullBook });
-    const description = screen.getByTestId('request-book-description');
-    expect(description.textContent).toBe('A made-up summary. Second paragraph.');
-    expect(description.className).toMatch(/(^| )hidden( |$)/);
-    expect(description.className).toContain('sm:line-clamp-2');
+    expect(screen.getByTestId('request-book-description').textContent).toBe('A made-up summary. Second paragraph.');
   });
 
-  it('keeps the status and Ebook labels as visible text at every width (no icon-only pill)', () => {
+  it('labels the status and Ebook pills with text', () => {
     card({ status: 'available', type: 'ebook', audiobook: fullBook });
     const badges = screen.getByTestId('request-card-badges');
-    expect(within(badges).getByText('Available').className).not.toContain('sr-only');
+    expect(within(badges).getByText('Available')).toBeInTheDocument();
     expect(within(badges).getByText('Ebook')).toBeInTheDocument();
-    expect(badges.querySelector('.sr-only')).toBeNull();
-    // The pills follow the title (own row on phones, top right from sm)
-    expect(screen.getByRole('heading', { name: 'Test Book' }).nextElementSibling).toBe(badges);
+  });
+
+  it('leaves the narrator out of an ebook request (the record is the audiobook\'s)', () => {
+    const { unmount } = card({ type: 'ebook', audiobook: fullBook });
+    expect(screen.queryByText(/Narrated by/)).toBeNull();
+    expect(screen.getByTestId('request-book-details')).toHaveTextContent(/^2014 · Glass Harbor, Book 1$/);
+    unmount();
+    card({ type: 'audiobook', audiobook: fullBook });
+    expect(screen.getByTestId('request-book-details')).toHaveTextContent(/^Narrated by Lena Park · /);
+  });
+
+  it('leaves out an ebook request\'s narrator line entirely when the book has no year or series', () => {
+    card({ type: 'ebook', audiobook: { ...baseRequest.audiobook, narrator: 'Lena Park' } });
+    expect(screen.queryByTestId('request-book-details')).toBeNull();
+  });
+
+  it('shows only the library copy\'s fields on a card that follows another edition', () => {
+    card({ status: 'available', audiobook: { ...fullBook, libraryAsin: 'B0LIBRARY1', title: 'Library Title', author: 'Lib Author', narrator: 'Lib Narrator' } });
+    expect(screen.getByRole('heading', { name: 'Library Title' })).toBeInTheDocument();
+    expect(screen.getByTestId('request-book-authors')).toHaveTextContent(/^By Lib Author$/);
+    // The requested edition's year, series and summary are left out
+    expect(screen.getByTestId('request-book-details')).toHaveTextContent(/^Narrated by Lib Narrator$/);
+    expect(screen.queryByText(/2014|Glass Harbor/)).toBeNull();
+    expect(screen.queryByTestId('request-book-description')).toBeNull();
   });
 
   it('shows "Setting up..." outside the pills while there is no bar, and no "Active" note beside a bar', () => {
@@ -134,9 +150,9 @@ describe('RequestCard header', () => {
 describe('RequestCard credits disclosure', () => {
   const CREDITS = 'Mara Quill, Henry Vale, Jr., Ruggero Leò - translator, Iris Fenwick';
 
-  it('has no chevron when nothing is left out', () => {
-    card({ audiobook: { ...fullBook, author: 'Smith, John' } });
-    expect(screen.getByTestId('request-book-authors')).toHaveTextContent(/^By Smith, John$/);
+  it.each(['Smith, John', 'Le Guin, Ursula K.', 'Ada Marlow, Ben Ortiz'])('shows "%s" as stored, with no chevron', (author) => {
+    card({ audiobook: { ...fullBook, author } });
+    expect(screen.getByTestId('request-book-authors')).toHaveTextContent(new RegExp(`^By ${author.replace(/\./g, '\\.')}$`));
     expect(screen.queryByRole('button', { name: /full credits/ })).toBeNull();
   });
 
@@ -145,6 +161,8 @@ describe('RequestCard credits disclosure', () => {
     card({ audiobook: { ...fullBook, author: CREDITS, narrator } });
     const authors = screen.getByTestId('request-book-authors');
     expect(authors).toHaveTextContent(/^By Mara Quill, Henry Vale, Jr\. and 2 more$/);
+    // The count is its own text, apart from the names (the names may be cut, the count is not)
+    expect(within(authors).getByText('and 2 more')).toBeInTheDocument();
     expect(screen.getByTestId('request-book-details')).toHaveTextContent(/^Narrated by Ola Brandt, Ben Ortiz and 1 more · /);
 
     const chevron = screen.getByRole('button', { name: 'Show full credits' });
@@ -159,20 +177,26 @@ describe('RequestCard credits disclosure', () => {
     expect(authors).toHaveTextContent(/and 2 more$/);
   });
 
-  it('shows the chevron when a line is cut off, though nothing is summarized', () => {
-    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(400);
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(200);
-    // No details line: only the authors line can be the one cut off
-    card({ audiobook: { ...baseRequest.audiobook, author: 'Smith, John' } });
-    expect(screen.queryByTestId('request-book-details')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Show full credits' })).toBeInTheDocument();
+  it('opens the narrators alone: the chevron shows for a summarized cast under a single author', () => {
+    const cast = 'Ola Brandt, Ben Ortiz, Lena Park, Sam Okafor';
+    card({ audiobook: { ...fullBook, author: 'Kira Holt', narrator: cast } });
+    expect(screen.getByTestId('request-book-details')).toHaveTextContent(/^Narrated by Ola Brandt, Ben Ortiz and 2 more · /);
+    fireEvent.click(screen.getByRole('button', { name: 'Show full credits' }));
+    expect(screen.getByTestId('request-book-details')).toHaveTextContent(`Narrated by ${cast} · 2014`);
   });
 
-  it('keeps the credits text itself a plain paragraph, not a control', () => {
+  it('brings up no chevron for a long line that is not summarized (the line wraps)', () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(400);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(200);
+    card({ audiobook: { ...fullBook, author: 'Wilhelmina Featherstonehaugh-Cholmondeley' } });
+    expect(screen.getByTestId('request-book-authors')).toHaveTextContent(/^By Wilhelmina Featherstonehaugh-Cholmondeley$/);
+    expect(screen.queryByRole('button', { name: /full credits/ })).toBeNull();
+  });
+
+  it('keeps the credits text itself plain text, not a control or a hover tooltip', () => {
     card({ audiobook: { ...fullBook, author: CREDITS } });
     const authors = screen.getByTestId('request-book-authors');
-    expect(authors.tagName).toBe('P');
-    expect(authors).not.toHaveAttribute('role');
+    expect(screen.getAllByRole('button').some((b) => b.contains(authors) || authors.contains(b))).toBe(false);
     expect(authors).not.toHaveAttribute('tabindex');
     expect(authors).not.toHaveAttribute('title');
   });

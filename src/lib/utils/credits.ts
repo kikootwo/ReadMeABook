@@ -15,11 +15,17 @@ const ROLE = /\s+-\s+.+$/;
 const SHOWN = 2;
 
 export interface CreditSummary {
-  /** "A", "A and B", "A, B and N more", or the stored string when it can't be split safely */
+  /** `names` + `more`: "A, B and N more", or the stored string when nothing is left out */
   text: string;
+  /** The names shown: "A, B" (or the stored string); a card may cut this part */
+  names: string;
+  /** " and N more", or "" when nothing is left out; a card never cuts this part */
+  more: string;
   /** Credits the text leaves out (the "N more"); 0 when nothing is left out */
   hidden: number;
 }
+
+const asStored = (stored: string): CreditSummary => ({ text: stored, names: stored, more: '', hidden: 0 });
 
 /** The stored string's credits, a name suffix kept with its name; each credit as stored */
 export function splitCredits(value?: string | null): string[] {
@@ -32,21 +38,22 @@ export function splitCredits(value?: string | null): string[] {
 }
 
 /**
- * The card line for a stored author or narrator string. It names up to two credits without a
- * role and counts every other credit (role credits included) as "and N more". It summarizes only
- * when every credit reads as a full name (has a space), so "Smith, John" or "Acme, Inc." show as
- * stored; a single credit, or credits that all carry a role, also show as stored.
+ * The card line for a stored author or narrator string. With three or more credits it names up
+ * to two credits without a role and counts every other credit (role credits included) as
+ * "and N more". Anything else shows as stored: one or two credits (two parts may be one
+ * "Last, First" name: "Le Guin, Ursula K."), a part that is not a full name (no space: "Smith,
+ * John", "Acme, Inc."), or credits that all carry a role.
  */
 export function summarizeCredits(value?: string | null): CreditSummary {
   const stored = (value ?? '').trim();
   const credits = splitCredits(stored);
   const names = credits.map((credit) => credit.replace(ROLE, '').trim());
-  if (credits.length < 2 || names.some((name) => !/\s/.test(name))) return { text: stored, hidden: 0 };
+  if (credits.length <= SHOWN || names.some((name) => !/\s/.test(name))) return asStored(stored);
 
   const shown = names.filter((name, i) => name === credits[i]).slice(0, SHOWN);
-  if (shown.length === 0) return { text: stored, hidden: 0 };
+  if (shown.length === 0) return asStored(stored);
 
   const hidden = credits.length - shown.length;
-  if (hidden === 0) return { text: `${shown[0]} and ${shown[1]}`, hidden };
-  return { text: `${shown.join(', ')} and ${hidden} more`, hidden };
+  const more = ` and ${hidden} more`;
+  return { text: `${shown.join(', ')}${more}`, names: shown.join(', '), more, hidden };
 }

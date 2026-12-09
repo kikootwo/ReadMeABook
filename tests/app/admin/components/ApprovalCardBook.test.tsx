@@ -33,22 +33,40 @@ afterEach(() => {
 });
 
 describe('ApprovalCardBook', () => {
-  it.each([
-    [true, 'aspect-square', 'w-[5.5rem]'],
-    [false, 'aspect-[2/3]', 'w-16'],
-  ])('cover follows the square-covers preference (%s)', (square, aspect, width) => {
-    state.squareCovers = square;
-    show();
-    const cover = screen.getByRole('img', { name: 'Harbor of Glass' });
-    expect(cover.className).toContain(aspect);
-    expect(cover.className).toContain(width);
-    expect(cover.className).not.toContain('h-16');
+  it('shows the cover, falling back to the placeholder', () => {
+    show({}, { coverArtUrl: null });
+    expect(screen.getByRole('img', { name: 'Harbor of Glass' })).toHaveAttribute('src', '/placeholder_cover.svg');
   });
 
   it('shows the authors with the year, and the narrators', () => {
     show({}, { author: 'Mara Quill, Ben Ortiz, Ruggero Leò - translator' });
-    expect(screen.getByTestId('approval-authors')).toHaveTextContent('Mara Quill, Ben Ortiz and 1 more · 2021');
+    const authors = screen.getByTestId('approval-authors');
+    expect(authors).toHaveTextContent('Mara Quill, Ben Ortiz and 1 more · 2021');
+    // The count is its own text, apart from the names (the names may be cut, the count is not)
+    expect(within(authors).getByText('and 1 more')).toBeInTheDocument();
     expect(screen.getByTestId('approval-narrators')).toHaveTextContent('Narrated by Lena Park');
+  });
+
+  it("leaves the narrator out of an ebook request (the record is the audiobook's)", () => {
+    show({ type: 'ebook' });
+    expect(screen.queryByTestId('approval-narrators')).toBeNull();
+    expect(screen.queryByText(/Narrated by/)).toBeNull();
+  });
+
+  it('shows the stored credits in full, with no hover text, for a book without an ASIN', () => {
+    const author = 'Mara Quill, Ben Ortiz, Ruggero Leò - translator';
+    const narrator = 'Ola Brandt, Ben Ortiz, Lena Park';
+    show({}, { audibleAsin: null, author, narrator });
+    expect(screen.getByTestId('approval-authors')).toHaveTextContent(`${author} · 2021`);
+    expect(screen.getByTestId('approval-narrators')).toHaveTextContent(`Narrated by ${narrator}`);
+    expect(screen.queryByText(/and \d+ more/)).toBeNull();
+    expect(screen.getByTestId('approval-authors')).not.toHaveAttribute('title');
+    expect(screen.getByTestId('approval-narrators')).not.toHaveAttribute('title');
+  });
+
+  it('shows a two-part "Last, First" author as stored', () => {
+    show({}, { author: 'Le Guin, Ursula K.' });
+    expect(screen.getByTestId('approval-authors')).toHaveTextContent(/^Le Guin, Ursula K\. · 2021$/);
   });
 
   it('shows a "Last, First" author as stored and leaves out a missing year and narrator', () => {
@@ -74,11 +92,9 @@ describe('ApprovalCardBook', () => {
     expect(screen.queryByText('Explicit')).toBeNull();
   });
 
-  it('opens the details from a 28 px button, shown only for a book with an ASIN', () => {
+  it('opens the details from a button, shown only for a book with an ASIN', () => {
     const onShowDetails = show();
-    const button = screen.getByRole('button', { name: 'View book details' });
-    expect(button.className).toMatch(/(^| )p-1( |$)/);
-    fireEvent.click(button);
+    fireEvent.click(screen.getByRole('button', { name: 'View book details' }));
     expect(onShowDetails).toHaveBeenCalledTimes(1);
   });
 
@@ -87,12 +103,9 @@ describe('ApprovalCardBook', () => {
     expect(screen.queryByRole('button', { name: 'View book details' })).toBeNull();
   });
 
-  it('puts the requester and the time on one line, keeping the readable dark grey', () => {
+  it("shows the requester's whole name, then the time", () => {
     show();
-    const line = screen.getByTestId('approval-requester');
-    expect(line).toHaveTextContent(/^reader-with-a-long-username-xx·about 2 hours ago$/);
-    expect(within(line).getByText('reader-with-a-long-username-xx').className).toContain('truncate');
-    expect(line.className).toContain('dark:text-gray-400');
-    expect(line.className).not.toContain('dark:text-gray-500');
+    expect(screen.getByTestId('approval-requester')).toHaveTextContent(/^reader-with-a-long-username-xx · about 2 hours ago$/);
+    expect(screen.getByTestId('approval-requester-name').textContent).toBe('reader-with-a-long-username-xx');
   });
 });

@@ -7,9 +7,8 @@
 
 import React from 'react';
 import { cn } from '@/lib/utils/cn';
-import { summarizeCredits } from '@/lib/utils/credits';
+import { summarizeCredits, type CreditSummary } from '@/lib/utils/credits';
 import { seriesLine } from '@/lib/utils/series-part';
-import { useIsTruncated } from '@/lib/hooks/useIsTruncated';
 
 export interface RequestCardBook {
   title: string;
@@ -29,31 +28,51 @@ interface RequestCardHeaderProps {
   note?: React.ReactNode;
 }
 
-/** The details line: narrators, the year, the series with its part. Parts the book lacks are left out. */
-export function bookDetailsLine(book: RequestCardBook, narrators: string | null): string {
-  return [
-    narrators ? `Narrated by ${narrators}` : null,
-    book.year ? String(book.year) : null,
-    seriesLine(book.series, book.seriesPart),
-  ].filter(Boolean).join(' · ');
+/**
+ * The book a request card shows. An ebook request points at the audiobook's record, so its
+ * narrator is left out. A card that follows another library edition (`libraryAsin`) shows that
+ * copy's title, credits and cover, so the requested edition's year, series and summary are left out.
+ */
+export function requestCardBook(
+  audiobook: RequestCardBook & { libraryAsin?: string | null },
+  type: 'audiobook' | 'ebook'
+): RequestCardBook {
+  const followsLibrary = !!audiobook.libraryAsin;
+  return {
+    title: audiobook.title,
+    author: audiobook.author,
+    narrator: type === 'ebook' ? null : audiobook.narrator,
+    year: followsLibrary ? null : audiobook.year,
+    series: followsLibrary ? null : audiobook.series,
+    seriesPart: followsLibrary ? null : audiobook.seriesPart,
+    description: followsLibrary ? null : audiobook.description,
+  };
+}
+
+/** A summarized credit list: the names may be cut, " and N more" never is (it stays on one line) */
+function Summary({ summary, cut }: { summary: CreditSummary; cut: boolean }) {
+  return (
+    <>
+      <span className={cut ? 'min-w-0 truncate' : undefined}>{summary.names}</span>
+      {/* whitespace-pre: keeps the leading space, which a flex item would drop */}
+      {summary.more && <span className="flex-shrink-0 whitespace-pre">{summary.more}</span>}
+    </>
+  );
 }
 
 export function RequestCardHeader({ book, badges, note }: RequestCardHeaderProps) {
   const [expanded, setExpanded] = React.useState(false);
-  const authorsRef = React.useRef<HTMLParagraphElement>(null);
-  const detailsRef = React.useRef<HTMLParagraphElement>(null);
-  const authorsCut = useIsTruncated(authorsRef);
-  const detailsCut = useIsTruncated(detailsRef);
   const id = React.useId();
 
   const authors = summarizeCredits(book.author);
-  const narrators = summarizeCredits(book.narrator);
-  // Expanded: the stored credit strings as they are
-  const authorsText = expanded ? book.author : authors.text || book.author;
-  const details = bookDetailsLine(book, (expanded ? book.narrator?.trim() : narrators.text) || null);
+  const narrator = book.narrator?.trim() || null;
+  const narrators = summarizeCredits(narrator);
+  const tail = [book.year ? String(book.year) : null, seriesLine(book.series, book.seriesPart)].filter(Boolean).join(' · ');
+  const hasDetails = !!(narrator || tail);
   const description = book.description?.replace(/\s+/g, ' ').trim();
-  // The chevron shows only when the lines leave something out ("and N more", or cut off)
-  const showChevron = expanded || authors.hidden > 0 || narrators.hidden > 0 || authorsCut || detailsCut;
+  // The chevron shows only when a summary leaves credits out; every other line wraps instead of being cut
+  const showChevron = authors.hidden > 0 || narrators.hidden > 0;
+  const authorsSummarized = !expanded && authors.hidden > 0;
   const authorsId = `${id}-authors`;
   const detailsId = `${id}-details`;
 
@@ -64,7 +83,7 @@ export function RequestCardHeader({ book, badges, note }: RequestCardHeaderProps
     <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1">
       <h3
         title={book.title}
-        className="text-sm sm:text-base md:text-lg font-semibold text-gray-900 dark:text-gray-100 line-clamp-2"
+        className="text-sm sm:text-base md:text-lg font-semibold text-gray-900 dark:text-gray-100 line-clamp-3 sm:line-clamp-2"
       >
         {book.title}
       </h3>
@@ -73,27 +92,53 @@ export function RequestCardHeader({ book, badges, note }: RequestCardHeaderProps
         {badges}
       </div>
 
-      {/* The chevron follows the authors' text (a cut-off line fills the row and pushes it to the end) */}
-      <div className="sm:col-span-2 flex items-start gap-1 min-w-0">
-        <p
-          ref={authorsRef}
-          id={authorsId}
-          data-testid="request-book-authors"
-          className={cn(
-            'min-w-0 text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200',
-            expanded ? 'whitespace-normal break-words' : 'truncate'
+      {/* The credits block (authors, details) with the chevron in its own column, pinned right */}
+      <div className="sm:col-span-2 flex items-center gap-2 min-w-0">
+        <div className="flex-1 min-w-0 flex flex-col gap-y-1">
+          <p
+            id={authorsId}
+            data-testid="request-book-authors"
+            className={cn(
+              'min-w-0 text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200',
+              authorsSummarized ? 'flex' : 'break-words'
+            )}
+          >
+            {authorsSummarized ? (
+              <>
+                <span className="flex-shrink-0 whitespace-pre">By </span>
+                <Summary summary={authors} cut />
+              </>
+            ) : (
+              <>By {expanded ? book.author : authors.text || book.author}</>
+            )}
+          </p>
+
+          {hasDetails && (
+            <p
+              id={detailsId}
+              data-testid="request-book-details"
+              className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 break-words"
+            >
+              {narrator && (
+                <>
+                  Narrated by {expanded ? narrator : <Summary summary={narrators} cut={false} />}
+                  {tail && ' · '}
+                </>
+              )}
+              {tail}
+            </p>
           )}
-        >
-          By {authorsText}
-        </p>
+        </div>
+
         {showChevron && (
           <button
             type="button"
             onClick={() => setExpanded((open) => !open)}
             aria-expanded={expanded}
-            aria-controls={details ? `${authorsId} ${detailsId}` : authorsId}
+            aria-controls={hasDetails ? `${authorsId} ${detailsId}` : authorsId}
             aria-label={expanded ? 'Hide full credits' : 'Show full credits'}
-            className="flex-shrink-0 p-2 -my-1.5 -mr-1 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100/70 dark:text-gray-500 dark:hover:text-gray-300 dark:hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 transition-colors"
+            // 40 px target below sm, 28 px from sm; the negative margins keep the block's size
+            className="self-center flex-shrink-0 p-3.5 -my-3.5 -mr-3 sm:p-2 sm:-my-2 sm:-mr-2 rounded-md text-gray-500 hover:text-gray-700 hover:bg-gray-100/70 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 transition-colors"
           >
             <svg
               className={cn('w-3 h-3 transition-transform duration-200 ease-out', expanded && 'rotate-90')}
@@ -106,20 +151,6 @@ export function RequestCardHeader({ book, badges, note }: RequestCardHeaderProps
           </button>
         )}
       </div>
-
-      {details && (
-        <p
-          ref={detailsRef}
-          id={detailsId}
-          data-testid="request-book-details"
-          className={cn(
-            'sm:col-span-2 text-xs sm:text-sm text-gray-600 dark:text-gray-300',
-            expanded ? 'whitespace-normal break-words' : 'truncate sm:whitespace-normal'
-          )}
-        >
-          {details}
-        </p>
-      )}
 
       {note && <div className="sm:col-span-2 flex items-center gap-2 flex-wrap">{note}</div>}
 

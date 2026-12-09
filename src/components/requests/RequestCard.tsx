@@ -8,7 +8,7 @@
 import React from 'react';
 import Image from 'next/image';
 import { StatusBadge } from './StatusBadge';
-import { RequestCardHeader } from './RequestCardHeader';
+import { RequestCardHeader, requestCardBook } from './RequestCardHeader';
 import { EbookPill } from './EbookPill';
 import { Button } from '@/components/ui/Button';
 import { useCancelRequest } from '@/lib/hooks/useRequests';
@@ -180,7 +180,7 @@ export function RequestCard({ request, showActions = true, onChanged }: RequestC
           {/* Request Info: title and pills, authors, details, release/progress note, description */}
           <div className="flex-1 min-w-0">
             <RequestCardHeader
-              book={request.audiobook}
+              book={requestCardBook(request.audiobook, requestType)}
               badges={
                 <>
                   <StatusBadge status={request.status} progress={request.progress} />
