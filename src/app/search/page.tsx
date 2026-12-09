@@ -14,22 +14,30 @@ import { useSearch, Audiobook } from '@/lib/hooks/useAudiobooks';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { SectionToolbar } from '@/components/ui/SectionToolbar';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { SearchFilterPanel } from '@/components/search/SearchFilterPanel';
+import { describeSearch, hasSearchFilters, readSearchFilters, type SearchFilters } from '@/lib/utils/search-filters';
 
 export default function SearchPage() {
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [filters, setFilters] = useState<SearchFilters>({});
+  const [debouncedFilters, setDebouncedFilters] = useState<SearchFilters>({});
   const { cardSize, setCardSize, squareCovers, setSquareCovers, hideAvailable, setHideAvailable } = usePreferences();
 
-  // Debounce search query
+  // Debounce the search query and the filters together
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedQuery(query);
+      setDebouncedFilters(readSearchFilters((name) => filters[name]));
     }, 500);
 
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, filters]);
 
-  const { results, totalResults, hasMore, isLoading, isLoadingMore, loadMore, filterLanguage, hiddenCount } = useSearch(debouncedQuery);
+  const hasSearch = !!debouncedQuery || hasSearchFilters(debouncedFilters);
+  const searched = describeSearch(debouncedQuery, debouncedFilters);
+
+  const { results, totalResults, hasMore, isLoading, isLoadingMore, loadMore, filterLanguage, hiddenCount } = useSearch(debouncedQuery, debouncedFilters);
 
   // Filter out available titles when hideAvailable is enabled
   const filteredResults = useMemo(
@@ -118,10 +126,11 @@ export default function SearchPage() {
               </button>
             )}
           </div>
+          <SearchFilterPanel value={filters} onChange={setFilters} />
         </form>
 
         {/* Results */}
-        {debouncedQuery ? (
+        {hasSearch ? (
           <div className="space-y-6">
             {/* Sticky Results Header with Card Size Controls */}
             <div className="sticky top-14 sm:top-16 z-30 mb-4 sm:mb-6">
@@ -157,8 +166,8 @@ export default function SearchPage() {
                 isLoading={isLoading || awaitingMore}
                 emptyMessage={
                   languageEmpty
-                    ? `No results in ${filterLanguage} for "${debouncedQuery}"`
-                    : `No results found for "${debouncedQuery}"`
+                    ? `No results in ${filterLanguage} for ${searched}`
+                    : `No results found for ${searched}`
                 }
                 cardSize={cardSize}
                 squareCovers={squareCovers}

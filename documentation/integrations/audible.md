@@ -43,7 +43,7 @@ Parsed via cheerio. Selectors: `.productListItem` (popular/new releases), `.s-re
 
 | Operation | Endpoint | Key params |
 |---|---|---|
-| Search | `/1.0/catalog/products` | `keywords=<q>` |
+| Search | `/1.0/catalog/products` | `keywords=<q>`, `title=`, `author=`, `narrator=` ([filters](#search-filters-title--author--narrator)) |
 | Series search | `/1.0/catalog/products` | `keywords=<q>`, then `asins=<series ASINs>` ([audible-series-search.md](./audible-series-search.md)) |
 | Author books | `/1.0/catalog/products` | `author=<name>` (name, NOT ASIN) |
 | Categories listing | `/1.0/catalog/categories` | `categories_num_levels=2` (top level + `children`, [home-sections.md](../features/home-sections.md)) |
@@ -54,6 +54,12 @@ Parsed via cheerio. Selectors: `.productListItem` (popular/new releases), `.s-re
 - `num_results` — max **50** (service constant `AUDIBLE_PAGE_SIZE = 50`)
 - `page` — **0-indexed at the API** (service public interface is 1-indexed; the service subtracts 1 at the call site). See Gotchas.
 - `response_groups=<CATALOG_RESPONSE_GROUPS>`
+
+### Search filters (title / author / narrator)
+- `GET /api/audiobooks/search?q=&title=&author=&narrator=&page=`: needs `q` (or `query`) or at least one non-blank filter; otherwise 400 `ValidationError`, no Audible call. Response shape unchanged.
+- `src/lib/utils/search-filters.ts`: `readSearchFilters` (only the three names, trimmed, blanks dropped), `catalogSearchParams` (`keywords` only when `q` is non-empty, then the filters under the same names), `searchQueryString` (client), `describeSearch` (logs, empty message).
+- `search(query, page, { filters })`: other callers (bulk import, BookDate, shelf sync, Discord) pass no filters, so their request is unchanged. No other route parameter reaches the catalog request.
+- Matching is Audible's; `title`/`narrator` are undocumented catalog parameters. Filters combine with each other and with `keywords`, so `total_results` and paging count only matches. Word matching in names; `title=` alone is loose. The admin language filter applies as on any search.
 
 ## `response_groups` Constant
 
