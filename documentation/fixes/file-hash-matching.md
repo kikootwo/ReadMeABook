@@ -86,7 +86,7 @@ if (match) {
 
 **Process:**
 1. Extract basenames from file paths
-2. Filter to audio extensions: `.m4b`, `.m4a`, `.mp3`, `.mp4`, `.aa`, `.aax`
+2. Filter to audio extensions: the `AUDIO_EXTENSIONS` list in `src/lib/constants/audio-formats.ts`
 3. Normalize to lowercase (case-insensitive)
 4. Sort alphabetically (deterministic order)
 5. Generate SHA256: `crypto.createHash('sha256').update(JSON.stringify(sorted)).digest('hex')`

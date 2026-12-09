@@ -313,6 +313,17 @@ describe('discoverAudiobooks integration', () => {
     expect(results).toHaveLength(1);
     expect(results[0].extractedAsin).toBe('B019NOKST6');
   });
+
+  it.each([['.opus'], ['.aac']])('discovers a book folder that holds only %s files', async (ext) => {
+    const bookDir = path.join(tmpDir, 'Opus Or AAC Book');
+    await createAudioFiles(bookDir, [`01${ext}`, `02${ext}`, 'cover.jpg']);
+    mockFfprobeByFile({});
+
+    const results = await discoverAudiobooks(tmpDir);
+
+    expect(results).toHaveLength(1);
+    expect(results[0].audioFiles).toEqual([`01${ext}`, `02${ext}`]);
+  });
 });
 
 describe('readAudioMetadata (no shell)', () => {
