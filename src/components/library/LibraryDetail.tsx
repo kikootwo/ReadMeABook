@@ -21,6 +21,7 @@ import { LibraryActions } from './LibraryActions';
 import { LibraryHistory, formatDateTime } from './LibraryHistory';
 import { SOURCE_LABELS, TONE_BADGE, coverTone, formatDuration, sizeLabel } from './card-display';
 import { hasAnyAction, libraryActions, type ActionUser } from './library-actions';
+import { seriesLine } from '@/lib/utils/series-part';
 
 interface LibraryDetailProps {
   item: LibraryItem | null;
@@ -71,7 +72,7 @@ export function LibraryDetail({ item: listed, viewer, user, live, offPage = fals
   const meta = [
     item.year ? String(item.year) : null,
     formatDuration(item.durationMinutes),
-    item.series ? `${item.series}${item.seriesPart ? ` · Book ${item.seriesPart}` : ''}` : null,
+    seriesLine(item.series, item.seriesPart, ' · '),
   ].filter(Boolean);
   const size = sizeLabel(request?.downloadSizeBytes);
 
