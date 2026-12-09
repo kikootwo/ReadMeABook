@@ -148,9 +148,9 @@ describe('Setup routes', () => {
           downloadClient: { type: 'qbittorrent', url: 'http://qbt', username: 'u', password: 'p' },
           paths: { download_dir: '/downloads', media_dir: '/media' },
         }),
-      } as any);
+      } as never);
     };
-    const typeWrite = () => prismaMock.configuration.upsert.mock.calls.find(([arg]: any[]) => arg.where.key === 'prowlarr_server_type');
+    const typeWrite = () => prismaMock.configuration.upsert.mock.calls.find(([arg]) => (arg as { where: { key: string } }).where.key === 'prowlarr_server_type');
 
     it('stores the detected server type with the URL, key and indexers', async () => {
       detectMock.mockResolvedValueOnce('newznab');
@@ -163,7 +163,7 @@ describe('Setup routes', () => {
       detectMock.mockResolvedValueOnce(null);
       await complete('http://hydra.test:5076');
       expect(typeWrite()).toBeUndefined();
-      expect(prismaMock.configuration.upsert.mock.calls.some(([arg]: any[]) => arg.where.key === 'prowlarr_url')).toBe(true);
+      expect(prismaMock.configuration.upsert.mock.calls.some(([arg]) => (arg as { where: { key: string } }).where.key === 'prowlarr_url')).toBe(true);
     });
 
     it('refuses a URL with a query or a fragment', async () => {

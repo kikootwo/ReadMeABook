@@ -100,10 +100,10 @@ describe('Admin Prowlarr indexers route', () => {
     });
 
     const { PUT } = await import('@/app/api/admin/settings/prowlarr/indexers/route');
-    await PUT({} as any);
+    await PUT({} as never);
 
-    const entry = configServiceMock.setMany.mock.calls[0][0].find((e: any) => e.key === 'prowlarr_indexers');
-    expect(JSON.parse(entry.value).map((i: any) => i.id)).toEqual([1]);
+    const entry = (configServiceMock.setMany.mock.calls[0][0] as Array<{ key: string; value: string }>).find((e) => e.key === 'prowlarr_indexers');
+    expect((JSON.parse(entry!.value) as Array<{ id: number }>).map((i) => i.id)).toEqual([1]);
     configServiceMock.get.mockReset();
   });
 
@@ -112,7 +112,7 @@ describe('Admin Prowlarr indexers route', () => {
     configServiceMock.get.mockImplementation(async (key: string) => (key === 'prowlarr_server_type' ? 'newznab' : null));
 
     const { GET } = await import('@/app/api/admin/settings/prowlarr/indexers/route');
-    const response = await GET({} as any);
+    const response = await GET({} as never);
     const payload = await response.json();
 
     expect(response.status).toBe(500);
