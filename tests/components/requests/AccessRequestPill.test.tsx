@@ -83,15 +83,18 @@ describe('RequestCard (My Requests)', () => {
 });
 
 describe('ApprovalCardBook (dashboard approval card)', () => {
-  it('an access request: the pill takes its own row under the title below sm, beside it from sm', () => {
+  it('an access request: the pill takes its own row under the title at every width, a wide one included', () => {
     render(<ApprovalCardBook request={{ ...approval, accessRequest: true }} onShowDetails={vi.fn()} />);
     const pill = screen.getByText('Access request');
     const slot = pill.parentElement!;
     const row = slot.parentElement!;
+    const classes = (el: Element) => el.className.split(/\s+/);
 
     expect(row.querySelector('h3')?.textContent).toBe('Harbor of Glass');
-    expect(row.className.split(/\s+/)).toEqual(expect.arrayContaining(['flex-wrap', 'sm:flex-nowrap']));
-    expect(slot.className.split(/\s+/)).toEqual(expect.arrayContaining(['order-last', 'basis-full', 'sm:order-none', 'sm:basis-auto']));
+    expect(classes(row)).toContain('flex-wrap');
+    expect(classes(slot)).toEqual(expect.arrayContaining(['order-last', 'basis-full']));
+    // No breakpoint class puts the pill back beside the title on a wide screen (the card is narrowest in the 2 and 3 column grids)
+    expect([...classes(row), ...classes(slot)].filter((c) => /^(sm|md|lg|xl|2xl):/.test(c))).toEqual([]);
     expect(row.querySelector('button[aria-label="View book details"]')).not.toBeNull();
   });
 

@@ -64,14 +64,14 @@ export function ApprovalCardBook({ request, onShowDetails }: ApprovalCardBookPro
 
       <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
         <div className="min-w-0">
-          {/* The title gives way first; the pills and the ⓘ keep their size. Below sm the Access request pill takes its own row under the title */}
-          <div className={cn('flex items-start gap-1.5 min-w-0', accessRequest && 'flex-wrap sm:flex-nowrap')}>
+          {/* The title gives way first; the pills and the ⓘ keep their size. The Access request pill takes its own row under the title at every width */}
+          <div className={cn('flex items-start gap-1.5 min-w-0', accessRequest && 'flex-wrap')}>
             <h3 title={audiobook.title} className={cn('flex-1 min-w-0 text-sm font-semibold text-gray-900 dark:text-gray-100', full ? 'break-words' : 'truncate')}>
               {audiobook.title}
             </h3>
             {request.type === 'ebook' && <EbookPill />}
             {explicitMarkOn && request.explicit && request.type !== 'ebook' && <ExplicitPill />}
-            {accessRequest && <span className="order-last basis-full sm:order-none sm:basis-auto flex-shrink-0"><AccessRequestPill /></span>}
+            {accessRequest && <span className="order-last basis-full flex-shrink-0"><AccessRequestPill /></span>}
             {audiobook.audibleAsin && (
               // 28 px target; -my-1 keeps the 20 px title row, so cards with and without it line up
               <button

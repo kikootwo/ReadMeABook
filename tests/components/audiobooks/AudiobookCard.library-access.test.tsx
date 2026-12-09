@@ -101,14 +101,20 @@ describe('AudiobookCard library access', () => {
   });
 
   it.each([
-    ['request', 'bg-blue-400'],
     ['requested', 'bg-blue-400'],
     ['denied', 'bg-red-400'],
-  ] as const)('%s: the cover takes the access tone (%s dot), nothing emerald', (access, dot) => {
+  ] as const)('%s: the cover takes main\'s tone for that request state (%s dot), nothing emerald', (access, dot) => {
     const { container } = render(<AudiobookCard audiobook={{ ...inLibrary, libraryAccess: access }} />);
 
     expect(container.querySelector('[class*="emerald"]')).toBeNull();
     expect(container.querySelector(`.${dot}`)).not.toBeNull();
+  });
+
+  it('request: no dot and no ring, as main\'s requestable book (no fall back to emerald)', () => {
+    const { container } = render(<AudiobookCard audiobook={{ ...inLibrary, libraryAccess: 'request' }} />);
+
+    expect(container.querySelector('[class*="emerald"]')).toBeNull();
+    expect(container.querySelector('div.absolute.top-3.right-3.rounded-full, .ring-2')).toBeNull();
   });
 
   it('no libraryAccess: main\'s emerald ring and dot', () => {

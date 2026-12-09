@@ -119,7 +119,7 @@ export function AudiobookCard({
           <BookCover
             coverUrl={audiobook.coverArtUrl}
             squareCovers={squareCovers}
-            tone={(status?.type === 'available' && libraryAccessTone(access)) || status?.color || null}
+            tone={status?.type === 'available' && access ? libraryAccessTone(access) : status?.color ?? null}
             overlay={
               <>
                 {/* Hover Overlay with Actions - Desktop Only

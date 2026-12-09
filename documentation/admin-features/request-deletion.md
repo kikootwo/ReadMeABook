@@ -274,7 +274,7 @@ One rule for request delete, the seeding cleanup and the cancel step: `holdOf()`
 - State management for confirmation dialog
 - SWR cache invalidation after deletion
 - Loading states during deletion
-- Files kept: warning toast `Request deleted; files kept: <reason>` (10 s) instead of the success toast; the access request reason (#624) is a success toast with the same text (`deleteResultToast`, `DeleteRequestMessage.tsx`: from the answer, not the row's flag)
+- Files kept: warning toast `Request deleted; files kept: <reason>` (10 s) instead of the success toast; the access request reason (#624) is the success toast "Access request deleted. The book stays in the library." (`deleteResultToast`, `DeleteRequestMessage.tsx`: from the answer, not the row's flag)
 - Folder kept (#526): warning toast with the result message (10 s)
 
 ## Bulk delete (#212)

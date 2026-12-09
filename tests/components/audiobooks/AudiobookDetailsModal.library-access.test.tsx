@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const createRequestMock = vi.hoisted(() => vi.fn());
 const download = vi.hoisted(() => ({ available: false }));
+const ebook = vi.hoisted(() => ({ status: null as null | { ebookSourcesEnabled: boolean; hasActiveEbookRequest: boolean } }));
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-1', username: 'carol', role: 'user' } }) }));
 vi.mock('@/contexts/PreferencesContext', () => ({ usePreferences: () => ({ squareCovers: false }) }));
@@ -20,7 +21,7 @@ vi.mock('@/lib/hooks/useAudiobooks', () => ({
 }));
 vi.mock('@/lib/hooks/useRequests', () => ({
   useCreateRequest: () => ({ createRequest: createRequestMock, isLoading: false }),
-  useEbookStatus: () => ({ ebookStatus: null, revalidate: vi.fn() }),
+  useEbookStatus: () => ({ ebookStatus: ebook.status, revalidate: vi.fn() }),
   useDownloadStatus: () => (download.available ? { downloadAvailable: true, requestId: 'done-1' } : { downloadAvailable: false, requestId: null }),
   useFetchEbookByAsin: () => ({ fetchEbook: vi.fn(), isLoading: false }),
 }));
@@ -43,6 +44,7 @@ async function open(props: Partial<React.ComponentProps<typeof AudiobookDetailsM
 beforeEach(() => {
   vi.clearAllMocks();
   download.available = false;
+  ebook.status = null;
   vi.useFakeTimers({ shouldAdvanceTime: true });
 });
 afterEach(() => vi.useRealTimers());
@@ -111,27 +113,36 @@ describe('AudiobookDetailsModal library access', () => {
     expect(screen.queryByText('Access requested')).toBeNull();
   });
 
-  it.each([
-    ['request', 'ring-blue-400/60'],
-    ['requested', 'ring-blue-400/60'],
-    ['denied', 'ring-red-400/60'],
-  ] as const)('%s (no access yet): no In Your Library badge, no Download files, the cover ring in the access tone', async (access, ring) => {
+  it.each(['request', 'requested', 'denied'] as const)('%s (no access yet): no In Your Library badge, no Download files, no cover ring (main rings only a book you have)', async (access) => {
     download.available = true;
     await open({ libraryAccess: access });
 
     expect(screen.queryByText('In Your Library')).toBeNull();
     expect(screen.queryByText('Download files')).toBeNull();
     expect(document.querySelector('[class*="ring-emerald"], [class*="bg-emerald"]')).toBeNull();
-    expect(document.querySelector(`[class*="${ring}"]`)).not.toBeNull();
+    expect(document.querySelector('[class*="ring-blue-400"], [class*="ring-red-400"], .ring-2')).toBeNull();
   });
 
-  it('no libraryAccess (tagging off, or access granted): the In Your Library badge, Download files and the emerald ring as before', async () => {
+  it.each(['request', 'requested', 'denied'] as const)('%s (no access yet): no Report Issue, no Grab Ebook, no Search Ebook Sources', async (access) => {
+    ebook.status = { ebookSourcesEnabled: true, hasActiveEbookRequest: false };
+    await open({ libraryAccess: access });
+
+    expect(screen.queryByRole('button', { name: /Report Issue/ })).toBeNull();
+    expect(screen.queryByTitle('Grab Ebook')).toBeNull();
+    expect(screen.queryByTitle('Search Ebook Sources')).toBeNull();
+  });
+
+  it('no libraryAccess (tagging off, or access granted): the In Your Library badge, Download files, the emerald ring, Report Issue and the ebook buttons as before', async () => {
     download.available = true;
+    ebook.status = { ebookSourcesEnabled: true, hasActiveEbookRequest: false };
     await open();
 
     expect(screen.getAllByText('In Your Library')).toHaveLength(2); // the badge and the main button
     expect(screen.getByText('Download files')).toBeTruthy();
     expect(document.querySelector('[class*="ring-emerald-400/60"]')).not.toBeNull();
+    expect(screen.getByRole('button', { name: /Report Issue/ })).toBeTruthy();
+    expect(screen.getByTitle('Grab Ebook')).toBeTruthy();
+    expect(screen.getByTitle('Search Ebook Sources')).toBeTruthy();
   });
 
   it('libraryAccess is ignored for a book not in the library (the usual Request)', async () => {

@@ -37,13 +37,13 @@ interface DeleteAnswer {
 }
 
 /**
- * The toast after a single delete, from the server's answer alone (never from the row's flag): the access
- * request answer (row only, by design) is a success in the server's words; any other kept-files reason, or
- * a kept book folder (#526), is the 10-second warning; otherwise the plain success.
+ * The toast after a single delete, from the server's answer alone (never the row's flag): the access request answer (row
+ * only, by design) is its own success line; another kept-files reason or a kept folder (#526): 10 s warning; else success.
  */
 export function deleteResultToast(answer: DeleteAnswer | null | undefined): { kind: 'success' | 'warning'; text: string } {
   const reason = answer?.details?.filesKeptReason;
-  if (reason) return { kind: reason === ACCESS_REQUEST_KEPT_REASON ? 'success' : 'warning', text: `Request deleted; files kept: ${reason}` };
+  if (reason === ACCESS_REQUEST_KEPT_REASON) return { kind: 'success', text: 'Access request deleted. The book stays in the library.' };
+  if (reason) return { kind: 'warning', text: `Request deleted; files kept: ${reason}` };
   // The audio went; the book folder stays with what it still holds (#526)
   if (answer?.details?.folderKept) return { kind: 'warning', text: answer.message ?? 'Request deleted' };
   return { kind: 'success', text: 'Request deleted successfully' };

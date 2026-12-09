@@ -169,7 +169,7 @@ export function AudiobookDetailsModal({
   const effectiveStatus = localRequestStatus;
   const status = getStatusInfo(isAvailable, effectiveStatus, requestedByUsername);
   const summaryText = shown?.description?.trim() ?? '';
-  const canShowEbookButtons = isAvailable && ebookStatus?.ebookSourcesEnabled && !ebookStatus?.hasActiveEbookRequest;
+  const canShowEbookButtons = isAvailable && !libraryAccess && ebookStatus?.ebookSourcesEnabled && !ebookStatus?.hasActiveEbookRequest;
   // Explicit mark (#542): wherever Request shows, Audiobookshelf with the setting on, never on a denied request
   const showExplicit = explicitMarkOn && !!user && status.canRequest && effectiveStatus !== 'denied' && requestType !== 'ebook';
   const sendExplicit = showExplicit && explicit;
@@ -522,8 +522,8 @@ export function AudiobookDetailsModal({
                     </div>
                   )}
 
-                  {/* Report Issue Button - inline with metadata, not in action bar */}
-                  {isAvailable && !hasReportedIssue && user && (
+                  {/* Report Issue Button - inline with metadata, not in action bar; not while the caller has no access */}
+                  {isAvailable && !libraryAccess && !hasReportedIssue && user && (
                     <div className="mt-2 inline-flex">
                       <button
                         onClick={() => setShowReportIssue(true)}

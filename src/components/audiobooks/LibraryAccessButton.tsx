@@ -33,17 +33,15 @@ export function accessToast(outcome: AccessOutcome): string {
   return outcome === null ? 'Access granted' : 'Access requested';
 }
 
-/** Card cover tone while the caller has no access: blue (request, requested), red (denied); none = the book's own tone */
+/** Card cover tone while the caller has no access, main's for the same request state: none (request), blue (requested), red (denied) */
 export function libraryAccessTone(access: LibraryAccess | null | undefined): 'blue' | 'red' | null {
-  if (!access) return null;
-  return access === 'denied' ? 'red' : 'blue';
+  if (access === 'denied') return 'red';
+  return access === 'requested' ? 'blue' : null;
 }
 
-/** Details window cover ring of a library book: main's emerald, or the access tone while the caller has no access */
+/** Details window cover ring of a library book: main's emerald; none while the caller has no access (main rings only a book you have) */
 export function libraryAccessRing(access: LibraryAccess | null | undefined): string {
-  const tone = libraryAccessTone(access); // full class names: Tailwind only builds the ones it finds written out
-  if (tone === 'red') return 'ring-2 ring-red-400/60';
-  return tone === 'blue' ? 'ring-2 ring-blue-400/60' : 'ring-2 ring-emerald-400/60';
+  return access ? '' : 'ring-2 ring-emerald-400/60';
 }
 
 const OVERLAY_BASE = 'w-full py-2.5 px-4 rounded-xl font-semibold text-sm text-center';

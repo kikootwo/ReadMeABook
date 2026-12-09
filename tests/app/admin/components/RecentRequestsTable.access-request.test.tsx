@@ -3,8 +3,9 @@
  * Documentation: documentation/admin-features/request-deletion.md
  *
  * The row carries the "Access request" pill; its delete dialog promises no file deletion. The toast
- * says what the server's answer says was done: its access request answer is a success toast with the
- * server's words; any other kept-files answer is today's warning. Other rows: today's dialog.
+ * says what the server's answer says was done: its access request answer is the success toast
+ * "Access request deleted. The book stays in the library."; any other kept-files answer is today's
+ * warning. Other rows: today's dialog.
  */
 
 // @vitest-environment jsdom
@@ -41,6 +42,7 @@ const row = (requestId: string, extra: Record<string, unknown> = {}) => ({
 });
 const ACCESS_TEXT = 'This removes the access request only. The book stays in the library.';
 const KEPT = 'it is an access request: the book stays in the library';
+const ACCESS_TOAST = 'Access request deleted. The book stays in the library.';
 
 const deleteResponse = (details: Record<string, unknown>) => ({ ok: true, json: async () => ({ success: true, message: 'm', details }) });
 
@@ -79,7 +81,7 @@ describe('RecentRequestsTable access requests', () => {
     expect(screen.queryByText(/torrent seeding/)).toBeNull();
   });
 
-  it.each(['req-access', 'req-plain'])('%s: the server\'s access request answer is a success toast in its words, not the 10-second warning', async (id) => {
+  it.each(['req-access', 'req-plain'])('%s: the server\'s access request answer is the access request success toast, not the 10-second warning', async (id) => {
     fetchWithAuthMock.mockResolvedValue(deleteResponse({ filesDeleted: false, filesKeptReason: KEPT }));
     render(<RecentRequestsTable />);
 
@@ -87,7 +89,7 @@ describe('RecentRequestsTable access requests', () => {
     await confirmDelete();
 
     expect(fetchWithAuthMock).toHaveBeenCalledWith(`/api/admin/requests/${id}`, expect.objectContaining({ method: 'DELETE' }));
-    expect(toast.success).toHaveBeenCalledWith(`Request deleted; files kept: ${KEPT}`);
+    expect(toast.success).toHaveBeenCalledWith(ACCESS_TOAST);
     expect(toast.warning).not.toHaveBeenCalled();
   });
 

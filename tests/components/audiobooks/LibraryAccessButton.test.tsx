@@ -143,16 +143,14 @@ describe('libraryAccessOverlay (card hover overlay)', () => {
 });
 
 describe('the tone of a library book the caller has no access to', () => {
-  it('card tone: blue for request and requested, red for denied, none without a state', () => {
-    expect([libraryAccessTone('request'), libraryAccessTone('requested'), libraryAccessTone('denied')]).toEqual(['blue', 'blue', 'red']);
+  it('card tone: none for request (main\'s requestable book), blue for requested, red for denied (main\'s pending, denied), none without a state', () => {
+    expect([libraryAccessTone('request'), libraryAccessTone('requested'), libraryAccessTone('denied')]).toEqual([null, 'blue', 'red']);
     expect([libraryAccessTone(null), libraryAccessTone(undefined)]).toEqual([null, null]);
   });
 
-  it('details window cover ring: main\'s emerald without a state, else the access tone', () => {
+  it('details window cover ring: main\'s emerald without a state, none in any no-access state (main rings only a book you have)', () => {
     expect(libraryAccessRing(null)).toBe('ring-2 ring-emerald-400/60');
     expect(libraryAccessRing(undefined)).toBe('ring-2 ring-emerald-400/60');
-    expect(libraryAccessRing('request')).toBe('ring-2 ring-blue-400/60');
-    expect(libraryAccessRing('requested')).toBe('ring-2 ring-blue-400/60');
-    expect(libraryAccessRing('denied')).toBe('ring-2 ring-red-400/60');
+    expect([libraryAccessRing('request'), libraryAccessRing('requested'), libraryAccessRing('denied')]).toEqual(['', '', '']);
   });
 });
