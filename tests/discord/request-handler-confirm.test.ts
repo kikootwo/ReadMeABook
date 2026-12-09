@@ -162,11 +162,13 @@ describe('/request: pressing Request or Cancel', () => {
     const first = fakeStep('button', { customId: confirmId });
     const second = fakeStep('button', { customId: confirmId });
 
+    state.order.length = 0;
     const runs = [h.handleRequestComponent(first), h.handleRequestComponent(second)];
     await vi.waitFor(() => expect(creator.createRequestForUser).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 20));
     for (const release of pending) release({ success: true, request: { id: 'req-1', status: 'pending' } });
     await Promise.all(runs);
+    const readsForBothPresses = state.order.filter((step) => step === 'db').length;
 
     expect(creator.createRequestForUser).toHaveBeenCalledTimes(1);
     expect(lastText(first)).toBe('Requested. The search has started.');
@@ -177,7 +179,11 @@ describe('/request: pressing Request or Cancel', () => {
     creator.createRequestForUser.mockReset();
     creator.createRequestForUser.mockRejectedValueOnce(new Error('database unavailable'));
     creator.createRequestForUser.mockResolvedValueOnce({ success: false, reason: 'duplicate', message: 'x' });
+    state.order.length = 0;
     expect(lastText(await press(confirmId))).toBe(h.TEXT.generic);
+    // The second press read nothing: both presses together made the database reads of one press
+    expect(readsForBothPresses).toBeGreaterThan(0);
+    expect(readsForBothPresses).toBe(state.order.filter((step) => step === 'db').length);
     expect(lastText(await press(confirmId))).toBe('You have already requested this audiobook.');
     expect(creator.createRequestForUser).toHaveBeenCalledTimes(2);
   });
