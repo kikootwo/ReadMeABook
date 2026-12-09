@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { LABEL, childEnv, run } from './docker.mjs';
-import { clockSkew, fakeArrContainer, probeClock, stopWithRetries } from './stop-clock.mjs';
+import { FORCE_ENV, clockSkew, discardSummary, fakeArrContainer, forcedCycles, probeClock, stopWithRetries } from './stop-clock.mjs';
 
 const HEALTH_TIMEOUT_MS = 180_000;
 const STOP_SIGNAL = '15'; // SIGTERM, Docker's default: dockerfile.unified sets no STOPSIGNAL
@@ -194,15 +194,13 @@ export async function stopAndStart(id, stopTime, clockId = null) {
   };
 }
 
-/** RMAB_E2E_STOP_FORCE_INVALID=<cycles, e.g. 2,4>: those cycles' first reading counts as invalid (retry self-check). */
-const forcedInvalid = () => new Set(String(process.env.RMAB_E2E_STOP_FORCE_INVALID || '').split(',').map((s) => Number(s.trim())).filter(Boolean));
-
 /**
  * Phases stop-0 … stop-<cycles>, one timed stop/start between each pair. A reading spoiled by a VM clock
  * step (stop-clock.mjs) is kept (stop/stop-<k>-try-<a>-invalid.json, `valid: false` in `stops`) and the
  * stop is repeated after phase stop-<k-1>-rearm-<a> (E2E_STOP_REARM=<k>) sets its scenario up again.
  * Each reading carries `stopIndex`, its place among all stops of the run (= the container start it ended).
- * `up`, `playwright` and `saveLogs` come from run.mjs.
+ * Summary `stopDiscards` counts discarded readings (clock step / test switch) and says whether the test
+ * switch RMAB_E2E_STOP_FORCE_INVALID was set. `up`, `playwright` and `saveLogs` come from run.mjs.
  */
 export async function stopFlow(ctx, image, { up, playwright, saveLogs }) {
   const { opts } = ctx;
@@ -215,7 +213,9 @@ export async function stopFlow(ctx, image, { up, playwright, saveLogs }) {
   up(ctx, image);
   const id = rmabContainer(ctx.project);
   const clockId = fakeArrContainer(ctx.project);
-  const forced = forcedInvalid();
+  const switchValue = process.env[FORCE_ENV];
+  const forced = forcedCycles(switchValue);
+  ctx.summary.stopDiscards = discardSummary(ctx.summary.stops, switchValue);
   let status = 0;
   let stopIndex = 0;
   for (let n = 0; n <= cycles; n++) {
@@ -233,6 +233,7 @@ export async function stopFlow(ctx, image, { up, playwright, saveLogs }) {
       }),
       record: (r) => {
         ctx.summary.stops.push(r);
+        ctx.summary.stopDiscards = discardSummary(ctx.summary.stops, switchValue);
         if (!r.valid) fs.writeFileSync(path.join(dir, `stop-${cycle}-try-${r.attempt}-invalid.json`), `${JSON.stringify(r, null, 2)}\n`);
       },
     });

@@ -33,9 +33,12 @@ export const GAP_LIMIT_SECONDS = 0.05;
 export const SKEW_FORWARD_SECONDS = 1.0;
 export const SKEW_BACKWARD_BASE_SECONDS = 1.0;
 export const SKEW_BACKWARD_RATE = 0.15;
-export const PROBE_EXEC_LIMIT_SECONDS = 1.0;
+export const PROBE_EXEC_LIMIT_SECONDS = 0.5;
 /** Extra stops per cycle after an invalid reading */
 export const MAX_RETRIES = 3;
+/** Test switch: <cycles, e.g. 2,4> marks those cycles' first reading invalid (self-check of the retry path) */
+export const FORCE_ENV = 'RMAB_E2E_STOP_FORCE_INVALID';
+export const FORCED_NOTE = `test switch ${FORCE_ENV} was set: not a release reading`;
 
 const round3 = (v) => Math.round(v * 1000) / 1000;
 
@@ -96,8 +99,9 @@ export function probeClock(id) {
  * and healthy); `rearm(try)` → Promise<status> runs the spec part that sets the stop's scenario up again;
  * `record(reading)` keeps each reading. An invalid reading is recorded (valid: false, with its reasons and
  * both timings), logged in one line and repeated, at most MAX_RETRIES times; a valid reading ends the cycle
- * whatever its values (a failing valid reading fails in the spec, never retried). `forceInvalid` marks the
- * first try invalid (self-check of the retry path). Returns { reading, tries, rearmStatus }.
+ * whatever its values (a failing valid reading fails in the spec, never retried). `forceInvalid` (the test
+ * switch) marks the first try invalid. An invalid reading's `discardedBy` is 'clock step' when the clock
+ * signals said so (the switch may also be set), else 'test switch'. Returns { reading, tries, rearmStatus }.
  */
 export async function stopWithRetries({ cycle, stopOnce, rearm, record, log = console.log, forceInvalid = false }) {
   let rearmStatus = 0;
@@ -105,13 +109,42 @@ export async function stopWithRetries({ cycle, stopOnce, rearm, record, log = co
   for (let attempt = 1; attempt <= MAX_RETRIES + 1; attempt++) {
     if (attempt > 1) rearmStatus = Math.max(rearmStatus, await rearm(attempt));
     const raw = await stopOnce();
-    const verdict = classifyStop(raw);
-    if (forceInvalid && attempt === 1) verdict.reasons.push('forced invalid (RMAB_E2E_STOP_FORCE_INVALID)');
-    reading = { ...raw, attempt, valid: verdict.reasons.length === 0, invalidReasons: verdict.reasons };
+    const { reasons } = classifyStop(raw);
+    const clockStep = reasons.length > 0;
+    const forced = forceInvalid && attempt === 1;
+    const invalidReasons = forced ? [...reasons, `forced invalid (${FORCE_ENV})`] : reasons;
+    reading = { ...raw, attempt, valid: !clockStep && !forced, invalidReasons };
+    if (!reading.valid) reading.discardedBy = clockStep ? 'clock step' : 'test switch';
     record(reading);
     if (reading.valid) return { reading, tries: attempt, rearmStatus };
-    log(`[stop-flow] stop ${cycle} try ${attempt} discarded (Docker VM clock step): ${verdict.reasons.join('; ')}`
+    const why = clockStep ? `Docker VM clock step${forced ? `; test switch ${FORCE_ENV} also set` : ''}` : `forced by test switch ${FORCE_ENV}`;
+    log(`[stop-flow] stop ${cycle} try ${attempt} discarded (${why}): ${invalidReasons.join('; ')}`
       + `${attempt <= MAX_RETRIES ? '; repeating' : `; no valid reading after ${attempt} tries`}`);
   }
   return { reading, tries: MAX_RETRIES + 1, rearmStatus };
+}
+
+/** The test switch's value (`2,4`) → the cycles it forces, a Set */
+export function forcedCycles(value) {
+  return new Set(String(value ?? '').split(',').map((s) => Number(s.trim())).filter(Boolean));
+}
+
+/**
+ * The run's readings + the test switch's raw value → summary.json `stopDiscards`: readings discarded for a
+ * clock step and by the switch, and whether the switch was set (any non-empty value; then `note` too).
+ */
+export function discardSummary(stops, switchValue) {
+  const discarded = stops.filter((s) => s.valid === false);
+  const value = String(switchValue ?? '').trim();
+  return {
+    clockStep: discarded.filter((s) => s.discardedBy === 'clock step').length,
+    testSwitch: discarded.filter((s) => s.discardedBy === 'test switch').length,
+    testSwitchSet: value !== '',
+    ...(value ? { testSwitchValue: value, note: FORCED_NOTE } : {}),
+  };
+}
+
+/** The run's final PASS/FAIL headline, which says so in words when the test switch was set */
+export function stopHeadline(headline, stopDiscards) {
+  return stopDiscards?.testSwitchSet ? `${headline}; ${FORCED_NOTE}` : headline;
 }

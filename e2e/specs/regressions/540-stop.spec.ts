@@ -81,8 +81,10 @@ const lines = (text: string, re: RegExp) => text.split('\n').filter((l) => re.te
 /** What stop k left in the logs, and what the following start reported. */
 function stopReport(k: number) {
   const timing = stops.find((s) => s.cycle === k) ?? null;
+  const discarded = allStops.filter((s) => s.cycle === k && s.valid === false);
   const seg = segments();
-  const at = timing?.stopIndex ?? k;
+  // No valid reading: the lines are the last try's (evidence only, never asserted)
+  const at = timing?.stopIndex ?? discarded.at(-1)?.stopIndex ?? k;
   const stop = seg[at] ?? '';
   const next = seg[at + 1] ?? '';
   // PostgreSQL also stops at container start (entrypoint init) and a crash restarts node: look after the last stop request
@@ -90,7 +92,7 @@ function stopReport(k: number) {
   const atAfter = (needle: string) => stop.indexOf(needle, from);
   return {
     timing,
-    discarded: allStops.filter((s) => s.cycle === k && s.valid === false),
+    discarded,
     shutdown: lines(stop, /\[Shutdown\]|\[App\] (Stop requested|node did not stop|node exited|Ending leftover)/),
     order: {
       sigterm: atAfter('[Shutdown] SIGTERM received'), done: atAfter('[Shutdown] Done in'), nodeExited: atAfter('[App] node exited'),
@@ -338,14 +340,18 @@ test('#540 stop phases', async () => {
     test.info().annotations.push({ type: `stop ${timing.cycle} seconds`, description: note });
     console.log(`[540-stop] stop ${timing.cycle}: ${note}`);
   }
+  // No valid reading after the last try: the phase fails on the clock message alone; nothing read from that
+  // stop (timings, log segment) is asserted
+  const noValid = (r: ReturnType<typeof stopReport> | undefined) => !!r && !r.timing && r.discarded.length > 0;
   for (const r of [e, f]) {
     if (!r) continue;
     for (const d of r.discarded) {
       console.log(`[540-stop] stop ${d.cycle} try ${d.attempt} discarded: ${(d.invalidReasons ?? []).join('; ')}`);
     }
-    if (!r.timing && r.discarded.length > 0) {
+    if (noValid(r)) {
       expect.soft(r.discarded.length, `stop ${r.discarded[0].cycle}: no valid reading in ${r.discarded.length} tries, the Docker VM clock `
         + `stepped inside every stop window (${r.discarded.at(-1)?.invalidReasons?.join('; ')})`).toBe(0);
+      continue;
     }
     expect.soft(r.timing?.containerStopSeconds ?? 99, "container exited inside the stop time, before Docker's kill (kill → exit)")
       .toBeLessThan(r.timing?.stopTime ?? 10);
@@ -354,7 +360,7 @@ test('#540 stop phases', async () => {
     expect.soft(r.order.pgDown, 'PostgreSQL shut down cleanly').toBeGreaterThan(r.order.pgFastShutdown);
     expect.soft(r.recoveryNextStart, 'no crash recovery on the next start').toBe(0);
   }
-  if (e) {
+  if (e && !noValid(e)) {
     const appLimit = phase === 'stop-1' ? 2 : 6;
     expect.soft(e.timing?.appStopSeconds ?? 99, `app's own stop seconds (kill → node exited), ${phase === 'stop-1' ? 'idle' : 'job running'}`)
       .toBeLessThanOrEqual(appLimit);
@@ -365,7 +371,7 @@ test('#540 stop phases', async () => {
     expect.soft(e.terminatingConnections, 'no sessions left for PostgreSQL to end').toBe(0);
     if (phase !== 'stop-1') expect.soft(e.shutdown.join('\n'), 'job left for retry').toContain('left for retry on next start');
   }
-  if (f) {
+  if (f && !noValid(f)) {
     // Frozen node: the wrapper's wall-clock watchdog ends it (its 6 s is the app's part here, logged), so
     // PostgreSQL and Redis still stop cleanly; container, exit code and recovery are checked above
     expect.soft(f.order.sigterm, 'frozen node ran no shutdown').toBe(-1);
