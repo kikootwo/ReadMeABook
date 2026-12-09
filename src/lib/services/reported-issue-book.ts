@@ -20,8 +20,10 @@ type Details = Omit<ReportMetadata, 'plexGuid'>;
  * 2. Else the card links a library item by `plexGuid` (owned through another edition, #639):
  *    a. the row the scanner linked to that item (`absItemId`/`plexGuid`), so a replace finds its request;
  *       several: the one with an active request, then the oldest;
- *    b. no linked row: the row with the item's ASIN, matched ignoring case (found, else created upper-cased),
- *       with the item's own title/author as the fallback details (never the card's).
+ *    b. no linked row: the row with the item's ASIN, matched ignoring case (found, else created with the
+ *       ASIN trimmed as the library has it: request creation stores ASINs as given, and the replace path
+ *       finds the library item by that exact ASIN), with the item's own title/author as the fallback
+ *       details (never the card's).
  * 3. Else a 404.
  */
 export async function audiobookToReport(cardAsin: string, metadata?: ReportMetadata) {
@@ -48,7 +50,7 @@ export async function audiobookToReport(cardAsin: string, metadata?: ReportMetad
     where: { audibleAsin: { equals: itemAsin, mode: 'insensitive' } },
     orderBy: { createdAt: 'asc' },
   });
-  return audiobook ?? createBook(itemAsin.toUpperCase(), { title: item.title, author: item.author });
+  return audiobook ?? createBook(itemAsin, { title: item.title, author: item.author });
 }
 
 /** The row linked to a library item: one with an active audiobook request first, then the oldest */

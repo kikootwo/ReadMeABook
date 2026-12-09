@@ -198,13 +198,13 @@ describe('reportIssue: no book is linked to the library item', () => {
     expect(issues).toEqual([expect.objectContaining({ audiobookId: 'book-lib' })]);
   });
 
-  it('stores a lowercase item ASIN upper-cased, so a second report meets the 409', async () => {
-    prismaMock.plexLibrary.findUnique.mockResolvedValue({ ...LIBRARY_ITEM, asin: LIBRARY_ASIN.toLowerCase() });
+  it('stores a lowercase item ASIN trimmed as the library has it, and a second report meets the 409', async () => {
+    prismaMock.plexLibrary.findUnique.mockResolvedValue({ ...LIBRARY_ITEM, asin: ` ${LIBRARY_ASIN.toLowerCase()} ` });
 
     await reportIssue(CARD_ASIN, 'user-1', 'Audio skips', CARD);
-    await expect(reportIssue(CARD_ASIN, 'user-2', 'Still skips', CARD)).rejects.toMatchObject({ statusCode: 409 });
+    await expect(reportIssue(CARD_ASIN, 'user-2', 'Still skips', { ...CARD, plexGuid: LIBRARY_GUID })).rejects.toMatchObject({ statusCode: 409 });
 
-    expect(createdBooks()).toEqual([expect.objectContaining({ audibleAsin: LIBRARY_ASIN })]);
+    expect(createdBooks()).toEqual([expect.objectContaining({ audibleAsin: LIBRARY_ASIN.toLowerCase() })]);
     expect(issues).toHaveLength(1);
   });
 });

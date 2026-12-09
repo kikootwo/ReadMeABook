@@ -98,7 +98,7 @@ describe('enrichAudiobooksWithMatches: issue state of a card owned through anoth
     expect(result).toMatchObject({ asin: CARD, isAvailable: true, hasReportedIssue: true });
   });
 
-  it('a lowercase library ASIN: the issue on the upper-cased book shows on the card', async () => {
+  it('a lowercase library ASIN: an issue on the book stored in capitals shows on the card', async () => {
     library = [{ ...library[0], asin: HELD.toLowerCase() }];
     openIssues = [{ audibleAsin: HELD }];
 
