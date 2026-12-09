@@ -30,7 +30,7 @@ import type { Settings, Message } from './lib/types';
 import { isIndexerLoadFailureMessage, useConfiguredIndexers } from './lib/useConfiguredIndexers';
 import { useSettingsTabUrlState } from './hooks/useSettingsTabUrlState';
 
-import { parseArrayToCommaSeparated, saveTabSettings, validateAuthSettings, getTabValidation, getTabs, pathsPlacementConflict } from './lib/helpers';
+import { parseArrayToCommaSeparated, saveTabSettings, validateAuthSettings, getTabValidation, getTabs, pathsPlacementConflict, withSavedServerType } from './lib/helpers';
 
 // Saved while the indexer list was not loaded: nothing the admin could edit was lost (editing is locked)
 const INDEXERS_NOT_LOADED_MESSAGE =
@@ -138,12 +138,20 @@ function AdminSettingsContent() {
     setMessage(null);
 
     try {
-      await saveTabSettings(activeTab, settings, configuredIndexers, flagConfigs, { indexerPlan: savePlan });
+      const { indexerServer } = await saveTabSettings(activeTab, settings, configuredIndexers, flagConfigs, { indexerPlan: savePlan });
       const connectionChanged =
         settings.prowlarr.url !== originalSettings?.prowlarr.url ||
         settings.prowlarr.apiKey !== originalSettings?.prowlarr.apiKey;
-      setOriginalSettings(JSON.parse(JSON.stringify(settings)));
+      const savedSettings = indexerServer ? withSavedServerType(settings, indexerServer) : settings;
+      if (savedSettings !== settings) setSettings(savedSettings);
+      setOriginalSettings(JSON.parse(JSON.stringify(savedSettings)));
       if (activeTab === 'prowlarr' && savePlan.saveIndexers) markSaved();
+      // The server cleared the saved list (it found another type) while this save sent none: show that
+      if (indexerServer?.indexersCleared && !savePlan.saveIndexers) void fetchIndexers();
+      if (indexerServer && !indexerServer.serverTypeConfirmed) {
+        setMessage({ type: 'error', text: indexerServer.message });
+        return;
+      }
 
       if (activeTab === 'prowlarr' && !indexersLoaded) {
         // Connection and options saved; the saved indexers were left as they are.

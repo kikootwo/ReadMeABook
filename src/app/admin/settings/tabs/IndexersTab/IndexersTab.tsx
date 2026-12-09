@@ -13,6 +13,7 @@ import { IndexerManagement } from '@/components/admin/indexers/IndexerManagement
 import { FlagConfigRow } from '@/components/admin/FlagConfigRow';
 import { IndexerFlagConfig } from '@/lib/utils/ranking-algorithm';
 import { useIndexersSettings } from './useIndexersSettings';
+import { NEWZNAB_HINT } from '@/components/admin/indexers/newznab-hint';
 import type { Settings, SavedIndexerConfig } from '../../lib/types';
 
 interface IndexersTabProps {
@@ -60,6 +61,7 @@ export function IndexersTab({
     keepIndexersOnConnectionChange,
     cancelConnectionChange,
     configuredIndexersCount,
+    applyServerType,
   } = useIndexersSettings({
     prowlarrUrl: settings.prowlarr.url,
     prowlarrApiKey: settings.prowlarr.apiKey,
@@ -67,6 +69,11 @@ export function IndexersTab({
     originalProwlarrApiKey: originalSettings?.prowlarr.apiKey ?? '',
     configuredIndexersCount: indexers.length,
     indexersLoaded,
+    savedServerType: settings.prowlarr.serverType,
+    redetect: settings.prowlarr.redetect,
+    // Kept off the settings object when false, so a test alone leaves no unsaved change
+    onRedetectChange: (redetect) =>
+      onChange({ ...settings, prowlarr: { ...settings.prowlarr, redetect: redetect || undefined } }),
     onValidationChange,
     onRefreshIndexers,
     onClearIndexers: onClearIndexers ?? (() => onIndexersChange([])),
@@ -107,6 +114,9 @@ export function IndexersTab({
           }}
           placeholder="http://localhost:9696"
         />
+        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+          {NEWZNAB_HINT}
+        </p>
       </div>
 
       <div>
@@ -205,6 +215,7 @@ export function IndexersTab({
             // Prowlarr answered: try loading the saved list too, which unlocks editing
             if (!indexersLoaded) void onRefreshIndexers?.();
           }}
+          onServerTypeFetched={applyServerType}
         />
       </div>
 

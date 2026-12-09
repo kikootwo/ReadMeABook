@@ -9,6 +9,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { IndexerManagement } from '@/components/admin/indexers/IndexerManagement';
+import { NEWZNAB_HINT } from '@/components/admin/indexers/newznab-hint';
 
 interface ProwlarrStepProps {
   prowlarrUrl: string;
@@ -89,6 +90,9 @@ export function ProwlarrStep({
           />
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
             The URL where Prowlarr is running (include port)
+          </p>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+            {NEWZNAB_HINT}
           </p>
         </div>
 

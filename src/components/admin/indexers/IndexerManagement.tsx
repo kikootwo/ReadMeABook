@@ -12,6 +12,10 @@ import { IndexerConfigModal } from './IndexerConfigModal';
 import { AvailableIndexerRow } from './AvailableIndexerRow';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { fetchWithAuth } from '@/lib/utils/api';
+import type { IndexerServerType } from '@/lib/utils/indexer-server-type';
+
+const TYPE_CHANGED_NOTE =
+  'The server type changed, so the configured indexers were removed (their IDs belong to the other server). Add indexers again from the list above.';
 
 interface ProwlarrIndexer {
   id: number;
@@ -43,6 +47,11 @@ interface IndexerManagementProps {
   lockedReason?: string;
   /** Called after the available indexers were fetched from Prowlarr. */
   onIndexersFetched?: () => void;
+  /**
+   * Settings: the page decides what a server type change clears; returns true when it cleared
+   * the list. Unset (wizard): a fetch that finds another type than the last one clears it here.
+   */
+  onServerTypeFetched?: (serverType: IndexerServerType) => boolean;
 }
 
 export function IndexerManagement({
@@ -53,6 +62,7 @@ export function IndexerManagement({
   onIndexersChange,
   lockedReason,
   onIndexersFetched,
+  onServerTypeFetched,
 }: IndexerManagementProps) {
   const [fetchedIndexers, setFetchedIndexers] = useState<ProwlarrIndexer[]>([]);
   const [configuredIndexers, setConfiguredIndexers] = useState<SavedIndexerConfig[]>(initialIndexers);
@@ -69,6 +79,8 @@ export function IndexerManagement({
   }>({ isOpen: false });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fetchedType, setFetchedType] = useState<IndexerServerType | null>(null);
+  const [typeChanged, setTypeChanged] = useState(false);
 
   // In settings mode, the parent fetches indexers asynchronously and passes them
   // as initialIndexers after mount. This effect picks up that late-arriving data.
@@ -114,14 +126,39 @@ export function IndexerManagement({
         throw new Error(data.error || 'Failed to fetch indexers');
       }
 
+      const serverType: IndexerServerType = data.serverType === 'newznab' ? 'newznab' : 'prowlarr';
+      const cleared = onServerTypeFetched
+        ? onServerTypeFetched(serverType)
+        : clearOtherTypeIndexers(serverType, data.indexers || []);
+      setFetchedType(serverType);
+      setTypeChanged(cleared);
       setFetchedIndexers(data.indexers || []);
-      onIndexersFetched?.();
+      // A cleared list must not be reloaded from the saved one
+      if (!cleared) onIndexersFetched?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch indexers');
       setFetchedIndexers([]);
+      setTypeChanged(false);
     } finally {
       setLoading(false);
     }
+  };
+
+  /**
+   * Wizard: indexer IDs mean nothing across server types. Another type than the last fetch clears
+   * the list; a Newznab server (one indexer) also drops entries that are not its indexer, for a
+   * list kept from before this step was reopened. Returns true when anything was removed.
+   */
+  const clearOtherTypeIndexers = (serverType: IndexerServerType, fetched: ProwlarrIndexer[]): boolean => {
+    let kept = configuredIndexers;
+    if (fetchedType && fetchedType !== serverType) kept = [];
+    else if (serverType === 'newznab') {
+      kept = configuredIndexers.filter((c) => fetched.some((f) => f.id === c.id && f.name === c.name));
+    }
+    if (kept.length === configuredIndexers.length) return false;
+    setConfiguredIndexers(kept);
+    onIndexersChange?.(kept);
+    return true;
   };
 
   const openAddModal = (indexer: ProwlarrIndexer) => {
@@ -212,6 +249,18 @@ export function IndexerManagement({
         {error && (
           <div className="mb-4 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-sm text-red-800 dark:text-red-200">
             {error}
+          </div>
+        )}
+
+        {fetchedType === 'newznab' && !error && (
+          <p role="status" className="mb-4 text-sm font-medium text-gray-700 dark:text-gray-300">
+            Newznab server detected (Usenet only)
+          </p>
+        )}
+
+        {typeChanged && !error && (
+          <div role="status" className="mb-4 p-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-sm text-amber-800 dark:text-amber-200">
+            {TYPE_CHANGED_NOTE}
           </div>
         )}
 

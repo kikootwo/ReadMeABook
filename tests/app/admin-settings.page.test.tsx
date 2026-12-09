@@ -176,7 +176,7 @@ describe('AdminSettings', () => {
     fetchWithAuthMock.mockResolvedValue({ ok: true, json: async () => settingsFixture });
     getTabValidationMock.mockReturnValue(true);
     getTabsMock.mockReturnValue([{ id: 'library', label: 'Library', icon: 'L' }]);
-    saveTabSettingsMock.mockResolvedValue(undefined);
+    saveTabSettingsMock.mockResolvedValue({});
 
     const { default: AdminSettings } = await import('@/app/admin/settings/page');
     const first = render(<AdminSettings />);
