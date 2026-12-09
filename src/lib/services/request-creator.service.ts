@@ -2,7 +2,8 @@
  * Component: Request Creator Service
  * Documentation: documentation/backend/services/goodreads-sync.md
  *
- * Shared request-creation logic used by the API route and the automatic callers (shelf sync, watched lists: `automatic: true`).
+ * Shared request-creation logic used by the API route, Discord `/request` and the automatic callers (shelf sync,
+ * watched lists: `automatic: true`).
  * Encapsulates: duplicate detection, library check, Audnexus enrichment (the book's title and author
  * come from the looked-up metadata; the caller's values only fill a new book the lookup knows nothing of),
  * audiobook record creation, approval flow, notification queuing, and search job triggering.
