@@ -32,9 +32,15 @@ interface UseIndexersSettingsProps {
   onValidationChange: (isValid: boolean) => void;
   onRefreshIndexers?: () => Promise<void>;
   onClearIndexers: () => void;
+  /** The saved settings object: a test message is shown only until the next save replaces it */
+  savedSnapshot?: unknown;
 }
 
 const otherType = (type: IndexerServerType): IndexerServerType => (type === 'newznab' ? 'prowlarr' : 'newznab');
+
+/** The server type the configured list belongs to: the saved one, or the other while a re-check is pending */
+export const listServerType = (savedServerType: IndexerServerType = 'prowlarr', redetect = false): IndexerServerType =>
+  redetect ? otherType(savedServerType) : savedServerType;
 
 /** True when an enabled Usenet client is configured; null when the list can't be read */
 async function hasUsenetClient(): Promise<boolean | null> {
@@ -69,9 +75,13 @@ export function useIndexersSettings({
   onValidationChange,
   onRefreshIndexers,
   onClearIndexers,
+  savedSnapshot,
 }: UseIndexersSettingsProps) {
   const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<TestResult | null>(null);
+  const [tested, setTested] = useState<{ result: TestResult; snapshot: unknown } | null>(null);
+  // A save replaces the saved snapshot: the earlier test message no longer describes what is on screen
+  const testResult = tested && tested.snapshot === savedSnapshot ? tested.result : null;
+  const setTestResult = (result: TestResult | null) => setTested(result && { result, snapshot: savedSnapshot });
   const [showConnectionChangeConfirm, setShowConnectionChangeConfirm] = useState(false);
 
   /**
@@ -92,8 +102,7 @@ export function useIndexersSettings({
    * server decides by its own probe. Returns true when the list was cleared.
    */
   const applyServerType = useCallback((serverType: IndexerServerType): boolean => {
-    const listType = redetect ? otherType(savedServerType) : savedServerType;
-    const clear = serverType !== listType && (configuredIndexersCount > 0 || !indexersLoaded);
+    const clear = serverType !== listServerType(savedServerType, redetect) && (configuredIndexersCount > 0 || !indexersLoaded);
     if (clear) onClearIndexers();
     onRedetectChange?.(serverType !== savedServerType);
     return clear;
@@ -145,7 +154,8 @@ export function useIndexersSettings({
               + (connectionUnsaved && !indexersLoaded ? '. Save to load your saved indexers from the new address.' : ''),
           });
 
-          if (onRefreshIndexers && !connectionUnsaved) {
+          // Nor while the found type is not the saved one: the saved list is read as the saved type
+          if (onRefreshIndexers && !connectionUnsaved && serverType === savedServerType) {
             await onRefreshIndexers();
           }
         }

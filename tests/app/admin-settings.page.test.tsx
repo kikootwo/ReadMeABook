@@ -28,6 +28,7 @@ const mockAdminSettingsModules = () => {
     validateAuthSettings: vi.fn(() => ({ valid: true })),
     getTabValidation: getTabValidationMock,
     getTabs: getTabsMock,
+    savedSnapshotOf: (settings: unknown) => JSON.parse(JSON.stringify(settings)),
   }));
 
   vi.doMock(path.resolve('src/app/admin/settings/tabs/LibraryTab/LibraryTab.tsx'), () => ({

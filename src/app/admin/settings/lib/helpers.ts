@@ -108,6 +108,16 @@ export const withSavedServerType = (settings: Settings, saved: IndexerServerSave
 };
 
 /**
+ * What is stored after a save: `redetect` is never stored, so a kept one stays an unsaved change
+ * (Save stays enabled and the next save asks the server again)
+ */
+export const savedSnapshotOf = (settings: Settings): Settings => {
+  const snapshot: Settings = JSON.parse(JSON.stringify(settings));
+  delete snapshot.prowlarr.redetect;
+  return snapshot;
+};
+
+/**
  * Saves settings for a specific tab
  */
 export const saveTabSettings = async (

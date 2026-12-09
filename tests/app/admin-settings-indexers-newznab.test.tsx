@@ -138,4 +138,55 @@ describe('Indexers tab with a Newznab server', () => {
     await screen.findByText('Connected to Prowlarr. Found 1 indexers');
     expect(latest.settings!.prowlarr.redetect).toBeUndefined();
   });
+
+  it('a test that finds the other type leaves nothing of the old server\'s available list to add', async () => {
+    const prowlarrList = { success: true, serverType: 'prowlarr', indexers: [{ id: 3, name: 'Alpha Tracker', protocol: 'torrent', supportsRss: true }, { id: 5, name: 'Beta Tracker', protocol: 'torrent', supportsRss: true }] };
+    route(prowlarrList, []);
+    await renderTab({ indexers: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Indexers' }));
+    expect(await screen.findByText('Beta Tracker')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Add' })).toHaveLength(2);
+
+    route(newznabTest, [{ type: 'sabnzbd', enabled: true }]);
+    changeUrl('http://hydra.invalid:5076');
+    fireEvent.click(screen.getByRole('button', { name: 'Test Connection' }));
+    await screen.findByText(/^Connected to a Newznab server/);
+    expect(screen.queryByText('Alpha Tracker')).not.toBeInTheDocument();
+    expect(screen.queryByText('Beta Tracker')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add' })).not.toBeInTheDocument();
+
+    // Fetching from the Newznab server offers its one indexer
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Indexers' }));
+    expect(await screen.findByText('Newznab server detected (Usenet only)')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Add' })).toHaveLength(1);
+  });
+
+  it('keeps an edit made while the test runs', async () => {
+    let answer!: (body: unknown) => void;
+    fetchWithAuthMock.mockImplementation(async (url: string) => {
+      if (url === '/api/admin/settings/test-prowlarr') return new Promise((resolve) => { answer = (body) => resolve(json(body)); });
+      if (url === '/api/admin/settings/download-clients') return json({ clients: [{ type: 'sabnzbd', enabled: true }] });
+      return json({ success: true });
+    });
+    await renderTab({ indexers: [] });
+    changeUrl('http://hydra.invalid:5076');
+    fireEvent.click(screen.getByRole('button', { name: 'Test Connection' }));
+    await waitFor(() => expect(answer).toBeTypeOf('function'));
+    fireEvent.click(screen.getByLabelText('Skip unreleased books in automatic searches'));
+    answer(newznabTest);
+
+    await screen.findByText(/^Connected to a Newznab server/);
+    expect(latest.settings!.prowlarr.redetect).toBe(true);
+    expect(latest.settings!.indexerOptions.skipUnreleased).toBe(false);
+  });
+
+  it('the detected line goes when the address or key is edited', async () => {
+    route(newznabTest, [{ type: 'sabnzbd', enabled: true }]);
+    await renderTab({ indexers: [] });
+    changeUrl('http://hydra.invalid:5076');
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch Indexers' }));
+    expect(await screen.findByText('Newznab server detected (Usenet only)')).toBeInTheDocument();
+    changeUrl('http://other-hydra.invalid:5076');
+    expect(screen.queryByText('Newznab server detected (Usenet only)')).not.toBeInTheDocument();
+  });
 });

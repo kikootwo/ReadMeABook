@@ -30,7 +30,8 @@ import type { Settings, Message } from './lib/types';
 import { isIndexerLoadFailureMessage, useConfiguredIndexers } from './lib/useConfiguredIndexers';
 import { useSettingsTabUrlState } from './hooks/useSettingsTabUrlState';
 
-import { parseArrayToCommaSeparated, saveTabSettings, validateAuthSettings, getTabValidation, getTabs, pathsPlacementConflict, withSavedServerType } from './lib/helpers';
+import { parseArrayToCommaSeparated, saveTabSettings, validateAuthSettings, getTabValidation, getTabs, pathsPlacementConflict, withSavedServerType, savedSnapshotOf } from './lib/helpers';
+import { SERVER_TYPE_CHANGED_TEXT } from './tabs/IndexersTab/useIndexersSettings';
 
 // Saved while the indexer list was not loaded: nothing the admin could edit was lost (editing is locked)
 const INDEXERS_NOT_LOADED_MESSAGE =
@@ -87,7 +88,7 @@ function AdminSettingsContent() {
     fetchIndexers,
     clearIndexers,
     markSaved,
-  } = useConfiguredIndexers(setMessage);
+  } = useConfiguredIndexers(setMessage, !!settings?.prowlarr.redetect);
 
   // Initial data fetch
   useEffect(() => {
@@ -142,14 +143,18 @@ function AdminSettingsContent() {
       const connectionChanged =
         settings.prowlarr.url !== originalSettings?.prowlarr.url ||
         settings.prowlarr.apiKey !== originalSettings?.prowlarr.apiKey;
-      const savedSettings = indexerServer ? withSavedServerType(settings, indexerServer) : settings;
-      if (savedSettings !== settings) setSettings(savedSettings);
-      setOriginalSettings(JSON.parse(JSON.stringify(savedSettings)));
+      // Only the fields the save owns change on screen: an edit made while it ran is kept
+      if (indexerServer) setSettings((current) => current && withSavedServerType(current, indexerServer));
+      setOriginalSettings(savedSnapshotOf(indexerServer ? withSavedServerType(settings, indexerServer) : settings));
       if (activeTab === 'prowlarr' && savePlan.saveIndexers) markSaved();
-      // The server cleared the saved list (it found another type) while this save sent none: show that
-      if (indexerServer?.indexersCleared && !savePlan.saveIndexers) void fetchIndexers();
       if (indexerServer && !indexerServer.serverTypeConfirmed) {
         setMessage({ type: 'error', text: indexerServer.message });
+        return;
+      }
+      // The server cleared the saved list (it found another type) while this save sent none: show that
+      if (indexerServer?.indexersCleared && !savePlan.saveIndexers) {
+        await fetchIndexers();
+        setMessage({ type: 'success', text: `Settings saved. ${SERVER_TYPE_CHANGED_TEXT}` });
         return;
       }
 
@@ -289,14 +294,14 @@ function AdminSettingsContent() {
               originalSettings={originalSettings}
               indexers={configuredIndexers}
               flagConfigs={flagConfigs}
-              onChange={setSettings}
+              onChange={(next) => setSettings((current) => (typeof next === 'function' ? current && next(current) : next))}
               onIndexersChange={setConfiguredIndexers}
               onClearIndexers={clearIndexers}
               indexersLoaded={indexersLoaded}
               flagsLoaded={flagsLoaded}
               onFlagConfigsChange={setFlagConfigs}
               onValidationChange={(isValid) => {
-                setValidated({ ...validated, prowlarr: isValid });
+                setValidated((current) => ({ ...current, prowlarr: isValid }));
                 // A successful connection test supersedes an earlier "failed to load" banner
                 if (isValid) setMessage((current) => (isIndexerLoadFailureMessage(current) ? null : current));
               }}

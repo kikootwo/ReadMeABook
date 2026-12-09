@@ -83,6 +83,8 @@ describe('ProwlarrStep', () => {
     );
 
     expect(screen.getAllByText('A Newznab server (one indexer, or NZBHydra2) also works here, for Usenet only.')).toHaveLength(1);
+    // Balanced lines: no single word left alone on the last line at narrow widths
+    expect(screen.getByText(/^A Newznab server/)).toHaveClass('text-balance');
     expect(screen.getByRole('heading', { name: 'Configure Prowlarr' })).toBeInTheDocument();
     expect(screen.getByText('Prowlarr URL')).toBeInTheDocument();
     expect(screen.getByText('The URL where Prowlarr is running (include port)')).toBeInTheDocument();

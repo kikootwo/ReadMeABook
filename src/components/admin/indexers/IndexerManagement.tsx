@@ -16,6 +16,8 @@ import type { IndexerServerType } from '@/lib/utils/indexer-server-type';
 
 const TYPE_CHANGED_NOTE =
   'The server type changed, so the configured indexers were removed (their IDs belong to the other server). Add indexers again from the list above.';
+/** Wizard: same type, another server (e.g. one Newznab server, then another) */
+const SERVER_CHANGED_NOTE = 'Indexers from the previous server were removed; add indexers again from the list above.';
 
 interface ProwlarrIndexer {
   id: number;
@@ -35,6 +37,7 @@ interface SavedIndexerConfig {
   rssEnabled: boolean;
   audiobookCategories: number[]; // Categories for audiobook searches
   ebookCategories: number[]; // Categories for ebook searches
+  serverType?: IndexerServerType; // Wizard: the server type the entry was added from (kept across Next and Back)
 }
 
 interface IndexerManagementProps {
@@ -52,6 +55,8 @@ interface IndexerManagementProps {
    * the list. Unset (wizard): a fetch that finds another type than the last one clears it here.
    */
   onServerTypeFetched?: (serverType: IndexerServerType) => boolean;
+  /** Settings: the type the configured list belongs to; a list fetched from the other type is not offered */
+  serverType?: IndexerServerType;
 }
 
 export function IndexerManagement({
@@ -63,6 +68,7 @@ export function IndexerManagement({
   lockedReason,
   onIndexersFetched,
   onServerTypeFetched,
+  serverType: listType,
 }: IndexerManagementProps) {
   const [fetchedIndexers, setFetchedIndexers] = useState<ProwlarrIndexer[]>([]);
   const [configuredIndexers, setConfiguredIndexers] = useState<SavedIndexerConfig[]>(initialIndexers);
@@ -80,7 +86,14 @@ export function IndexerManagement({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fetchedType, setFetchedType] = useState<IndexerServerType | null>(null);
-  const [typeChanged, setTypeChanged] = useState(false);
+  // The URL and key the last fetch used: its notes describe that server only
+  const [fetchedFor, setFetchedFor] = useState<{ url: string; apiKey: string } | null>(null);
+  // Why the last fetch removed configured indexers; shown until indexers are added again (more than `kept`)
+  const [clearNote, setClearNote] = useState<{ kind: 'type' | 'server'; kept: number } | null>(null);
+
+  // Settings: a list fetched from a server of the other type has no live Add buttons (its IDs mean nothing there)
+  const staleList = mode === 'settings' && !!listType && !!fetchedType && fetchedType !== listType;
+  const availableIndexers = staleList ? [] : fetchedIndexers;
 
   // In settings mode, the parent fetches indexers asynchronously and passes them
   // as initialIndexers after mount. This effect picks up that late-arriving data.
@@ -92,6 +105,7 @@ export function IndexerManagement({
   }, [initialIndexers, mode]);
 
   const fetchIndexers = async () => {
+    const sent = { url: prowlarrUrl, apiKey: prowlarrApiKey };
     setLoading(true);
     setError(null);
 
@@ -128,37 +142,39 @@ export function IndexerManagement({
 
       const serverType: IndexerServerType = data.serverType === 'newznab' ? 'newznab' : 'prowlarr';
       const cleared = onServerTypeFetched
-        ? onServerTypeFetched(serverType)
-        : clearOtherTypeIndexers(serverType, data.indexers || []);
+        ? (onServerTypeFetched(serverType) ? { kind: 'type' as const, kept: 0 } : null)
+        : clearForFetch(serverType, data.indexers || []);
       setFetchedType(serverType);
-      setTypeChanged(cleared);
+      setFetchedFor(sent);
+      setClearNote(cleared);
       setFetchedIndexers(data.indexers || []);
       // A cleared list must not be reloaded from the saved one
       if (!cleared) onIndexersFetched?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch indexers');
       setFetchedIndexers([]);
-      setTypeChanged(false);
+      setClearNote(null);
     } finally {
       setLoading(false);
     }
   };
 
   /**
-   * Wizard: indexer IDs mean nothing across server types. Another type than the last fetch clears
-   * the list; a Newznab server (one indexer) also drops entries that are not its indexer, for a
-   * list kept from before this step was reopened. Returns true when anything was removed.
+   * Wizard: indexer IDs mean nothing across server types. Entries of the other type (the type they
+   * were added from, else the last fetch's) are removed, in both directions; a Newznab server (one
+   * indexer) also drops entries that are not its indexer. Returns why anything was removed, or null.
    */
-  const clearOtherTypeIndexers = (serverType: IndexerServerType, fetched: ProwlarrIndexer[]): boolean => {
-    let kept = configuredIndexers;
-    if (fetchedType && fetchedType !== serverType) kept = [];
-    else if (serverType === 'newznab') {
-      kept = configuredIndexers.filter((c) => fetched.some((f) => f.id === c.id && f.name === c.name));
-    }
-    if (kept.length === configuredIndexers.length) return false;
+  const clearForFetch = (serverType: IndexerServerType, fetched: ProwlarrIndexer[]) => {
+    const ofOtherType = (c: SavedIndexerConfig) => {
+      const type = c.serverType ?? fetchedType;
+      return !!type && type !== serverType;
+    };
+    const kept = configuredIndexers.filter((c) => !ofOtherType(c)
+      && (serverType !== 'newznab' || fetched.some((f) => f.id === c.id && f.name === c.name)));
+    if (kept.length === configuredIndexers.length) return null;
     setConfiguredIndexers(kept);
     onIndexersChange?.(kept);
-    return true;
+    return { kind: configuredIndexers.some(ofOtherType) ? ('type' as const) : ('server' as const), kept: kept.length };
   };
 
   const openAddModal = (indexer: ProwlarrIndexer) => {
@@ -171,7 +187,7 @@ export function IndexerManagement({
 
   const openEditModal = (config: SavedIndexerConfig) => {
     // Find the full indexer info from fetched list
-    const indexer = fetchedIndexers.find((idx) => idx.id === config.id);
+    const indexer = availableIndexers.find((idx) => idx.id === config.id);
 
     setModalState({
       isOpen: true,
@@ -190,7 +206,10 @@ export function IndexerManagement({
     setModalState({ isOpen: false, mode: 'add' });
   };
 
-  const handleSave = (config: SavedIndexerConfig) => {
+  const handleSave = (saved: SavedIndexerConfig) => {
+    // Wizard: the entry keeps the type it came from, so a later fetch of the other type removes it
+    const type = (modalState.mode === 'edit' && modalState.currentConfig?.serverType) || fetchedType;
+    const config = mode === 'wizard' && type ? { ...saved, serverType: type } : saved;
     let updated: SavedIndexerConfig[];
     if (modalState.mode === 'add') {
       updated = [...configuredIndexers, config];
@@ -226,6 +245,12 @@ export function IndexerManagement({
     return configuredIndexers.some((idx) => idx.id === id);
   };
 
+  const sameConnection = !!fetchedFor && fetchedFor.url === prowlarrUrl && fetchedFor.apiKey === prowlarrApiKey;
+  const showDetected = fetchedType === 'newznab' && sameConnection && !staleList && !error;
+  const note = clearNote && sameConnection && !error && configuredIndexers.length <= clearNote.kept
+    ? (clearNote.kind === 'type' ? TYPE_CHANGED_NOTE : SERVER_CHANGED_NOTE)
+    : null;
+
   return (
     <div className="space-y-6">
       {/* Section 1: Available Indexers */}
@@ -240,7 +265,7 @@ export function IndexerManagement({
             variant="outline"
             disabled={!prowlarrUrl || !prowlarrApiKey}
           >
-            {configuredIndexers.length > 0 || fetchedIndexers.length > 0
+            {configuredIndexers.length > 0 || availableIndexers.length > 0
               ? 'Refresh Indexers'
               : 'Fetch Indexers'}
           </Button>
@@ -252,15 +277,15 @@ export function IndexerManagement({
           </div>
         )}
 
-        {fetchedType === 'newznab' && !error && (
+        {showDetected && (
           <p role="status" className="mb-4 text-sm font-medium text-gray-700 dark:text-gray-300">
             Newznab server detected (Usenet only)
           </p>
         )}
 
-        {typeChanged && !error && (
+        {note && (
           <div role="status" className="mb-4 p-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-sm text-amber-800 dark:text-amber-200">
-            {TYPE_CHANGED_NOTE}
+            {note}
           </div>
         )}
 
@@ -271,9 +296,9 @@ export function IndexerManagement({
         )}
 
         <fieldset disabled={!!lockedReason} className="m-0 min-w-0 border-0 p-0">
-        {fetchedIndexers.length > 0 && (
+        {availableIndexers.length > 0 && (
           <div className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden max-h-64 overflow-y-auto">
-            {fetchedIndexers.map((indexer) => (
+            {availableIndexers.map((indexer) => (
               <AvailableIndexerRow
                 key={indexer.id}
                 indexer={indexer}
@@ -284,7 +309,7 @@ export function IndexerManagement({
           </div>
         )}
 
-        {!loading && fetchedIndexers.length === 0 && !error && (
+        {!loading && availableIndexers.length === 0 && !error && (
           <div className="text-sm text-gray-500 dark:text-gray-400 py-6 text-center border border-dashed border-gray-300 dark:border-gray-600 rounded-lg">
             {prowlarrUrl && prowlarrApiKey
               ? 'Click "Fetch Indexers" to load available indexers from Prowlarr.'

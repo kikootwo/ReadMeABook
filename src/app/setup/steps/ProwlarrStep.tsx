@@ -91,7 +91,7 @@ export function ProwlarrStep({
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
             The URL where Prowlarr is running (include port)
           </p>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 text-balance">
             {NEWZNAB_HINT}
           </p>
         </div>
