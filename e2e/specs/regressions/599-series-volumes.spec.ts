@@ -14,10 +14,12 @@
  * Live titles are numbered today ("... 1/2/3"), so local dedup alone no longer merges them: the
  * heal and the collapse split are proven by the page's position labels (same series, known and
  * different positions). Every GET records its layout (modern rows carry language/releaseDate)
- * and how many rows carry a position. audible.de answering 503 skips the spec with that reason.
+ * and how many rows carry a position. audible.de answering 503 skips the spec with that reason:
+ * the page test waits for every series call the page makes to settle and applies the same check
+ * to their answers before it looks at the page.
  */
 
-import { test, expect, type Browser } from '@playwright/test';
+import { test, expect, type Browser, type Request } from '@playwright/test';
 import { evidencePath, execBridgeAvailable, EXEC_BRIDGE_SKIP, Rmab, snap, stackLogsSync, writeEvidence } from '../../lib/harness';
 import { psql, sqlStr } from './242-helpers';
 import { activeLibraryId } from './177-library-helpers';
@@ -32,6 +34,8 @@ const WORK = 'e2e-599-stale-work';
 const GUID = 'e2e-599-vol1';
 const COVER_HOST = 'm.media-amazon.com';
 const CACHE_WAIT_MS = 62_000;
+/** A series call that meets 503s retries for up to about a minute before it answers */
+const PAGE_SETTLE_MS = 150_000;
 
 type Book = { asin: string; title: string; seriesPart?: string; language?: string; releaseDate?: string; isAvailable?: boolean };
 const samples: Array<{ step: string; status: number; layout?: string; rows?: number; labelled?: number }> = [];
@@ -156,14 +160,41 @@ async function seriesShot(browser: Browser, name: string, view: { width: number;
       ? route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="500" height="500"><rect width="500" height="500" fill="#4a6b8a"/></svg>' })
       : route.abort());
   const page = await ctx.newPage();
+  // Every series call the page makes (it can make more than one), settled before anything on the
+  // page is looked at, so the skip rests on audible.de's answers alone
+  const statuses: number[] = [];
+  let books: Book[] | undefined;
+  let pending = 0;
+  let lastChange = Date.now();
+  const isSeriesCall = (req: Request) => new URL(req.url()).pathname === `/api/series/${SERIES}`;
+  page.on('request', (req) => { if (isSeriesCall(req)) { pending++; lastChange = Date.now(); } });
+  page.on('requestfinished', async (req) => {
+    if (!isSeriesCall(req)) return;
+    const res = await req.response();
+    const status = res?.status() ?? 0;
+    const body = status === 200 ? await res!.json().catch(() => undefined) : undefined;
+    record(`page-${name}`, status, body?.series?.books);
+    books ??= body?.series?.books;
+    statuses.push(status);
+    pending--;
+    lastChange = Date.now();
+  });
+  page.on('requestfailed', (req) => {
+    if (!isSeriesCall(req)) return;
+    record(`page-${name}`, 0);
+    statuses.push(0);
+    pending--;
+    lastChange = Date.now();
+  });
   try {
-    const seriesRes = page.waitForResponse((r) => new URL(r.url()).pathname === `/api/series/${SERIES}`);
     await page.goto(`/series/${SERIES}`);
-    const res = await seriesRes;
-    const books: Book[] = (await res.json().catch(() => ({})))?.series?.books ?? [];
-    record(`page-${name}`, res.status(), books);
-    skipOn503(res.status());
-    const vol2 = books.find((b) => b.asin === V2);
+    // Settled: at least one answer, none in flight, and no new call for 2 s
+    await expect.poll(() => statuses.length > 0 && pending === 0 && Date.now() - lastChange >= 2_000, {
+      message: `every /api/series/${SERIES} call of the page answered`,
+      timeout: PAGE_SETTLE_MS,
+    }).toBe(true);
+    statuses.forEach((status) => skipOn503(status));
+    const vol2 = (books ?? []).find((b) => b.asin === V2);
     expect(vol2, 'vol 2 in the page data').toBeTruthy();
     await expect(page.getByText(vol2!.title).first()).toBeVisible({ timeout: 30_000 });
     // The shot shows the book grid (vols 1-3 apart), not the series header
@@ -180,7 +211,7 @@ async function seriesShot(browser: Browser, name: string, view: { width: number;
 }
 
 test('#599: the series page shows the volumes apart (1280 light, 375 dark)', async ({ browser }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(2 * PAGE_SETTLE_MS + 120_000);
   await seriesShot(browser, 'series-1280-light', { width: 1280, height: 800, dark: false });
   await seriesShot(browser, 'series-375-dark', { width: 375, height: 812, dark: true });
 });
