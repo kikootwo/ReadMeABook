@@ -22,11 +22,11 @@ vi.mock('@/generated/prisma/client', () => ({
 }));
 
 describe('Prisma client options', () => {
-  it('omit audiobook.libraryAsin and audiobook.fileSizeBytes globally', async () => {
+  it('omit audiobook.libraryAsin, audiobook.fileSizeBytes and request.accessRequest (#624) globally', async () => {
     (globalThis as Record<symbol, unknown>)[Symbol.for('rmab.singleton.prisma')] = undefined;
     vi.resetModules();
     await import('@/lib/db');
-    expect(constructed.at(-1)?.omit).toEqual({ audiobook: { libraryAsin: true, fileSizeBytes: true } });
+    expect(constructed.at(-1)?.omit).toEqual({ audiobook: { libraryAsin: true, fileSizeBytes: true }, request: { accessRequest: true } });
   });
 
   it('GET /api/requests/:id still reads audiobook.fileSizeBytes (admin and owner shapes)', async () => {
