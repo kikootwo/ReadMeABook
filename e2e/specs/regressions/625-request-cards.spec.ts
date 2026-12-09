@@ -11,20 +11,24 @@
  *    warn, denied. Credits: a role credit, "Jr.", "Last, First" names ("Smith, John", "Le Guin, Ursula K.");
  *    10 narrators; an ebook whose audiobook record has a narrator; series parts "1", "1.5" and "Book 1".
  * 2. FULL-PAGE shots of My Requests, Profile and the admin dashboard at 1280 and 375, light and dark,
- *    square and 2:3 covers; the approval section alone as well.
+ *    square and 2:3 covers; the approval section alone as well; My Requests and the dashboard at 768
+ *    (light, 2:3).
  * 3. Checks: status labels at every width (own row under the title at 375, beside it at 1280), the
  *    series part ("Book 1.5", never "Book Book 1"), the credits line and its chevron (collapsed and
  *    expanded shots at 375, reached with Tab), "Last, First" as stored, no sideways scroll at 375, the
  *    approval card pills and no details button without an ASIN. Measured: the chevron sits at the same x
  *    on every card that has one; no credits line is cut on a card without one; " and N more" is fully
- *    visible at 375; the requester's name is whole on the approval card; no "Narrated by" on the ebook.
+ *    visible at 375; the requester's name is whole on the approval card; no "Narrated by" on the ebook;
+ *    no details line starts with "·" and a year or series breaks only when longer than the line; no
+ *    approval-card line ends in "·"; the approval cards in one row end level at 1280; the summary names
+ *    one credit at 375 and two at 1280.
  * Leaves the stack as found: the seeded rows and the reader are removed; schedules, the Explicit setting
  * and registration back to the values read at the start.
  * Values read first, then expect.soft; exec bridge required.
  */
 
 import { randomUUID } from 'node:crypto';
-import { test, expect, type Browser, type Page } from '@playwright/test';
+import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
 import { evidencePath, execBridgeAvailable, EXEC_BRIDGE_SKIP, Rmab, writeEvidence } from '../../lib/harness';
 import { psql, sqlStr } from './242-helpers';
 import { generatedCover, waitStartupSettled } from './284-helpers';
@@ -139,7 +143,8 @@ async function measureCards(page: Page) {
         const parts = [line, ...Array.from(line.querySelectorAll('span'))];
         if (!chevron && parts.some(cut)) cutWithoutChevron.push(title);
         for (const span of Array.from(line.querySelectorAll('span'))) {
-          if (!/^ and \d+ more$/.test(span.textContent ?? '')) continue;
+          // The phone and wide summaries are both in the page; only one is displayed
+          if (!span.checkVisibility() || !/^ and \d+ more$/.test(span.textContent ?? '')) continue;
           const r = span.getBoundingClientRect();
           const box = line.getBoundingClientRect();
           if (cut(span) || r.right > box.right + 0.5 || r.left < box.left - 0.5) countHidden.push(title);
@@ -147,6 +152,79 @@ async function measureCards(page: Page) {
       }
     }
     return { chevronRight: Array.from(new Set(chevronRight)), chevrons: chevronRight.length, cutWithoutChevron, countHidden };
+  });
+}
+
+/** The text a reader sees, spaces collapsed: text in elements not displayed is left out (innerText also splits flex rows). */
+const visibleText = (loc: Locator) => loc.evaluate((root) => {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let out = '';
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.parentElement?.checkVisibility()) out += n.textContent;
+  return out.replace(/\s+/g, ' ').trim();
+}, undefined, { timeout: 5_000 }).catch(() => null);
+
+/** Each rendered "·" in the matched lines that starts a line or ends one (the line's text, for each). */
+async function dotBreaks(page: Page, selector: string) {
+  return page.evaluate((sel) => {
+    const startsLine: string[] = [];
+    const endsLine: string[] = [];
+    for (const root of Array.from(document.querySelectorAll(sel))) {
+      const chars: { ch: string; top: number }[] = [];
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+        if (!n.parentElement?.checkVisibility()) continue;
+        for (let i = 0; i < n.data.length; i++) {
+          if (/\s/.test(n.data[i])) continue;
+          const range = document.createRange();
+          range.setStart(n, i);
+          range.setEnd(n, i + 1);
+          const rect = range.getClientRects()[0];
+          if (rect) chars.push({ ch: n.data[i], top: rect.top });
+        }
+      }
+      const text = (root.textContent ?? '').replace(/\s+/g, ' ').trim();
+      chars.forEach((c, i) => {
+        if (c.ch !== '·') return;
+        if (i === 0 || c.top - chars[i - 1].top > 4) startsLine.push(text);
+        if (i === chars.length - 1 || chars[i + 1].top - c.top > 4) endsLine.push(text);
+      });
+    }
+    return { startsLine, endsLine };
+  }, selector);
+}
+
+/** Details pieces (year, series): those on two or more lines that fit on one, and those longer than the line. */
+async function detailPieces(page: Page) {
+  return page.evaluate(() => {
+    const pieces = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="request-book-detail-piece"]'));
+    const splitThatFits: string[] = [];
+    const longerThanLine: string[] = [];
+    for (const piece of pieces) {
+      const line = piece.closest('[data-testid="request-book-details"]') as HTMLElement;
+      const range = document.createRange();
+      range.selectNodeContents(piece);
+      const tops = new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top)));
+      piece.style.whiteSpace = 'nowrap';
+      const natural = piece.getBoundingClientRect().width;
+      piece.style.whiteSpace = '';
+      const text = (piece.textContent ?? '').replace(/\s+/g, ' ').trim();
+      if (natural > line.clientWidth + 0.5) longerThanLine.push(text);
+      else if (tops.size > 1) splitThatFits.push(text);
+    }
+    return { pieces: pieces.length, splitThatFits, longerThanLine };
+  });
+}
+
+/** Approval cards grouped by row (card top): the distinct bottoms of their action bars in each row. */
+async function actionBarRows(page: Page) {
+  return page.evaluate(() => {
+    const rows: Record<string, number[]> = {};
+    for (const bar of Array.from(document.querySelectorAll('[data-testid="approval-actions"]'))) {
+      const top = String(Math.round(bar.parentElement!.getBoundingClientRect().top));
+      const bottom = Math.round(bar.getBoundingClientRect().bottom);
+      rows[top] = Array.from(new Set([...(rows[top] ?? []), bottom]));
+    }
+    return rows;
   });
 }
 
@@ -209,16 +287,19 @@ test('625: request cards and approval cards, every state, both widths, both them
             found[`overflowX-${width}`] = await r.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
             found[`cards-${width}`] = await measureCards(r.page);
             found[`ebookNarrated-${width}`] = /Narrated by/.test(await cardOf(r.page, 'Paper Tides').innerText());
+            found[`saltSummary-${width}`] = await visibleText(cardOf(r.page, 'Salt and Starlight').getByTestId('request-book-authors'));
+            found[`northSummary-${width}`] = await visibleText(cardOf(r.page, 'Northbound').getByTestId('request-book-details'));
           }
+          found[`detailDots-${tag}`] = await dotBreaks(r.page, '[data-testid="request-book-details"]');
+          found[`detailPieces-${tag}`] = await detailPieces(r.page);
           if (width === 1280 && !dark && square) {
-            found.harborDetails = await cardOf(r.page, 'Harbor of Glass').getByTestId('request-book-details').innerText({ timeout: 5_000 }).catch(() => null);
-            found.saltDetails = await cardOf(r.page, 'Salt and Starlight').getByTestId('request-book-details').innerText({ timeout: 5_000 }).catch(() => null);
-            // textContent: a summarized authors line is a flex row, and innerText puts each item on its own line
-            found.saltAuthors = await cardOf(r.page, 'Salt and Starlight').getByTestId('request-book-authors').textContent({ timeout: 5_000 }).catch(() => null);
+            found.harborDetails = await visibleText(cardOf(r.page, 'Harbor of Glass').getByTestId('request-book-details'));
+            found.saltDetails = await visibleText(cardOf(r.page, 'Salt and Starlight').getByTestId('request-book-details'));
+            found.saltAuthors = await visibleText(cardOf(r.page, 'Salt and Starlight').getByTestId('request-book-authors'));
             found.smithAuthors = await cardOf(r.page, 'Quiet Engines').getByTestId('request-book-authors').innerText({ timeout: 5_000 }).catch(() => null);
             found.leGuinAuthors = await cardOf(r.page, 'Static Bloom').getByTestId('request-book-authors').innerText({ timeout: 5_000 }).catch(() => null);
             found.leGuinChevron = await cardOf(r.page, 'Static Bloom').getByRole('button', { name: 'Show full credits' }).count();
-            found.northDetails = await cardOf(r.page, 'Northbound').getByTestId('request-book-details').innerText({ timeout: 5_000 }).catch(() => null);
+            found.northDetails = await visibleText(cardOf(r.page, 'Northbound').getByTestId('request-book-details'));
             found.draftDetails = await cardOf(r.page, 'Untitled Draft').getByTestId('request-book-details').count();
             found.activeNote = await cardOf(r.page, LONG_TITLE).getByText('Active', { exact: true }).count();
             found.bookBook = await r.page.getByText(/Book Book/).count();
@@ -235,6 +316,8 @@ test('625: request cards and approval cards, every state, both widths, both them
           await a.page.goto('/admin');
           const section = a.page.getByRole('heading', { name: 'Requests Awaiting Approval' }).locator('xpath=ancestor::div[contains(@class,"mb-8")][1]');
           await expect(approvalCardOf(a.page, 'Untitled Draft')).toBeVisible({ timeout: 60_000 });
+          found[`approvalDots-${tag}`] = await dotBreaks(a.page, '[data-testid="approval-authors"], [data-testid="approval-narrators"], [data-testid="approval-requester"]');
+          if (width === 1280) found[`actionBars-${tag}`] = await actionBarRows(a.page);
           if (!square && !dark) {
             found[`approvalNameWhole-${width}`] = await requesterWhole(a.page, 'Harbor of Glass', LONG_NAME);
             found[`approvalEbookNarrated-${width}`] = /Narrated by/.test(await approvalCardOf(a.page, 'Paper Tides').innerText());
@@ -253,7 +336,7 @@ test('625: request cards and approval cards, every state, both widths, both them
             found.approvalInfoNoAsin = await approvalCardOf(a.page, 'Untitled Draft').getByRole('button', { name: 'View book details' }).count();
             found.approvalInfoAsin = await approvalCardOf(a.page, 'Harbor of Glass').getByRole('button', { name: 'View book details' }).count();
             found.approvalAuthors = await approvalCardOf(a.page, 'Harbor of Glass').getByTestId('approval-authors').textContent({ timeout: 5_000 }).catch(() => null);
-            found.approvalRequester = await approvalCardOf(a.page, 'Harbor of Glass').getByTestId('approval-requester').textContent({ timeout: 5_000 }).catch(() => null);
+            found.approvalRequester = await visibleText(approvalCardOf(a.page, 'Harbor of Glass').getByTestId('approval-requester'));
             const info = await approvalCardOf(a.page, 'Harbor of Glass').getByRole('button', { name: 'View book details' }).boundingBox();
             found.approvalInfoSize = info ? [Math.round(info.width), Math.round(info.height)] : null;
           }
@@ -262,6 +345,23 @@ test('625: request cards and approval cards, every state, both widths, both them
           await a.ctx.close();
         }
       }
+    }
+
+    // 768 (sm, under lg): My Requests and the dashboard, light, 2:3 covers
+    {
+      const r = await context(browser, reader.storage, 768, false, false, covers);
+      await r.page.goto('/requests');
+      await expect(r.page.getByRole('heading', { name: 'Untitled Draft', exact: true })).toBeVisible({ timeout: 60_000 });
+      found['detailDots-768'] = await dotBreaks(r.page, '[data-testid="request-book-details"]');
+      found['detailPieces-768'] = await detailPieces(r.page);
+      await fullShot(r.page, 'requests-768-light-2x3');
+      await r.ctx.close();
+      const a = await context(browser, evidencePath('storage-state.json'), 768, false, false, covers);
+      await a.page.goto('/admin');
+      await expect(approvalCardOf(a.page, 'Untitled Draft')).toBeVisible({ timeout: 60_000 });
+      found['approvalDots-768'] = await dotBreaks(a.page, '[data-testid="approval-authors"], [data-testid="approval-narrators"], [data-testid="approval-requester"]');
+      await fullShot(a.page, 'approval-768-light-2x3');
+      await a.ctx.close();
     }
 
     // The credits disclosure at 375: collapsed (chevron reached with Tab, ring visible), then expanded
@@ -293,7 +393,7 @@ test('625: request cards and approval cards, every state, both widths, both them
     await north.scrollIntoViewIfNeeded();
     await north.screenshot({ path: evidencePath(DIR, 'narrators-375-collapsed.jpg'), type: 'jpeg', quality: 85 });
     if (hasChevron) await north.getByRole('button', { name: 'Show full credits' }).click();
-    found.northExpanded = await north.getByTestId('request-book-details').innerText({ timeout: 5_000 }).catch(() => null);
+    found.northExpanded = await visibleText(north.getByTestId('request-book-details'));
     await r.page.mouse.move(0, 0);
     await r.page.waitForTimeout(300);
     await north.screenshot({ path: evidencePath(DIR, 'narrators-375-expanded.jpg'), type: 'jpeg', quality: 85 });
@@ -348,5 +448,25 @@ test('625: request cards and approval cards, every state, both widths, both them
   expect.soft([found.approvalInfoAsin, found.approvalInfoNoAsin], 'details button only with an ASIN').toEqual([1, 0]);
   expect.soft(found.approvalInfoSize, 'details button stays 28 px').toEqual([28, 28]);
   expect.soft(found.approvalAuthors, 'approval card: authors · year').toBe('Tomas Reyes · 2021');
-  expect.soft(String(found.approvalRequester), 'approval card: requester · time on one line').toMatch(new RegExp(`^${LONG_NAME}\\s*·\\s*.+ago$`));
+  expect.soft(String(found.approvalRequester), 'approval card: the requester, then the time, no dot').toMatch(new RegExp(`^${LONG_NAME} [^·]+ago$`));
+  expect.soft(found['saltSummary-375'], 'at 375 the summary names one credit').toBe('By Mara Quill and 3 more');
+  expect.soft(found['saltSummary-1280'], 'at 1280 the summary names two credits').toBe('By Mara Quill, Henry Vale, Jr. and 2 more');
+  expect.soft(found['northSummary-375'], 'at 375 the narrators name one credit').toBe('Narrated by Ola Brandt and 9 more · 2018 · Compass, Book 2');
+  expect.soft(found['northSummary-1280'], 'at 1280 the narrators name two credits').toBe('Narrated by Ola Brandt, Ben Ortiz and 8 more · 2018 · Compass, Book 2');
+  const tags = [...[true, false].flatMap((sq) => [false, true].flatMap((dk) => [1280, 375].map((w) => `${w}-${dk ? 'dark' : 'light'}-${sq ? 'square' : '2x3'}`))), '768'];
+  for (const tag of tags) {
+    const details = found[`detailDots-${tag}`] as { startsLine: string[] } | undefined;
+    const pieces = found[`detailPieces-${tag}`] as { pieces: number; splitThatFits: string[] } | undefined;
+    const approval = found[`approvalDots-${tag}`] as { startsLine: string[]; endsLine: string[] } | undefined;
+    expect.soft(details?.startsLine, `no details line starts with "·" (${tag})`).toEqual([]);
+    expect.soft(pieces?.pieces, `year and series pieces measured (${tag})`).toBeGreaterThan(0);
+    expect.soft(pieces?.splitThatFits, `no year or series on two lines when it fits on one (${tag})`).toEqual([]);
+    expect.soft(approval?.endsLine, `no approval-card line ends in "·" (${tag})`).toEqual([]);
+    expect.soft(approval?.startsLine, `no approval-card line starts with "·" (${tag})`).toEqual([]);
+    if (tag.startsWith('1280')) {
+      const rows = found[`actionBars-${tag}`] as Record<string, number[]> | undefined;
+      expect.soft(Object.keys(rows ?? {}).length, `approval rows measured (${tag})`).toBeGreaterThan(0);
+      expect.soft(Object.values(rows ?? {}).filter((bottoms) => bottoms.length > 1), `approval action bars in one row end level (${tag})`).toEqual([]);
+    }
+  }
 });
