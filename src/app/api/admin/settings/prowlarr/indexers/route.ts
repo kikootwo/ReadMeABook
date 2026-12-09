@@ -31,11 +31,7 @@ export async function GET(request: NextRequest) {
   return requireAuth(request, async (req: AuthenticatedRequest) => {
     return requireAdmin(req, async () => {
       try {
-        const prowlarrService = await getProwlarrService();
         const configService = getConfigService();
-
-        // Fetch indexers from Prowlarr
-        const indexers = await prowlarrService.getIndexers();
 
         // Get saved indexer configuration (matches wizard format)
         const savedConfigStr = await configService.get('prowlarr_indexers');
@@ -44,6 +40,13 @@ export async function GET(request: NextRequest) {
         // Get saved flag configuration
         const flagConfigStr = await configService.get('indexer_flag_config');
         const flagConfigs = flagConfigStr ? JSON.parse(flagConfigStr) : [];
+
+        // Fetch indexers from Prowlarr. A Newznab server's saved indexer 1 is its stored answer:
+        // opening the tab spends no request on it
+        const savedNewznab = savedIndexers.find((idx) => idx.id === 1);
+        const indexers = savedNewznab && (await storedServerType()) === 'newznab'
+          ? [{ id: 1, name: savedNewznab.name, protocol: 'usenet', capabilities: { supportsRss: true } }]
+          : await (await getProwlarrService()).getIndexers();
 
         // Merge live Prowlarr indexers with saved settings. Identity (name, protocol)
         // comes from Prowlarr; per-indexer settings come from the saved entry.
@@ -123,7 +126,14 @@ export async function PUT(request: NextRequest) {
           if (invalid) return badRequest(400, invalid);
         }
 
+        // A Newznab server has one indexer, id 1: other ids are dropped, before the empty-list guard
+        const newznab = enabled.length > 0 && (await storedServerType()) === 'newznab';
+        const kept = enabled.filter((indexer: IndexerConfigInput) => !newznab || indexer.id === 1);
+
         const configService = getConfigService();
+        if (kept.length < enabled.length && kept.length === 0) {
+          return badRequest(409, 'Refusing to remove the saved indexer: none of the indexers sent belong to this server. Reload the indexers and save again.');
+        }
         if (enabled.length === 0 && allowEmpty !== true) {
           const savedStr = await configService.get('prowlarr_indexers');
           const saved = savedStr ? JSON.parse(savedStr) : [];
@@ -135,11 +145,8 @@ export async function PUT(request: NextRequest) {
           }
         }
 
-        // Convert to the persisted shape. A Newznab server has one indexer, id 1: other ids are dropped
-        const newznab = enabled.length > 0 && (await storedServerType()) === 'newznab';
-        const enabledIndexers = enabled
-          .filter((indexer: IndexerConfigInput) => !newznab || indexer.id === 1)
-          .map((indexer: IndexerConfigInput) => toSavedIndexerConfig(indexer));
+        // Convert to the persisted shape
+        const enabledIndexers = kept.map((indexer: IndexerConfigInput) => toSavedIndexerConfig(indexer));
 
         // Save to configuration (matches wizard format)
         const configUpdates = [

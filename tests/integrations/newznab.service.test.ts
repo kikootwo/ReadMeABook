@@ -82,6 +82,14 @@ describe('NewznabBackend', () => {
     expect((await new NewznabBackend('http://hydra.test:5076', KEY).listIndexers())[0].name).toBe('hydra.test');
   });
 
+  it('names results after the host while caps fails, and after the caps title once it answers', async () => {
+    const backend = new NewznabBackend('http://hydra.test:5076', KEY);
+    axiosMock.get.mockRejectedValueOnce(httpError(503)).mockResolvedValueOnce(reply(feedXml(ITEM)));
+    expect((await backend.search('book', [3030]))[0].indexer).toBe('hydra.test');
+    axiosMock.get.mockResolvedValueOnce(reply(CAPS)).mockResolvedValueOnce(reply(feedXml(ITEM)));
+    expect((await backend.search('book', [3030]))[0].indexer).toBe('Test Hydra');
+  });
+
   it('searches with q, categories and the API path, at a base that already ends in /api', async () => {
     axiosMock.get.mockResolvedValueOnce(reply(CAPS)).mockResolvedValueOnce(reply(feedXml(ITEM)));
     const results = await new NewznabBackend('https://nzb.test/api', KEY).search('the book', [3030, 3040]);

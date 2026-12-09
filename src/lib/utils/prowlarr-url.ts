@@ -128,6 +128,26 @@ function newznabGetId(url: string, base: ProwlarrBase, checkUserinfo: boolean): 
   return id ? id : null;
 }
 
+/**
+ * Where a redirect from `currentUrl` leads, when it stays on the configured server: the same
+ * host name and port, or an http → https upgrade on that host name (default https port).
+ * Null for any other target, so nothing more is sent there. Used by the detection probe.
+ */
+export function sameServerRedirect(location: unknown, currentUrl: string, base: ProwlarrBase | null): string | null {
+  if (!base || typeof location !== 'string' || location.trim() === '') return null;
+  let target: URL;
+  try {
+    target = new URL(location.trim(), currentUrl);
+  } catch {
+    return null;
+  }
+  const parsed = parseHttpUrl(target.href);
+  if (!parsed || parsed.hostname.toLowerCase() !== base.hostname) return null;
+  const samePort = parsed.protocol === base.protocol && effectivePort(parsed) === base.port;
+  const upgrade = base.protocol === 'http:' && parsed.protocol === 'https:' && effectivePort(parsed) === '443';
+  return samePort || upgrade ? parsed.href : null;
+}
+
 /** Fetch-time rule on a Newznab install: the key goes only with a `t=get` link on the configured server */
 export function isNewznabGetUrl(url: string, base: ProwlarrBase | null): boolean {
   return !!base && newznabGetId(url, base, true) !== null;

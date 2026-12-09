@@ -187,10 +187,27 @@ function newznabItems(items: XmlNode[], options: Extract<FeedOptions, { mode: 'n
   return results;
 }
 
-/** Parse a Torznab/Newznab XML document (search results, RSS or an `<error>` reply) */
+/** A reply that is not well-formed XML. The message is fixed: it never carries reply or parser text */
+export class FeedParseError extends Error {
+  readonly name = 'FeedParseError';
+
+  constructor() {
+    super('The reply is not a valid feed');
+  }
+}
+
+/**
+ * Parse a Torznab/Newznab XML document (search results, RSS or an `<error>` reply).
+ * Throws FeedParseError when the reply is not well-formed XML.
+ */
 export function parseFeed(xml: string, options: FeedOptions): ParsedFeed {
   const newznab = options.mode === 'newznab';
-  const parsed = parseXml(xml, newznab);
+  let parsed: XmlNode;
+  try {
+    parsed = parseXml(xml, newznab);
+  } catch {
+    throw new FeedParseError();
+  }
   const errorNode = parsed?.error;
   const error: FeedError | null =
     errorNode && typeof errorNode === 'object'

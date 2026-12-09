@@ -8,7 +8,8 @@ import { RMAB_USER_AGENT } from '../utils/user-agent';
 import { DOWNLOAD_CLIENT_TIMEOUT, PROWLARR_SEARCH_TIMEOUT } from '../constants/download-timeouts';
 import { TorrentResult } from '../utils/ranking-algorithm';
 import { RMABLogger } from '../utils/logger';
-import { foreignProxyLinkOrigins, parseProwlarrBase, urlForLog } from '../utils/prowlarr-url';
+import { foreignProxyLinkOrigins, parseProwlarrBase, sameServerRedirect, urlForLog } from '../utils/prowlarr-url';
+import { MAX_SOURCE_REDIRECT_HOPS } from '../constants/download-source';
 import { fallbackTitles, hasUsableResult, searchQueries } from './prowlarr-query-variations';
 import { newSearchStats, searchErrorMessage, type SearchStats } from '../utils/indexer-search-failures';
 import type { IndexerServerType } from '../utils/indexer-server-type';
@@ -337,16 +338,23 @@ export class ProwlarrService {
   }
 
   /**
-   * Get list of configured indexers
+   * Get list of configured indexers.
+   * `sameServerOnly` (detection and Test): redirects are followed by hand, and only while they
+   * stay on the configured server; a redirect anywhere else sends nothing more and counts as
+   * "answered, not Prowlarr".
    */
-  async getIndexers(options: { timeout?: number } = {}): Promise<Indexer[]> {
+  async getIndexers(options: { timeout?: number; sameServerOnly?: boolean } = {}): Promise<Indexer[]> {
     if (this.newznab) return this.newznab.listIndexers();
     let data: unknown;
     try {
-      const response = options.timeout
-        ? await this.client.get('/indexer', { timeout: options.timeout })
-        : await this.client.get('/indexer');
-      data = response.data;
+      if (options.sameServerOnly) {
+        data = await this.getIndexerListOnServer(options.timeout);
+      } else {
+        const response = options.timeout
+          ? await this.client.get('/indexer', { timeout: options.timeout })
+          : await this.client.get('/indexer');
+        data = response.data;
+      }
     } catch (error) {
       logger.error('Failed to get indexers', { error: error instanceof Error ? error.message : String(error) });
       throw new ProwlarrIndexerListError(axios.isAxiosError(error) && !!error.response);
@@ -356,6 +364,26 @@ export class ProwlarrService {
       throw new ProwlarrIndexerListError(true);
     }
     return data as Indexer[];
+  }
+
+  /** `/indexer` with `maxRedirects: 0`, each redirect rechecked against the configured server */
+  private async getIndexerListOnServer(timeout?: number): Promise<unknown> {
+    const base = parseProwlarrBase(this.baseUrl);
+    let url = '/indexer';
+    for (let hop = 0; ; hop++) {
+      try {
+        const response = await this.client.get(url, { maxRedirects: 0, ...(timeout ? { timeout } : {}) });
+        return response.data;
+      } catch (error) {
+        const reply = axios.isAxiosError(error) ? error.response : undefined;
+        const status = reply?.status;
+        if (!status || status < 300 || status >= 400 || hop >= MAX_SOURCE_REDIRECT_HOPS) throw error;
+        const current = url.startsWith('/') ? `${this.baseUrl}/api/v1${url}` : url;
+        const next = sameServerRedirect(reply?.headers?.location, current, base);
+        if (!next) throw error;
+        url = next;
+      }
+    }
   }
 
   /**
@@ -376,6 +404,7 @@ export class ProwlarrService {
    * Get indexer statistics
    */
   async getStats(): Promise<IndexerStats> {
+    if (this.newznab) throw new Error('Indexer statistics are not available for a Newznab server');
     try {
       const response = await this.client.get('/indexerstats');
       return response.data;
@@ -426,7 +455,7 @@ export class ProwlarrService {
   private async getNewznabRss(backend: NewznabBackend, indexerId: number): Promise<TorrentResult[]> {
     if (indexerId !== 1) return [];
     try {
-      const results = await backend.search(undefined, [this.defaultCategory]);
+      const results = await backend.search(undefined, [this.defaultCategory], DOWNLOAD_CLIENT_TIMEOUT); // as Prowlarr RSS
       logger.info(`RSS feed for indexer ${indexerId} returned ${results.length} results`);
       return results;
     } catch (error) {

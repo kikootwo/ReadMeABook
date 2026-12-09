@@ -26,6 +26,7 @@ vi.mock('@/lib/integrations/prowlarr.service', () => ({
 }));
 vi.mock('@/lib/integrations/newznab.service', () => ({
   NEWZNAB_DETECT_TIMEOUT: 15000,
+  NewznabRedirectError: class extends Error {},
   NewznabBackend: class {
     probeCaps = newznabMock.probeCaps;
     listIndexers = newznabMock.listIndexers;

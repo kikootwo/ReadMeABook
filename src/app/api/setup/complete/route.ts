@@ -18,6 +18,7 @@ import { toSavedIndexerConfig, type IndexerConfigInput } from '@/lib/utils/index
 import { readJsonBody } from '@/lib/utils/request-body';
 import { indexerUrlProblem } from '@/lib/utils/prowlarr-url';
 import { saveSetupIndexerServer } from '@/lib/integrations/indexer-server-config';
+import { detectIndexerServer } from '@/lib/integrations/indexer-server-detect';
 import { resolveSetupCategories, withSetupCategory } from '@/lib/services/setup-download-categories';
 
 const logger = RMABLogger.create('API.Setup.Complete');
@@ -180,6 +181,15 @@ export async function POST(request: NextRequest) {
     const categoryChoices = await resolveSetupCategories(clients);
     if (!categoryChoices.ok) {
       return NextResponse.json({ success: false, error: categoryChoices.error }, { status: 400 });
+    }
+
+    // Indexer server type, before anything is written: no answer means no save (never an untyped list)
+    const indexerServer = await detectIndexerServer(prowlarr.url, prowlarr.api_key);
+    if (!indexerServer.answered) {
+      return NextResponse.json(
+        { success: false, error: 'The indexer server did not answer. Check that it is running, then try again.' },
+        { status: 502 }
+      );
     }
 
     // Create admin user (for Plex mode or ABS + Manual auth)
@@ -433,7 +443,8 @@ export async function POST(request: NextRequest) {
     await saveSetupIndexerServer({
       url: prowlarr.url,
       apiKey: prowlarr.api_key,
-      indexersJson: JSON.stringify(prowlarr.indexers.map((indexer: IndexerConfigInput) => toSavedIndexerConfig(indexer))),
+      indexers: prowlarr.indexers.map((indexer: IndexerConfigInput) => toSavedIndexerConfig(indexer)),
+      detected: indexerServer.serverType,
     });
 
     // Download clients configuration (multi-client support)

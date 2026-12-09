@@ -4,21 +4,30 @@
  *
  * The server type is decided here only, by the server's own probe, and written
  * together with the URL and key in one transaction:
- * - Admin save: probes only when the URL or key changed, or the client asks for a
- *   re-check (`redetect`). A probe with no confirmed answer writes no type and
- *   clears nothing. A confirmed type change clears the saved indexers (Prowlarr
- *   ids mean nothing on a Newznab server, and the reverse).
- * - Setup wizard: probes once; an unconfirmed type is left absent (reads as Prowlarr).
+ * - Admin save: probes when the URL or key changed, the client asks for a re-check
+ *   (`redetect`), or an earlier probe could not confirm the type (the unconfirmed marker).
+ *   A probe with no confirmed answer writes no type, clears nothing and sets the marker;
+ *   a confirmed probe clears it. A confirmed type change clears the saved indexers
+ *   (Prowlarr ids mean nothing on a Newznab server, and the reverse).
+ * - Setup wizard: the route probes before writing anything and refuses to finish when the
+ *   server does not answer; an answered but unconfirmed type is left absent (Prowlarr).
+ *   A Newznab server keeps only indexer 1, as the admin indexers save does.
  */
 
 import { prisma } from '@/lib/db';
 import { getConfigService } from '@/lib/services/config.service';
 import { getEncryptionService } from '@/lib/services/encryption.service';
 import { isSameServiceUrl } from '@/lib/utils/saved-credential';
-import { INDEXER_SERVER_TYPE_KEY, parseServerType, type IndexerServerType } from '@/lib/utils/indexer-server-type';
-import { detectIndexerServerType } from './indexer-server-detect';
+import {
+  INDEXER_SERVER_TYPE_KEY,
+  INDEXER_SERVER_TYPE_UNCONFIRMED_KEY,
+  parseServerType,
+  type IndexerServerType,
+} from '@/lib/utils/indexer-server-type';
+import type { SavedIndexerConfig } from '@/lib/utils/indexer-config';
+import { detectIndexerServer } from './indexer-server-detect';
 
-const CONNECTION_KEYS = ['prowlarr_url', 'prowlarr_api_key', INDEXER_SERVER_TYPE_KEY, 'prowlarr_indexers'];
+const CONNECTION_KEYS = ['prowlarr_url', 'prowlarr_api_key', INDEXER_SERVER_TYPE_KEY, INDEXER_SERVER_TYPE_UNCONFIRMED_KEY, 'prowlarr_indexers'];
 
 interface ConfigWrite {
   key: string;
@@ -64,9 +73,11 @@ export async function saveAdminIndexerServer(input: AdminIndexerServerSave): Pro
   const rawType = await config.get(INDEXER_SERVER_TYPE_KEY);
   const storedType = parseServerType(rawType);
 
-  const probe = !isSameServiceUrl(input.url, savedUrl) || !input.reusedSaved || input.redetect === true;
+  const unconfirmed = (await config.get(INDEXER_SERVER_TYPE_UNCONFIRMED_KEY)) === 'true';
+
+  const probe = unconfirmed || !isSameServiceUrl(input.url, savedUrl) || !input.reusedSaved || input.redetect === true;
   // Detect before writing anything
-  const detected = probe ? await detectIndexerServerType(input.url, input.secret) : undefined;
+  const detected = probe ? (await detectIndexerServer(input.url, input.secret)).serverType : undefined;
 
   const writes: ConfigWrite[] = [{ key: 'prowlarr_url', value: input.url }];
   if (!input.reusedSaved) writes.push({ key: 'prowlarr_api_key', value: input.secret, encrypted: true });
@@ -84,6 +95,8 @@ export async function saveAdminIndexerServer(input: AdminIndexerServerSave): Pro
       indexersCleared = true;
     }
   }
+  if (detected === null && !unconfirmed) writes.push({ key: INDEXER_SERVER_TYPE_UNCONFIRMED_KEY, value: 'true' });
+  if (detected && unconfirmed) writes.push({ key: INDEXER_SERVER_TYPE_UNCONFIRMED_KEY, value: 'false' });
 
   await writeTogether(writes);
   return { serverType, indexersCleared, serverTypeConfirmed: detected !== null };
@@ -92,17 +105,23 @@ export async function saveAdminIndexerServer(input: AdminIndexerServerSave): Pro
 export interface SetupIndexerServerSave {
   url: string;
   apiKey: string;
-  /** Saved indexer list, already in the persisted shape (JSON) */
-  indexersJson: string;
+  /** The chosen indexers, already in the persisted shape */
+  indexers: SavedIndexerConfig[];
+  /** The type the route's probe confirmed (`detectIndexerServer`), or null */
+  detected: IndexerServerType | null;
 }
 
 /** Setup wizard save (POST /api/setup/complete): URL, key, indexers and the detected type */
 export async function saveSetupIndexerServer(input: SetupIndexerServerSave): Promise<IndexerServerType> {
-  const detected = await detectIndexerServerType(input.url, input.apiKey);
+  const { detected } = input;
   const writes: ConfigWrite[] = [
     { key: 'prowlarr_url', value: input.url },
     { key: 'prowlarr_api_key', value: input.apiKey, encrypted: true },
-    { key: 'prowlarr_indexers', value: input.indexersJson },
+    // A Newznab server has one indexer, id 1: other ids are dropped (as PUT /api/admin/settings/prowlarr/indexers does)
+    {
+      key: 'prowlarr_indexers',
+      value: JSON.stringify(detected === 'newznab' ? input.indexers.filter((indexer) => indexer.id === 1) : input.indexers),
+    },
   ];
   if (detected) writes.push({ key: INDEXER_SERVER_TYPE_KEY, value: detected });
   await writeTogether(writes);

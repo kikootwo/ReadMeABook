@@ -18,11 +18,12 @@ export function sanitizeNzbName(title: string): string {
 }
 
 /**
- * Upload name for a Newznab `t=get` link sent without Content-Disposition: the release
- * title + `.nzb` (the link's own path would name every job `api.nzb`). Null otherwise.
+ * Upload name for a Newznab `t=get` link sent without Content-Disposition, on a Newznab
+ * install only: the release title + `.nzb` (the link's own path would name every job
+ * `api.nzb`). Null otherwise, so a Prowlarr install names uploads as it always has.
  */
-export function newznabNzbName(url: string, releaseTitle?: string): string | null {
-  if (!releaseTitle) return null;
+export function newznabNzbName(url: string, releaseTitle?: string, serverType?: IndexerServerType): string | null {
+  if (serverType !== 'newznab' || !releaseTitle) return null;
   let parsed: URL;
   try {
     parsed = new URL(url);

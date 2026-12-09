@@ -23,7 +23,7 @@ vi.mock('@/lib/middleware/auth', () => ({
 vi.mock('@/lib/db', () => ({
   prisma: { configuration: { upsert: upsertMock }, $transaction: async (ops: unknown[]) => Promise.all(ops) },
 }));
-vi.mock('@/lib/integrations/indexer-server-detect', () => ({ detectIndexerServerType: async () => 'prowlarr' }));
+vi.mock('@/lib/integrations/indexer-server-detect', () => ({ detectIndexerServer: async () => ({ serverType: 'prowlarr', answered: true }) }));
 vi.mock('@/lib/services/config.service', () => ({
   getConfigService: () => ({ get: async (key: string) => config.values[key] ?? null, setMany: setManyMock, clearCache: clearCacheMock }),
 }));
