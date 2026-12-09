@@ -288,6 +288,18 @@ describe('metadata tagger', () => {
     expect(execFileMock.mock.calls.slice(-2).map((call) => (call[1] as string[]).at(-1))).toEqual(outputs);
   });
 
+  it('refuses a list of output paths that does not match the files one to one (no shared `${file}.tmp` fallback)', async () => {
+    fsMock.access.mockResolvedValue(undefined);
+    mockExecFileSuccess('done');
+    execFileMock.mockClear();
+
+    await expect(
+      tagMultipleFiles(['/tmp/one.m4a', '/tmp/two.m4a'], { title: 'Book', author: 'Author' }, ['/tmp/.rmab-tag-aaaaaaaaaaaa-00000001.tmp'])
+    ).rejects.toThrow('tagMultipleFiles: 1 output path(s) for 2 file(s)');
+    await expect(tagMultipleFiles(['/tmp/one.m4a'], { title: 'Book', author: 'Author' }, [])).rejects.toThrow('0 output path(s) for 1 file(s)');
+    expect(execFileMock).not.toHaveBeenCalled();
+  });
+
   it('writes the tagged copy to the output path it is given, and removes only that path when ffmpeg fails', async () => {
     fsMock.access.mockResolvedValue(undefined);
     const output = '/downloads/book/.rmab-tag-0123456789ab-89abcdef.tmp';

@@ -377,6 +377,10 @@ export async function tagMultipleFiles(
   outputPaths: string[],
   positions?: Array<DiscTrackTags | undefined>
 ): Promise<TaggingResult[]> {
+  // One output per file: a missing one would fall back to the shared `${file}.tmp`
+  if (outputPaths.length !== filePaths.length) {
+    throw new Error(`tagMultipleFiles: ${outputPaths.length} output path(s) for ${filePaths.length} file(s)`);
+  }
   const results: TaggingResult[] = [];
 
   for (const [i, filePath] of filePaths.entries()) {

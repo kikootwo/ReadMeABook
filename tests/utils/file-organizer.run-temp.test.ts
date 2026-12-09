@@ -134,6 +134,16 @@ function write(file: string, data: string): string {
   return file;
 }
 
+/** Back-date a folder and everything directly in it past the stale age (24 h). */
+function age(dir: string) {
+  const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
+  for (const name of fs.readdirSync(dir)) fs.utimesSync(path.join(dir, name), old, old);
+  fs.utimesSync(dir, old, old);
+}
+
+/** A file where the author folder goes: creating the target folder throws after merge and tagging. */
+const blockAuthorFolder = () => write(path.join(media, 'Author'), 'a file where the author folder goes');
+
 /** One edition: same title, its own narrator, ASIN and job. */
 function organize(source: string, edition: 'A' | 'B') {
   const organizer = new FileOrganizer(media, temp);
@@ -162,7 +172,7 @@ beforeEach(() => {
   mergeState.result = 'success';
   mergeState.extra = null;
   ffmpegOutputs.length = 0;
-  vi.mocked(checkDiskSpace).mockClear();
+  vi.mocked(checkDiskSpace).mockClear().mockImplementation(async () => null);
 });
 
 afterEach(() => {
@@ -231,6 +241,28 @@ describe('two organize runs of the same title at once', () => {
   });
 });
 
+describe('tagged copies beside the download when an import throws', () => {
+  it('a retry after a failed attempt leaves no copy from either attempt', async () => {
+    configState.values.set('metadata_tagging_enabled', 'true');
+    const source = write(path.join(download, 'Book.m4b'), 'original');
+    const blocker = blockAuthorFolder();
+
+    const first = await organize(source, 'A');
+    expect(first.success).toBe(false);
+
+    fs.unlinkSync(blocker);
+    const second = await organize(source, 'A');
+
+    expect(second.success).toBe(true);
+    expect(fs.readFileSync(libraryFile('A'), 'utf8')).toContain('Narrator A');
+    expect(ffmpegOutputs).toHaveLength(2);
+    expect(new Set(ffmpegOutputs).size).toBe(2);
+    expect(ffmpegOutputs.every((out) => path.dirname(out) === download)).toBe(true);
+    expect(fs.readdirSync(download)).toEqual(['Book.m4b']);
+    expect(fs.readFileSync(source, 'utf8')).toBe('original');
+  });
+});
+
 describe("a run's merge folder", () => {
   /** Things in TEMP_DIR that are not this run's: none of them may change. */
   function seedTemp() {
@@ -277,13 +309,20 @@ describe("a run's merge folder", () => {
     expectSeedsUntouched();
   });
 
-  it('is removed when the import throws after the merge (the target folder cannot be created)', async () => {
-    write(path.join(media, 'Author'), 'a file where the author folder goes');
+  it.each([
+    ['after the merge and tagging the merged file', 'success', 1],
+    ['after tagging the unmerged files (the merge failed)', 'failure', 2],
+  ] as const)('is removed when the import throws %s, and no tagged copy is left beside the download', async (_label, outcome, tagged) => {
+    configState.values.set('metadata_tagging_enabled', 'true');
+    mergeState.result = outcome;
+    blockAuthorFolder();
 
     const result = await organize(download, 'A');
 
     expect(result.success).toBe(false);
     expect(mergeState.outputs).toHaveLength(1);
+    expect(ffmpegOutputs).toHaveLength(tagged);
+    expect(fs.readdirSync(download).sort()).toEqual(['Part 1.mp3', 'Part 2.mp3']);
     expect(runDirs()).toEqual([]);
     expectSeedsUntouched();
   });
@@ -331,6 +370,45 @@ describe("a run's merge folder", () => {
     expect(result.success).toBe(true);
     expect(vi.mocked(checkDiskSpace).mock.calls).toEqual([[temp]]);
     expect(fs.readdirSync(path.dirname(libraryFile('A')))).toEqual(['Book.m4b']);
+  });
+
+  it('stale run folders are swept, and a missing TEMP_DIR created, before the disk check reads it', async () => {
+    const stale = path.join(temp, 'merge-old-aaaaaa');
+    write(path.join(stale, 'Book.m4b'), 'left by a cut run');
+    age(stale);
+    const atCheck: Array<{ tempExists: boolean; staleExists: boolean }> = [];
+    vi.mocked(checkDiskSpace).mockImplementation(async () => {
+      atCheck.push({ tempExists: fs.existsSync(temp), staleExists: fs.existsSync(stale) });
+      return null;
+    });
+
+    const swept = await organize(download, 'A');
+    fs.rmSync(temp, { recursive: true, force: true });
+    const created = await organize(download, 'B');
+
+    expect(swept.success).toBe(true);
+    expect(created.success).toBe(true);
+    expect(atCheck).toEqual([
+      { tempExists: true, staleExists: false },
+      { tempExists: true, staleExists: false },
+    ]);
+  });
+
+  it('a TEMP_DIR that cannot be created: the files are imported unmerged, and the disk check is not asked', async () => {
+    fs.rmSync(temp, { recursive: true, force: true });
+    const realMkdir = fsp.mkdir.bind(fsp);
+    vi.spyOn(fsp, 'mkdir').mockImplementation((async (dir: fs.PathLike, options?: fs.MakeDirectoryOptions) => {
+      if (path.resolve(String(dir)) === temp) throw Object.assign(new Error('EACCES: permission denied, mkdir'), { code: 'EACCES' });
+      return realMkdir(dir, options);
+    }) as typeof fsp.mkdir);
+
+    const result = await organize(download, 'A');
+
+    expect(result.success).toBe(true);
+    expect(mergeState.outputs).toEqual([]);
+    expect(checkDiskSpace).not.toHaveBeenCalled();
+    expect(fs.readdirSync(path.dirname(libraryFile('A'))).sort()).toEqual(['Part 1.mp3', 'Part 2.mp3']);
+    expect(result.errors).toContain('Chapter merging error: EACCES: permission denied, mkdir');
   });
 
   it('a folder that cannot be created: the files are imported unmerged', async () => {

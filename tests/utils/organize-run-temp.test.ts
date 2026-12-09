@@ -4,6 +4,7 @@
  */
 
 import * as fs from 'fs';
+import fsp from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +18,9 @@ import { partialNameHash } from '@/lib/utils/copy-file';
 import {
   createMergeRunDir,
   MERGE_RUN_DIR_PATTERN,
+  prepareMergeTempDir,
   removeMergeRunDir,
+  removeTagCopies,
   safeJobId8,
   tagCopyPathFor,
   tagCopyPaths,
@@ -56,12 +59,19 @@ function trySymlink(target: string, link: string, type?: 'dir'): boolean {
 
 const logger = () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() });
 
+/** A run folder as the organizer makes one: TEMP_DIR prepared, then mkdtemp. */
+async function newRunDir(): Promise<string> {
+  await prepareMergeTempDir(temp, 0o775);
+  return createMergeRunDir(temp, 'job');
+}
+
 beforeEach(() => {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rmab-run-temp-unit-')));
   temp = path.join(root, 'tmp');
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -78,10 +88,12 @@ describe('safeJobId8', () => {
   });
 });
 
-describe('createMergeRunDir', () => {
-  it('creates TEMP_DIR when missing and a new folder per call, named for the job', async () => {
-    const a = await createMergeRunDir(temp, 'job-1234567890', 0o775);
-    const b = await createMergeRunDir(temp, 'job-1234567890', 0o775);
+describe('prepareMergeTempDir and createMergeRunDir', () => {
+  it('creates TEMP_DIR when missing, then a new folder per call, named for the job', async () => {
+    await prepareMergeTempDir(temp, 0o775);
+    expect(fs.lstatSync(temp).isDirectory()).toBe(true);
+    const a = await createMergeRunDir(temp, 'job-1234567890');
+    const b = await createMergeRunDir(temp, 'job-1234567890');
 
     expect(a).not.toBe(b);
     for (const dir of [a, b]) {
@@ -116,7 +128,7 @@ describe('createMergeRunDir', () => {
     age(unknownInside);
 
     const log = logger();
-    const runDir = await createMergeRunDir(temp, 'job', 0o775, log as never);
+    await prepareMergeTempDir(temp, 0o775, log as never);
 
     expect(fs.existsSync(stale)).toBe(false);
     expect(fs.readdirSync(fresh)).toEqual(['Book.m4b']);
@@ -125,7 +137,36 @@ describe('createMergeRunDir', () => {
     expect(fs.lstatSync(plainFile).isFile()).toBe(true);
     expect(fs.readdirSync(unknownInside)).toEqual(['notes.txt']);
     expect(log.warn).toHaveBeenCalledWith(`Left merge temp folder ${unknownInside}: it holds files a merge does not write`);
-    expect(fs.existsSync(runDir)).toBe(true);
+  });
+
+  it('all or nothing: a stale run folder holding a known name and one unknown file is left exactly as it was', async () => {
+    const mixed = path.join(temp, 'merge-mix-gggggg');
+    write(path.join(mixed, 'Book.m4b'), 'merged');
+    write(path.join(mixed, 'concat_1700000000000.txt'), 'list');
+    write(path.join(mixed, 'notes.txt'), 'not a merge file');
+    age(mixed);
+    const before = fs.readdirSync(mixed).sort().map((name) => [name, fs.readFileSync(path.join(mixed, name), 'utf8')]);
+
+    const log = logger();
+    await prepareMergeTempDir(temp, 0o775, log as never);
+    await prepareMergeTempDir(temp, 0o775, log as never);
+
+    expect(fs.readdirSync(mixed).sort().map((name) => [name, fs.readFileSync(path.join(mixed, name), 'utf8')])).toEqual(before);
+    // Reported once per process, not on every merge
+    expect(log.warn.mock.calls).toEqual([[`Left merge temp folder ${mixed}: it holds files a merge does not write`]]);
+  });
+
+  it('all or nothing: a symlink named like a merged file keeps a stale run folder whole', async (ctx) => {
+    const outside = write(path.join(root, 'outside', 'Book.m4b'), 'outside');
+    const stale = path.join(temp, 'merge-lnk-hhhhhh');
+    write(path.join(stale, 'Book.m4b'), 'merged');
+    if (!trySymlink(outside, path.join(stale, 'Book.m4b.tmp'))) ctx.skip();
+    age(stale);
+
+    await prepareMergeTempDir(temp, 0o775);
+
+    expect(fs.readdirSync(stale).sort()).toEqual(['Book.m4b', 'Book.m4b.tmp']);
+    expect(fs.readFileSync(outside, 'utf8')).toBe('outside');
   });
 
   it('never follows a symlink named like a run folder', async (ctx) => {
@@ -136,7 +177,7 @@ describe('createMergeRunDir', () => {
     const link = path.join(temp, 'merge-lnk-ffffff');
     if (!trySymlink(target, link, 'dir')) ctx.skip();
 
-    await createMergeRunDir(temp, 'job', 0o775);
+    await newRunDir();
 
     expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
     expect(fs.readFileSync(path.join(target, 'Book.m4b'), 'utf8')).toBe('keep me');
@@ -144,8 +185,34 @@ describe('createMergeRunDir', () => {
 });
 
 describe('removeMergeRunDir', () => {
+  it('a run folder path that holds a plain file: nothing read or removed, a warning', async () => {
+    fs.mkdirSync(temp, { recursive: true });
+    const notAFolder = write(path.join(temp, 'merge-job-abcdef'), 'keep');
+    const log = logger();
+
+    await removeMergeRunDir(temp, notAFolder, 'Book.m4b', log as never);
+
+    expect(fs.readFileSync(notAFolder, 'utf8')).toBe('keep');
+    expect(log.warn.mock.calls).toEqual([[`Not removing ${notAFolder}: not a real folder`]]);
+  });
+
+  it('a run folder path that is a symlink to a folder: its target is never read, a warning', async (ctx) => {
+    const target = path.join(root, 'elsewhere');
+    write(path.join(target, 'Book.m4b'), 'keep me');
+    fs.mkdirSync(temp, { recursive: true });
+    const link = path.join(temp, 'merge-lnk-abcdef');
+    if (!trySymlink(target, link, 'dir')) ctx.skip();
+    const log = logger();
+
+    await removeMergeRunDir(temp, link, 'Book.m4b', log as never);
+
+    expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(fs.readFileSync(path.join(target, 'Book.m4b'), 'utf8')).toBe('keep me');
+    expect(log.warn.mock.calls).toEqual([[`Not removing ${link}: not a real folder`]]);
+  });
+
   it('removes the merged file, its tagged copy, lists and partials, then the folder', async () => {
-    const runDir = await createMergeRunDir(temp, 'job', 0o775);
+    const runDir = await newRunDir();
     write(path.join(runDir, 'Book.m4b'));
     write(path.join(runDir, 'Book.m4b.tmp'));
     write(path.join(runDir, 'chapters_1700000000000.txt'));
@@ -158,7 +225,7 @@ describe('removeMergeRunDir', () => {
   });
 
   it('leaves another name ending in .m4b (only the run\'s own merged name is known)', async () => {
-    const runDir = await createMergeRunDir(temp, 'job', 0o775);
+    const runDir = await newRunDir();
     write(path.join(runDir, 'Other.m4b'));
     const log = logger();
 
@@ -185,12 +252,86 @@ describe('removeMergeRunDir', () => {
   });
 
   it('a folder already gone is not an error', async () => {
-    const runDir = await createMergeRunDir(temp, 'job', 0o775);
+    const runDir = await newRunDir();
     fs.rmdirSync(runDir);
     const log = logger();
 
     await expect(removeMergeRunDir(temp, runDir, 'Book.m4b', log as never)).resolves.toBeUndefined();
     expect(log.warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('an entry removed by another cleanup between readdir and lstat', () => {
+  /** `file` disappears just before lstat reads it for the `onCall`th time. */
+  function vanishBeforeLstat(file: string, onCall: number) {
+    const realLstat = fsp.lstat.bind(fsp);
+    let calls = 0;
+    vi.spyOn(fsp, 'lstat').mockImplementation((async (target: fs.PathLike) => {
+      if (path.resolve(String(target)) === file && ++calls === onCall) fs.rmSync(file, { force: true });
+      return realLstat(target);
+    }) as typeof fsp.lstat);
+  }
+
+  it("this run's folder: still removed, no warning", async () => {
+    const runDir = await newRunDir();
+    const merged = write(path.join(runDir, 'Book.m4b'));
+    write(path.join(runDir, 'Book.m4b.tmp'));
+    vanishBeforeLstat(merged, 1);
+    const log = logger();
+
+    await removeMergeRunDir(temp, runDir, 'Book.m4b', log as never);
+
+    expect(fs.existsSync(runDir)).toBe(false);
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the age check', 1],
+    ['the removal', 2],
+  ])('a stale folder, gone during %s: still removed, no warning', async (_label, onCall) => {
+    const stale = path.join(temp, 'merge-old-aaaaaa');
+    const merged = write(path.join(stale, 'Book.m4b'));
+    write(path.join(stale, 'Book.m4b.tmp'));
+    age(stale);
+    vanishBeforeLstat(merged, onCall);
+    const log = logger();
+
+    await prepareMergeTempDir(temp, 0o775, log as never);
+
+    expect(fs.existsSync(stale)).toBe(false);
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('removeTagCopies', () => {
+  it('removes the given tagged copies: regular files with a tagged-copy name only; one already gone is fine', async () => {
+    const dir = path.join(root, 'dl');
+    const source = write(path.join(dir, 'Book.m4b'), 'original');
+    const copy = write(await tagCopyPathFor(source), 'tagged');
+    const gone = await tagCopyPathFor(source);
+    const otherName = write(path.join(dir, 'Book.m4b.tmp'), 'not a tagged copy');
+    const folder = path.join(dir, `.rmab-tag-${partialNameHash('Book.m4b')}-01234567.tmp`);
+    fs.mkdirSync(folder);
+    const log = logger();
+
+    await removeTagCopies([copy, gone, otherName, source, folder], log as never);
+
+    expect(fs.existsSync(copy)).toBe(false);
+    expect(fs.readdirSync(dir).sort()).toEqual([path.basename(folder), 'Book.m4b', 'Book.m4b.tmp'].sort());
+    expect(fs.readFileSync(source, 'utf8')).toBe('original');
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it('a symlink with a tagged-copy name stays, and so does what it points to', async (ctx) => {
+    const dir = path.join(root, 'dl');
+    const source = write(path.join(dir, 'Book.m4b'), 'original');
+    const link = await tagCopyPathFor(source);
+    if (!trySymlink(source, link)) ctx.skip();
+
+    await removeTagCopies([link]);
+
+    expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(fs.readFileSync(source, 'utf8')).toBe('original');
   });
 });
 

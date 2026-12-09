@@ -21,7 +21,7 @@ import { FILE_PLACEMENT_LABELS, isLinkPlacement, type FilePlacement } from './li
 import type { LinkRefusal } from './link-file';
 import { createdFolders, placeOpf, runLinkPass, undoRefusedImport } from './organize-link-pass';
 import type { OpfOutcome } from './opf-sidecar';
-import { createMergeRunDir, removeMergeRunDir, tagCopyPaths } from './organize-run-temp';
+import { createMergeRunDir, prepareMergeTempDir, removeMergeRunDir, removeTagCopies, tagCopyPaths } from './organize-run-temp';
 
 const moduleLogger = RMABLogger.create('FileOrganizer');
 import {
@@ -166,6 +166,8 @@ export class FileOrganizer {
 
     // This run's own merge folder under TEMP_DIR, removed in the finally below
     let mergeRun: { dir: string; mergedName: string } | null = null;
+    // This run's tagged copies beside the download, removed in the same finally
+    let tagCopies: string[] = [];
     try {
       await logger?.info(`Organizing: ${downloadPath}`);
 
@@ -255,6 +257,8 @@ export class FileOrganizer {
             if (isChapterDownload) {
               // Check disk space: the merged file, the ASIN post-step's full copy (when it has tags to write), and the tagged copy when tagging
               const estimatedSize = (await estimateOutputSize(sourceFilePaths)) * (1 + (freeformLabel ? 1 : 0) + (metadataTaggingEnabled ? 1 : 0));
+              // TEMP_DIR exists and holds no stale run folders before the check reads it
+              await prepareMergeTempDir(this.tempDir, this.dirMode, logger);
               const availableSpace = await checkDiskSpace(this.tempDir);
 
               if (availableSpace !== null && availableSpace < estimatedSize) {
@@ -278,7 +282,7 @@ export class FileOrganizer {
                     '.m4b',
                     metadataTaggingEnabled ? MAX_COMPONENT_BYTES - TAG_TEMP_SUFFIX.length : MAX_COMPONENT_BYTES,
                   );
-                  mergeRun = { dir: await createMergeRunDir(this.tempDir, loggerConfig?.jobId, this.dirMode, logger), mergedName: outputFilename };
+                  mergeRun = { dir: await createMergeRunDir(this.tempDir, loggerConfig?.jobId, logger), mergedName: outputFilename };
                   const outputPath = path.join(mergeRun.dir, outputFilename);
 
                   // Perform merge
@@ -368,6 +372,7 @@ export class FileOrganizer {
             };
             // A multi-disc layout's files also get their disc and track (merged files never do); each copy gets a name of this run's own
             const outputPaths = await tagCopyPaths(sourceFilePaths, tempMergedFile);
+            tagCopies = outputPaths.filter((_, i) => sourceFilePaths[i] !== tempMergedFile);
             const taggingResults = await (discImport
               ? tagMultipleFiles(sourceFilePaths, tagValues, outputPaths, audioFiles.map((f) => discImport.tags.get(f)))
               : tagMultipleFiles(sourceFilePaths, tagValues, outputPaths));
@@ -611,6 +616,7 @@ export class FileOrganizer {
       return result;
     } finally {
       if (mergeRun) await removeMergeRunDir(this.tempDir, mergeRun.dir, mergeRun.mergedName, logger);
+      await removeTagCopies(tagCopies, logger);
     }
   }
 
