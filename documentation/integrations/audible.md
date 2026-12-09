@@ -236,6 +236,10 @@ Discovery views (search, author books, series detail) collapse duplicate Audible
 ### Read Paths
 - **`collapseByExistingWorks()`** — view-level collapse (this section).
 - **`getSiblingAsins()`** — library availability matching (`audiobook-matcher.ts`, incl. `getAvailableAsins()` for "hide available"), request-creation duplicate prevention (`request-creator.service.ts`), watched-list owned check, ignored-audiobook expansion. Returns sibling ASINs grouped by input ASIN. A wrong link here hides a book everywhere, which is why persisting needs settled positions.
+- **Collapsed-card editions** (`src/lib/utils/collapsed-card-editions.ts`): owned check in the five dedup call sites reads the view's own `DedupGroup.allAsins`, not the works table: a card is owned when any edition merged into it (or a works sibling of one) is in the library. Covers display-only groups (`persistable: false`) and groups whose background persist has not landed.
+  - Catalog (series, search, author routes): `enrichAudiobooksWithMatches(books, userId, editionsByCard(groups))` → `markOwnedViaEditions()`: `isAvailable` + `plexGuid` follow the library item; the card keeps the representative's ASIN and data. Best-effort (error = unchanged).
+  - Watched series/authors: `dedupeAndPersist()` returns `groups`; `getOwnedAsins(withEditionAsins(...))` + `isCardOwned()` skip the representative when another merged edition is owned.
+  - Not used by `request-creator.service.ts` (ASIN + works siblings only) or the non-dedup views (popular, new releases, categories).
 
 ### Narrator Capture in HTML Scrapers
 - HTML scrapers (`audible-series.ts`, the two `parse*Items` parsers in `audible.service.ts`) capture **all** narrator anchors via `extractAllNarrators()` (`src/lib/utils/extract-narrator.ts`). Multi-narrator productions render each name as its own `<a href="?searchNarrator=...">` link; capturing only the first (prior bug) made co-narrated audiobooks fail to dedup. Order is not significant — `normalizeNarrator()` sorts before comparison.

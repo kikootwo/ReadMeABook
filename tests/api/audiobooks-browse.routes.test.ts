@@ -63,7 +63,7 @@ describe('Audiobooks browse routes', () => {
     const payload = await response.json();
 
     expect(payload.success).toBe(true);
-    expect(enrichMock).toHaveBeenCalledWith([{ asin: 'ASIN', title: 'Title', author: 'Author' }], 'user-1');
+    expect(enrichMock).toHaveBeenCalledWith([{ asin: 'ASIN', title: 'Title', author: 'Author' }], 'user-1', new Map());
   });
 
   it('returns 400 for invalid popular pagination', async () => {
