@@ -14,6 +14,7 @@ import { scrapeSeriesPage } from '@/lib/integrations/audible-series';
 import { createRequestForUser } from '@/lib/services/request-creator.service';
 import { getSiblingAsins } from '@/lib/services/works.service';
 import { booksForWatch, delay, healDedupeAndPersist, scanAuthorLegs } from '@/lib/services/watched-lists-releases';
+import { editionsByCard, isCardOwned, withEditionAsins, type CardEditions } from '@/lib/utils/collapsed-card-editions';
 import { RMABLogger } from '@/lib/utils/logger';
 import { SYNC_USER_SELECT, withoutDeletedUsers } from '@/lib/utils/deleted-user-skip';
 
@@ -184,14 +185,15 @@ async function processSeriesForUsers(
   }
 
   // Heal wrongly linked volumes, then deduplicate (dedup groups are persisted fire-and-forget)
-  const dedupedBooks = (await healDedupeAndPersist(allBooks, { seriesAsin })).books;
+  const deduped = await healDedupeAndPersist(allBooks, { seriesAsin });
 
   // For each user watching this series, create requests (new-only watches: released since their cutoff)
   for (const subscription of subscriptions) {
     await createRequestsForUser(
       subscription.user.id,
       subscription.user.plexUsername,
-      booksForWatch(dedupedBooks, subscription, `"${title}" for ${subscription.user.plexUsername}`, stats, log),
+      booksForWatch(deduped.books, subscription, `"${title}" for ${subscription.user.plexUsername}`, stats, log),
+      editionsByCard(deduped.groups),
       log,
       stats
     );
@@ -287,6 +289,7 @@ async function processAuthorForUsers(
       subscription.user.id,
       subscription.user.plexUsername,
       booksForWatch(scan.booksFor(subscription), subscription, `"${authorName}" for ${subscription.user.plexUsername}`, stats, log),
+      editionsByCard(scan.groupsFor(subscription)),
       log,
       stats
     );
@@ -309,6 +312,7 @@ async function createRequestsForUser(
   userId: string,
   username: string,
   books: AudibleAudiobook[],
+  editions: CardEditions,
   log: ReturnType<typeof RMABLogger.forJob> | ReturnType<typeof RMABLogger.create>,
   stats: WatchedListsSyncStats
 ): Promise<void> {
@@ -316,12 +320,12 @@ async function createRequestsForUser(
   const booksWithAsin = books.filter(b => b.asin);
   if (booksWithAsin.length === 0) return;
 
-  // Batch check: which ASINs are already in library (direct + sibling expansion)
-  const ownedAsins = await getOwnedAsins(booksWithAsin.map(b => b.asin));
+  // Batch check: which ASINs are already in library (direct + sibling expansion), editions merged into a card included
+  const ownedAsins = await getOwnedAsins(withEditionAsins(booksWithAsin.map(b => b.asin), editions));
 
   for (const book of booksWithAsin) {
-    // Skip if user already owns this (direct or via sibling ASIN)
-    if (ownedAsins.has(book.asin)) {
+    // Skip if user already owns this (direct, via sibling ASIN, or via an edition merged into the card)
+    if (isCardOwned(book.asin, ownedAsins, editions)) {
       stats.skippedOwned++;
       continue;
     }

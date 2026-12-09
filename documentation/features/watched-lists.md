@@ -36,7 +36,7 @@ Series routes are identical with `seriesAsin`, `seriesTitle`, response key `seri
   - An author with only entire-catalog watchers gets exactly the old scan. A mixed group gets both scans, each watcher fed from its own, unless the relevance scan read the whole catalog (Audible reported no more pages within the cap): then the new-only watchers are fed from it (`booksForWatch` applies each cutoff) and no newest-first call is made.
   - The two scans never write the works table concurrently: the new-only list is healed and persisted (`healDedupeAndPersist`) only after the entire list's groups are written.
 - Before dedup, both paths run `healDedupeAndPersist()`: series positions filled (series only) and wrongly linked volumes detached (#599), awaited so the owned check sees the split. Volumes hidden by an old false merge are then requested like any other missing book.
-- Owned check: library ASIN + works-table siblings. Then `createRequestForUser` (cancelled requests never replaced; failures back off: [release-blocklist.md](../admin-features/release-blocklist.md#automatic-re-requests-409)).
+- Owned check: library ASIN + works-table siblings, for the card's ASIN and every edition dedup merged into it (`collapsed-card-editions.ts`; no wait for the background persist). Then `createRequestForUser` (cancelled requests never replaced; failures back off: [release-blocklist.md](../admin-features/release-blocklist.md#automatic-re-requests-409)).
 - Stats: `seriesChecked, authorsChecked, booksFound, requestsCreated, skippedOwned, skippedExisting, skippedBeforeCutoff, errors`.
 
 ## New Releases Only: Cutoff Rules

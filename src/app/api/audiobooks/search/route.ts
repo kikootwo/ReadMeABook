@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAudibleService } from '@/lib/integrations/audible.service';
 import { enrichAudiobooksWithMatches } from '@/lib/utils/audiobook-matcher';
 import { deduplicateAndCollectGroups } from '@/lib/utils/deduplicate-audiobooks';
+import { editionsByCard } from '@/lib/utils/collapsed-card-editions';
 import { persistDedupGroups, collapseByExistingWorks } from '@/lib/services/works.service';
 import { detachVetoedAsins } from '@/lib/services/works-heal';
 import { getOptionalAuthUser } from '@/lib/middleware/auth';
@@ -55,7 +56,7 @@ export async function GET(request: NextRequest) {
     const collapsedResults = await collapseByExistingWorks(dedupedResults);
 
     // Enrich search results with availability and request status information
-    const enrichedResults = await enrichAudiobooksWithMatches(collapsedResults, userId);
+    const enrichedResults = await enrichAudiobooksWithMatches(collapsedResults, userId, editionsByCard(groups));
 
     // Annotate with per-user ignore status
     const annotatedResults = await annotateWithIgnoreStatus(enrichedResults, userId);
