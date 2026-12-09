@@ -4,13 +4,14 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Settings } from '@/app/admin/settings/lib/types';
 
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/utils/api', () => ({ fetchWithAuth: fetchWithAuthMock }));
 
 const json = (body: unknown, ok = true, status = 200) => ({ ok, status, json: async () => body });
 const settingsWith = (prowlarr: Record<string, unknown>) =>
-  ({ prowlarr: { url: 'http://hydra.invalid:5076', apiKey: '••••••••', serverType: 'prowlarr', ...prowlarr }, indexerOptions: { skipUnreleased: true } }) as any;
+  ({ prowlarr: { url: 'http://hydra.invalid:5076', apiKey: '••••••••', serverType: 'prowlarr', ...prowlarr }, indexerOptions: { skipUnreleased: true } }) as unknown as Settings;
 const NO_INDEXERS = { indexerPlan: { saveIndexers: false, allowEmpty: false, saveFlags: false } };
 const UNCONFIRMED = 'Settings saved, but the server did not answer, so its type was not checked. Test the connection, then save again.';
 

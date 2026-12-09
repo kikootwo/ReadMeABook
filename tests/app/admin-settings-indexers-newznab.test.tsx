@@ -8,6 +8,7 @@
 import React, { useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SavedIndexerConfig, Settings } from '@/app/admin/settings/lib/types';
 
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/utils/api', () => ({ fetchWithAuth: fetchWithAuthMock }));
@@ -26,18 +27,18 @@ function route(testBody: unknown, clients: unknown[]) {
   });
 }
 
-const latest: { settings?: any; cleared: number } = { cleared: 0 };
+const latest: { settings?: Settings; cleared: number } = { cleared: 0 };
 
-async function renderTab(opts: { serverType?: 'prowlarr' | 'newznab'; indexersLoaded?: boolean; indexers?: any[] } = {}) {
+async function renderTab(opts: { serverType?: 'prowlarr' | 'newznab'; indexersLoaded?: boolean; indexers?: SavedIndexerConfig[] } = {}) {
   const { IndexersTab } = await import('@/app/admin/settings/tabs/IndexersTab/IndexersTab');
   const original = {
     prowlarr: { url: 'http://old-host.invalid:9696', apiKey: '••••••••', serverType: opts.serverType ?? 'prowlarr' },
     indexerOptions: { skipUnreleased: true },
-  } as any;
+  } as unknown as Settings;
 
   function Harness() {
     const [settings, setSettings] = useState(original);
-    const [indexers, setIndexers] = useState<any[]>(opts.indexers ?? [savedIndexer]);
+    const [indexers, setIndexers] = useState<SavedIndexerConfig[]>(opts.indexers ?? [savedIndexer]);
     latest.settings = settings;
     return (
       <IndexersTab
@@ -88,7 +89,7 @@ describe('Indexers tab with a Newznab server', () => {
         'Connected to a Newznab server (Invented Hydra), Usenet only. Found 1 indexer. Searches find nothing until a Usenet client (SABnzbd or NZBGet) is added under Download Client'
       )
     ).toBeInTheDocument();
-    expect(latest.settings.prowlarr.redetect).toBe(true);
+    expect(latest.settings!.prowlarr.redetect).toBe(true);
   });
 
   it('leaves the Usenet line out when an enabled Usenet client exists', async () => {
@@ -107,7 +108,7 @@ describe('Indexers tab with a Newznab server', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Keep saved indexers' }));
     expect(await screen.findByText(/The server type changed, so the configured indexers were removed/)).toBeInTheDocument();
     expect(latest.cleared).toBe(1);
-    expect(latest.settings.prowlarr.redetect).toBe(true);
+    expect(latest.settings!.prowlarr.redetect).toBe(true);
   });
 
   it('keeps the list and asks for no re-check when the test finds the saved type', async () => {
@@ -116,7 +117,7 @@ describe('Indexers tab with a Newznab server', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Test Connection' }));
     expect(await screen.findByText('Connected to Prowlarr. Found 1 indexers')).toBeInTheDocument();
     expect(latest.cleared).toBe(0);
-    expect('redetect' in latest.settings.prowlarr && latest.settings.prowlarr.redetect !== undefined).toBe(false);
+    expect('redetect' in latest.settings!.prowlarr && latest.settings!.prowlarr.redetect !== undefined).toBe(false);
     expect(fetchWithAuthMock).not.toHaveBeenCalledWith('/api/admin/settings/download-clients');
   });
 
@@ -126,7 +127,7 @@ describe('Indexers tab with a Newznab server', () => {
     changeUrl('http://hydra.invalid:5076');
     fireEvent.click(screen.getByRole('button', { name: 'Test Connection' }));
     await screen.findByText(/Connected to a Newznab server/);
-    await waitFor(() => expect(latest.settings.prowlarr.redetect).toBe(true));
+    await waitFor(() => expect(latest.settings!.prowlarr.redetect).toBe(true));
 
     // The admin adds the Newznab indexer, then points the URL back at Prowlarr
     fireEvent.click(screen.getByRole('button', { name: 'Fetch Indexers' }));
@@ -135,6 +136,6 @@ describe('Indexers tab with a Newznab server', () => {
     changeUrl('http://old-host.invalid:9696');
     fireEvent.click(screen.getByRole('button', { name: 'Test Connection' }));
     await screen.findByText('Connected to Prowlarr. Found 1 indexers');
-    expect(latest.settings.prowlarr.redetect).toBeUndefined();
+    expect(latest.settings!.prowlarr.redetect).toBeUndefined();
   });
 });
