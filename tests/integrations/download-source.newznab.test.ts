@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const axiosMock = vi.hoisted(() => ({
   get: vi.fn(),
-  isAxiosError: (error: any) => !!error?.isAxiosError,
+  isAxiosError: (error: unknown) => !!(error as { isAxiosError?: boolean } | null)?.isAxiosError,
 }));
 vi.mock('axios', () => ({ default: axiosMock, ...axiosMock }));
 vi.mock('@/lib/utils/logger', () => {

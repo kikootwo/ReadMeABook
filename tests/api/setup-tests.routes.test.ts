@@ -64,24 +64,8 @@ vi.mock('@/lib/integrations/transmission.service', () => ({
   },
 }));
 
-const newznabMock = vi.hoisted(() => ({ probeCaps: vi.fn(), listIndexers: vi.fn() }));
-vi.mock('@/lib/integrations/newznab.service', () => ({
-  NEWZNAB_DETECT_TIMEOUT: 15000,
-  NewznabBackend: class {
-    probeCaps = newznabMock.probeCaps;
-    listIndexers = newznabMock.listIndexers;
-  },
-}));
-vi.mock('@/lib/integrations/prowlarr.service', () => ({
-  ProwlarrIndexerListError: class extends Error {
-    constructor(readonly answered: boolean) {
-      super('Failed to get indexers from Prowlarr');
-    }
-  },
-  ProwlarrService: class {
-    constructor() {}
-    getIndexers = prowlarrMock.getIndexers;
-  },
+vi.mock('@/lib/integrations/indexer-server-detect', () => ({ // Prowlarr path; Newznab: indexer-server-test.routes.test.ts
+  testIndexerServer: async () => ({ serverType: 'prowlarr', indexers: await prowlarrMock.getIndexers() }),
 }));
 
 vi.mock('openid-client', () => ({
@@ -290,52 +274,7 @@ describe('Setup test routes', () => {
     const response = await POST({ json: vi.fn().mockResolvedValue({ url: 'http://prowlarr', apiKey: 'key' }) } as any);
     const payload = await response.json();
 
-    expect(payload.success).toBe(true);
-    expect(payload.serverType).toBe('prowlarr');
-    expect(payload.indexerCount).toBe(1);
-  });
-
-  it('reports a Newznab server with its one indexer when the address answers caps', async () => {
-    const { ProwlarrIndexerListError } = await import('@/lib/integrations/prowlarr.service');
-    prowlarrMock.getIndexers.mockRejectedValueOnce(new ProwlarrIndexerListError(true));
-    newznabMock.probeCaps.mockResolvedValueOnce({ title: 'Test Hydra' });
-    newznabMock.listIndexers.mockResolvedValueOnce([
-      { id: 1, name: 'Test Hydra', enable: true, protocol: 'usenet', priority: 25, capabilities: { supportsRss: true } },
-    ]);
-
-    const { POST } = await import('@/app/api/setup/test-prowlarr/route');
-    const response = await POST({ json: vi.fn().mockResolvedValue({ url: 'http://hydra.test:5076', apiKey: 'key-123' }) } as any);
-    const payload = await response.json();
-
-    expect(payload).toEqual({
-      success: true,
-      serverType: 'newznab',
-      serverName: 'Test Hydra',
-      indexerCount: 1,
-      totalIndexers: 1,
-      indexers: [{ id: 1, name: 'Test Hydra', protocol: 'usenet', supportsRss: true }],
-    });
-  });
-
-  it('keeps the Prowlarr error text when the address answers but is no Newznab server', async () => {
-    const { ProwlarrIndexerListError } = await import('@/lib/integrations/prowlarr.service');
-    prowlarrMock.getIndexers.mockRejectedValueOnce(new ProwlarrIndexerListError(true));
-    newznabMock.probeCaps.mockResolvedValueOnce(null);
-
-    const { POST } = await import('@/app/api/setup/test-prowlarr/route');
-    const response = await POST({ json: vi.fn().mockResolvedValue({ url: 'http://prowlarr.test:9696', apiKey: 'key-123' }) } as any);
-    const payload = await response.json();
-
-    expect(response.status).toBe(500);
-    expect(payload.error).toBe('Failed to get indexers from Prowlarr');
-    expect(newznabMock.listIndexers).not.toHaveBeenCalled();
-  });
-
-  it('refuses a URL with a query or a fragment', async () => {
-    const { POST } = await import('@/app/api/setup/test-prowlarr/route');
-    const response = await POST({ json: vi.fn().mockResolvedValue({ url: 'http://hydra.test:5076/?x=1', apiKey: 'key-123' }) } as any);
-    expect(response.status).toBe(400);
-    expect(prowlarrMock.getIndexers).not.toHaveBeenCalled();
+    expect(payload).toMatchObject({ success: true, serverType: 'prowlarr', indexerCount: 1 });
   });
 
   it('validates OIDC issuer discovery', async () => {

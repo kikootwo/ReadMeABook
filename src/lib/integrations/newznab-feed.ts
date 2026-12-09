@@ -16,6 +16,10 @@ import { newznabGetLink, stripApiKey, type ProwlarrBase } from '../utils/prowlar
 
 const logger = RMABLogger.create('IndexerFeed');
 
+/** A node of parsed XML: fast-xml-parser output has no static shape */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type XmlNode = any;
+
 export interface FeedError {
   code: string;
   description: string;
@@ -95,7 +99,7 @@ export function releaseIdOf(link: string, guid: string, guidAttr: string): strin
   return idParamOf(link) || idParamOf(guid) || guidAttr.trim() || lastSegmentOf(guid);
 }
 
-function parseXml(xml: string, keepText: boolean): any {
+function parseXml(xml: string, keepText: boolean): XmlNode {
   const parser = new XMLParser({
     ignoreAttributes: false,
     attributeNamePrefix: '@_',
@@ -110,13 +114,13 @@ function parseXml(xml: string, keepText: boolean): any {
 }
 
 /** Prowlarr RSS items, exactly as getRssFeed has always built them */
-function prowlarrItems(items: any[], indexerId: number): TorrentResult[] {
+function prowlarrItems(items: XmlNode[], indexerId: number): TorrentResult[] {
   const results: TorrentResult[] = [];
   for (const item of items) {
     if (!item) continue;
     try {
       const attrs = Array.isArray(item['torznab:attr']) ? item['torznab:attr'] : [item['torznab:attr']];
-      const getAttr = (name: string) => attrs.find((a: any) => a?.['@_name'] === name)?.['@_value'];
+      const getAttr = (name: string) => attrs.find((a: XmlNode) => a?.['@_name'] === name)?.['@_value'];
       const seeders = parseInt(getAttr('seeders') || '0', 10);
       const peers = parseInt(getAttr('peers') || '0', 10);
       const leechers = Math.max(0, peers - seeders);
@@ -150,12 +154,12 @@ function prowlarrItems(items: any[], indexerId: number): TorrentResult[] {
 }
 
 /** Newznab items: text values, links rebuilt from the configured server, the feed's link never kept */
-function newznabItems(items: any[], options: Extract<FeedOptions, { mode: 'newznab' }>): TorrentResult[] {
+function newznabItems(items: XmlNode[], options: Extract<FeedOptions, { mode: 'newznab' }>): TorrentResult[] {
   const results: TorrentResult[] = [];
   for (const item of items) {
     if (!item || typeof item !== 'object') continue;
     const attrs = [...asArray(item['newznab:attr']), ...asArray(item['torznab:attr'])];
-    const getAttr = (name: string) => textOf(attrs.find((a: any) => a?.['@_name'] === name)?.['@_value']);
+    const getAttr = (name: string) => textOf(attrs.find((a: XmlNode) => a?.['@_name'] === name)?.['@_value']);
     const title = textOf(item.title);
     const guid = textOf(item.guid);
     const id = releaseIdOf(textOf(item.link), guid, getAttr('guid'));

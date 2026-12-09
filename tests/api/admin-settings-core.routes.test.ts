@@ -37,13 +37,8 @@ const downloadClientManagerMock = vi.hoisted(() => ({
   testConnection: vi.fn(),
 }));
 
-vi.mock('@/lib/db', () => ({
-  prisma: prismaMock,
-}));
-
-vi.mock('@/lib/integrations/indexer-server-detect', () => ({
-  detectIndexerServerType: vi.fn(async () => 'prowlarr'),
-}));
+vi.mock('@/lib/db', () => ({ prisma: prismaMock }));
+vi.mock('@/lib/integrations/indexer-server-detect', () => ({ detectIndexerServerType: vi.fn(async () => 'prowlarr') }));
 
 vi.mock('@/lib/middleware/auth', () => ({
   requireAuth: requireAuthMock,

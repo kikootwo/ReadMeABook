@@ -8,7 +8,7 @@ import { RMABLogger } from '@/lib/utils/logger';
 
 const axiosMock = vi.hoisted(() => ({
   get: vi.fn(),
-  isAxiosError: (error: any) => !!error?.isAxiosError,
+  isAxiosError: (error: unknown) => !!(error as { isAxiosError?: boolean } | null)?.isAxiosError,
 }));
 vi.mock('axios', () => ({ default: axiosMock, ...axiosMock }));
 

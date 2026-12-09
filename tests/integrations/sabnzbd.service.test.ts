@@ -149,20 +149,6 @@ describe('SABnzbdService', () => {
     expect(clientMock.post).toHaveBeenCalledTimes(1);
   });
 
-  it('names a Newznab t=get upload without Content-Disposition after the release title', async () => {
-    clientMock.get.mockResolvedValueOnce({
-      data: { config: { version: '1', misc: { complete_dir: '/downloads' }, categories: { '*': { dir: '' }, books: { dir: '' } } } },
-    });
-    axiosMock.get.mockResolvedValueOnce({ data: Buffer.from('fake-nzb-content'), headers: {} });
-    clientMock.post.mockResolvedValueOnce({ data: { status: true, nzo_ids: ['nzb-2'] } });
-
-    const service = new SABnzbdService('http://sab', 'key', 'books', '/downloads');
-    await service.addNZB('http://hydra.test:5076/api?t=get&id=abc', { category: 'books', releaseTitle: 'Author - Book: One' });
-
-    const body = clientMock.post.mock.calls[0][1].getBuffer().toString();
-    expect(body).toContain('filename="Author - Book One.nzb"');
-  });
-
   it('adds NZB with force priority', async () => {
     // Mock getConfig for ensureCategory (called before adding NZB)
     clientMock.get

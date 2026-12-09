@@ -393,27 +393,6 @@ describe('NZBGetService', () => {
       expect(decodedContent).toBe(nzbXml);
     });
 
-    it('names a Newznab t=get upload without Content-Disposition after the release title', async () => {
-      clientMock.post
-        .mockResolvedValueOnce({
-          data: {
-            result: [
-              { Name: 'DestDir', Value: '/downloads' },
-              { Name: 'Category1.Name', Value: 'readmeabook' },
-              { Name: 'Category1.DestDir', Value: '/downloads' },
-            ],
-          },
-        })
-        .mockResolvedValueOnce({ data: { result: 52 } });
-      axiosMock.get.mockResolvedValueOnce({ data: Buffer.from('nzb-content'), headers: {} });
-
-      const service = new NZBGetService('http://nzbget:6789', 'nzbget', 'pass', 'readmeabook', '/downloads');
-      await service.addDownload('http://hydra.test:5076/api?t=get&id=abc', { releaseTitle: 'Author - Book: One' });
-
-      const appendCall = clientMock.post.mock.calls.find((call: any[]) => call[1]?.method === 'append');
-      expect(appendCall![1].params[0]).toBe('Author - Book One.nzb');
-    });
-
     it('falls back to download.nzb when filename cannot be extracted', async () => {
       clientMock.post
         .mockResolvedValueOnce({

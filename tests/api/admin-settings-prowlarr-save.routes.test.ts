@@ -6,8 +6,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const MASK = '••••••••';
+interface Upsert { where: { key: string }; update: { value: string } }
 const config = vi.hoisted(() => ({ values: {} as Record<string, string | null> }));
-const upsertMock = vi.hoisted(() => vi.fn((args: any) => ({ op: args })));
+const upsertMock = vi.hoisted(() => vi.fn((args: Upsert) => ({ op: args })));
 const transactionMock = vi.hoisted(() => vi.fn(async (ops: unknown[]) => ops));
 const clearCacheMock = vi.hoisted(() => vi.fn());
 const detectMock = vi.hoisted(() => vi.fn());
@@ -27,8 +28,8 @@ vi.mock('@/lib/services/encryption.service', () => ({
 vi.mock('@/lib/integrations/indexer-server-detect', () => ({ detectIndexerServerType: detectMock }));
 vi.mock('@/lib/integrations/prowlarr.service', () => ({ invalidateProwlarrService: invalidateMock }));
 
-const json = (body: unknown) => ({ json: async () => body }) as any;
-const written = () => Object.fromEntries(upsertMock.mock.calls.map(([args]: any[]) => [args.where.key, args.update.value]));
+const json = (body: unknown) => ({ json: async () => body }) as never;
+const written = () => Object.fromEntries(upsertMock.mock.calls.map(([args]) => [args.where.key, args.update.value]));
 
 async function save(body: Record<string, unknown>) {
   const { PUT } = await import('@/app/api/admin/settings/prowlarr/route');

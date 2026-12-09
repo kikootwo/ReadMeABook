@@ -9,7 +9,7 @@ const clientMock = vi.hoisted(() => ({ get: vi.fn(), interceptors: { request: { 
 const axiosMock = vi.hoisted(() => ({
   create: vi.fn(() => clientMock),
   get: vi.fn(),
-  isAxiosError: (error: any) => !!error?.isAxiosError,
+  isAxiosError: (error: unknown) => !!(error as { isAxiosError?: boolean } | null)?.isAxiosError,
 }));
 vi.mock('axios', () => ({ default: axiosMock, ...axiosMock }));
 

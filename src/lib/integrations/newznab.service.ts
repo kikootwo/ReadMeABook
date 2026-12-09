@@ -14,7 +14,7 @@ import { RMAB_USER_AGENT } from '../utils/user-agent';
 import { RMABLogger } from '../utils/logger';
 import { PROWLARR_SEARCH_TIMEOUT } from '../constants/download-timeouts';
 import { newznabApiPath, parseProwlarrBase, stripApiKey, urlForLog, type ProwlarrBase } from '../utils/prowlarr-url';
-import { parseFeed, type ParsedFeed } from './newznab-feed';
+import { parseFeed, type ParsedFeed, type XmlNode } from './newznab-feed';
 import type { TorrentResult } from '../utils/ranking-algorithm';
 import type { Indexer } from './prowlarr.service';
 
@@ -89,7 +89,7 @@ export class NewznabBackend {
   /** `t=caps`: the server's title when the reply is a caps document, null when it answered something else */
   async probeCaps(timeout = NEWZNAB_DETECT_TIMEOUT): Promise<{ title: string | null } | null> {
     const body = await this.request({ t: 'caps' }, timeout);
-    let caps: any;
+    let caps: XmlNode;
     try {
       caps = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_', parseTagValue: false }).parse(body)?.caps;
     } catch {
