@@ -39,6 +39,9 @@ vi.mock('@/lib/services/scheduler.service', () => ({
   getSchedulerService: () => ({ enableJob: vi.fn() }),
 }));
 
+const detectMock = vi.hoisted(() => vi.fn(async () => 'prowlarr' as 'prowlarr' | 'newznab' | null));
+vi.mock('@/lib/integrations/indexer-server-detect', () => ({ detectIndexerServerType: detectMock }));
+
 describe('Setup routes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -124,6 +127,50 @@ describe('Setup routes', () => {
 
     const call = prismaMock.configuration.upsert.mock.calls.find(([arg]: any[]) => arg.where.key === 'prowlarr_indexers');
     expect(JSON.parse(call![0].create.value)).toEqual([torrent]);
+  });
+
+  describe('indexer server type', () => {
+    const complete = async (url: string) => {
+      bcryptMock.hash.mockResolvedValue('hashed');
+      prismaMock.user.create.mockResolvedValue({
+        id: 'admin-1', plexId: 'local-admin', plexUsername: 'admin', plexEmail: null, role: 'admin', avatarUrl: null,
+      });
+      prismaMock.configuration.upsert.mockResolvedValue({});
+      prismaMock.scheduledJob.updateMany.mockResolvedValue({ count: 1 });
+      prismaMock.bookDateConfig.findFirst.mockResolvedValue(null);
+      const { POST } = await import('@/app/api/setup/complete/route');
+      return POST({
+        json: vi.fn().mockResolvedValue({
+          backendMode: 'plex',
+          admin: { username: 'admin', password: 'pass' },
+          plex: { url: 'http://plex', token: 'token', audiobook_library_id: 'lib', machine_identifier: 'machine' },
+          prowlarr: { url, api_key: 'key-123', indexers: [{ id: 1, name: 'Test Hydra', protocol: 'usenet', priority: 10 }] },
+          downloadClient: { type: 'qbittorrent', url: 'http://qbt', username: 'u', password: 'p' },
+          paths: { download_dir: '/downloads', media_dir: '/media' },
+        }),
+      } as any);
+    };
+    const typeWrite = () => prismaMock.configuration.upsert.mock.calls.find(([arg]: any[]) => arg.where.key === 'prowlarr_server_type');
+
+    it('stores the detected server type with the URL, key and indexers', async () => {
+      detectMock.mockResolvedValueOnce('newznab');
+      await complete('http://hydra.test:5076');
+      expect(detectMock).toHaveBeenCalledWith('http://hydra.test:5076', 'key-123');
+      expect(typeWrite()![0].create.value).toBe('newznab');
+    });
+
+    it('leaves the type absent (Prowlarr) when the server did not answer', async () => {
+      detectMock.mockResolvedValueOnce(null);
+      await complete('http://hydra.test:5076');
+      expect(typeWrite()).toBeUndefined();
+      expect(prismaMock.configuration.upsert.mock.calls.some(([arg]: any[]) => arg.where.key === 'prowlarr_url')).toBe(true);
+    });
+
+    it('refuses a URL with a query or a fragment', async () => {
+      const response = await complete('http://hydra.test:5076/?x=1');
+      expect(response.status).toBe(400);
+      expect(detectMock).not.toHaveBeenCalled();
+    });
   });
 
   it('completes setup for Audiobookshelf with both auth methods', async () => {
