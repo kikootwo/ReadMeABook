@@ -115,7 +115,7 @@ export async function handleSab(state, req, res, url, recordEntry) {
     case 'addfile': {
       const file = files.find((f) => f.name === 'nzbfile' || f.name === 'name');
       if (!file) return sendJson(res, 200, { status: false, error: 'No NZB file' });
-      recordEntry.body = { cat: params.cat || '' };
+      recordEntry.body = { cat: params.cat || '', filename: file.filename };
       const release = state.releaseForNzb(file.data);
       if (!release) return sendJson(res, 200, { status: false, error: 'Unknown NZB (not from this scenario)' });
       // The job keeps the lower-case name, as in SABnzbd's queue and history

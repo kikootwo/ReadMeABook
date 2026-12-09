@@ -24,6 +24,8 @@ export function loadConfig(env = process.env) {
     trackerHost: env.TRACKER_HOST || 'tracker.e2e',
     ports: {
       prowlarr: Number(env.PROWLARR_PORT || 9696),
+      // Newznab server (one indexer) in place of Prowlarr, see newznab.js
+      newznab: Number(env.NEWZNAB_PORT || 9595),
       tracker: Number(env.TRACKER_PORT || 9797),
       qbit: Number(env.QBIT_PORT || 8081),
       sab: Number(env.SAB_PORT || 8085),

@@ -183,7 +183,7 @@ export interface Recorded {
   /** qBittorrent multipart add: each uploaded .torrent as received (#290). */
   files?: { filename: string; bytes: number; sha256: string }[];
   /** Form fields: qBittorrent delete / setCategory / add / create|editCategory, SABnzbd addfile. */
-  body?: { hashes?: string; deleteFiles?: boolean; category?: string; savePath?: string; autoTMM?: string; savepath?: string; cat?: string };
+  body?: { hashes?: string; deleteFiles?: boolean; category?: string; savePath?: string; autoTMM?: string; savepath?: string; cat?: string; filename?: string };
 }
 
 /** fetch() against fake-arr /__control (adds the per-run control token). */
@@ -223,12 +223,21 @@ export const fakeArr = {
   },
 };
 
-/** Recorded requests that carried the Prowlarr API key anywhere other than fake Prowlarr's own origin. */
-export function keyLeaks(records: Recorded[], key: string, prowlarrListener = 9696) {
+/** A fake origin allowed to receive the indexer key (its service and listener port, on host fake-arr). */
+export interface KeyOrigin {
+  service: string;
+  listener: number;
+}
+
+/**
+ * Recorded requests that carried the Prowlarr API key anywhere other than an allowed origin:
+ * fake Prowlarr's own by default; a Newznab spec adds `{ service: 'newznab', listener: 9595 }`.
+ */
+export function keyLeaks(records: Recorded[], key: string, allowed: KeyOrigin[] = [{ service: 'prowlarr', listener: 9696 }]) {
   return records.filter((r) => {
     const carries = Object.values(r.headers).some((v) => String(v).includes(key)) || Object.values(r.query).some((v) => String(v).includes(key));
-    const prowlarrOrigin = r.service === 'prowlarr' && r.listener === prowlarrListener && r.host.startsWith('fake-arr:');
-    return carries && !prowlarrOrigin;
+    const allowedOrigin = r.host.startsWith('fake-arr:') && allowed.some((o) => r.service === o.service && r.listener === o.listener);
+    return carries && !allowedOrigin;
   });
 }
 

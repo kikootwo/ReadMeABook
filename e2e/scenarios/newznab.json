@@ -1,0 +1,10 @@
+{
+  "name": "newznab",
+  "description": "Newznab server in place of Prowlarr (fake-arr:9595): one Usenet release for book 'phm', served by t=get without Content-Disposition, so the job name comes from the release title.",
+  "book": "phm",
+  "indexers": [{ "id": 2, "name": "E2E Usenet", "protocol": "usenet", "priority": 25 }],
+  "newznab": { "contentDisposition": false },
+  "releases": [
+    { "id": "nz-good", "protocol": "usenet", "indexerId": 2, "title": "{{author}} - {{title}} (Unabridged) [M4B]", "sizeMB": 380, "fixture": "phm-m4b" }
+  ]
+}

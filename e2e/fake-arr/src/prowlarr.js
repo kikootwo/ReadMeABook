@@ -65,7 +65,7 @@ function toProwlarrResult(state, release) {
   return result;
 }
 
-function matchesQuery(release, query) {
+export function matchesQuery(release, query) {
   if (release.alwaysMatch) return true;
   const words = String(query || '')
     .toLowerCase()
