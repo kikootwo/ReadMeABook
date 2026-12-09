@@ -31,7 +31,7 @@ src/components/
 **Audiobooks**
 - **AudiobookCard** ✅ - Cover, title, author, narrator, duration, request button, clickable to open details modal. Shows "Requested by [username]" when someone else has requested the book, "Requested" when current user has requested it
 - **BookCover** ✅ - `src/components/audiobooks/BookCover.tsx`: cover image (placeholder on error, own state), aspect (square covers pref), status dot (`tone`: emerald/amber pulse/blue/red; ring for emerald/amber; hides on hover unless `dotHidesOnHover=false`), `overlay` slot (before the dot) and `children` (badges, after). Used by AudiobookCard (DOM pinned by `tests/components/audiobooks/AudiobookCard.render-equality.test.tsx`) and LibraryCard
-- **AudiobookGrid** - Responsive grid (1/2/3/4 cols); exports `getGridClasses(cardSize)` and `SkeletonCard` (reused by the Library grid)
+- **AudiobookGrid** - Responsive grid (1/2/3/4 cols); exports `getGridClasses(cardSize)` and `SkeletonCard` (reused by the Library grid); optional `emptyAction` node under `emptyMessage`
 - **SeriesSearchError** ✅ - `src/components/series/SeriesSearchError.tsx`: `/series` page panel in place of the grid when a search fails with no results to show (`error && !isLoading && !hasData`). `role="alert"`; 502 → "Couldn't get results from Audible" + "Audible didn't return series results. Try again in a moment.", other errors → "Series search failed"; Try again button (≥44 px) reruns the search, and focus returns to it after a failed retry (`focusRetry`, once per click; `onRetryFocused` clears it, and so does editing the query, so a cached error never pulls focus from the search box). See [integrations/audible-series-search.md](../integrations/audible-series-search.md)
 - **AudiobookDetailsModal** ✅ - Full-screen modal with comprehensive metadata (description, genres, rating, release date, narrator, language, format, publisher, request functionality). Shows requesting user's name when applicable. Scroll area (`flex flex-col`) holds a `flex flex-col min-h-0` content column; bottom padding is an `after:` spacer so it survives when the column is shrunk. Summary rendered by **BookSummary**. Optional `libraryAsin` (#325, from RequestCard and the admin View details): when it differs from `asin`, the details show that edition (`useLibraryEdition`) with **RequestedEditionLine** (`src/components/audiobooks/RequestedEditionLine.tsx`) naming the requested one, or "Your library holds a different edition (ASIN Y)" when Y's lookup fails; every action keeps `asin`. See [file-hash-matching.md](../fixes/file-hash-matching.md#delivered-requests-follow-the-library-asin-325a)
 - **Book status (card + details modal, #298)** - One mapping, `bookDisplayState(isAvailable, requestStatus)` (`src/lib/constants/request-statuses.ts`): available / downloaded / processing (spinner: downloading, processing, awaiting_import) / pending / denied. `downloaded` wins over `isAvailable` (My Requests passes it for downloaded) and reads "Downloaded" (`statusLabel`), green, no spinner, never "Processing" or "In Your Library"
@@ -52,6 +52,7 @@ src/components/
 
 **Forms**
 - **SearchBar** - Debounced input with suggestions
+- **SearchFilterPanel** ✅ - `src/components/search/SearchFilterPanel.tsx`: `/search` "Filters" disclosure under the search box. Chevron text button (`aria-expanded`, `aria-controls`, 44 px, gray-700/gray-300 medium, 16 px chevron), collapsed unless a filter has a value when it mounts. Collapsed with filters set: the toggle reads `Filters · author "Paolini"` (accent colour; order title, author, narrator; values cut with … past 24 chars) and its accessible name `Filters, 1 active: author Paolini`. Panel holds labelled Title / Author / Narrator inputs (`maxLength` 200), a "Clear filters" text button only while a filter has a value (focus moves to Title after it), and the muted line "Audible applies these filters, so matches can be loose." See **Search Page** under Pages Implemented
 - **Button** - Variants (primary/secondary/outline/ghost/danger), sizes (sm/md/lg), loading state
 - **Input** - Label, error display, validation, icons
 - **Select** - Custom styling, search/filter
@@ -97,6 +98,11 @@ src/components/
 - Rounded-full design with backdrop blur and subtle shadow
 - Responsive grid layouts (1/2/3/4 cols)
 - Enhanced CTA section with gradient background (blue-to-indigo)
+
+**Search Page** (`/search`, `src/app/search/page.tsx`)
+- Keyword box + **SearchFilterPanel**; the query and the filters debounce together (500 ms), trimmed filters only (`readSearchFilters`, `src/lib/utils/search-filters.ts`)
+- Results show when the trimmed query or any filter is set; empty message names both: `No results found for "dune", author "Frank Herbert"` (`describeSearch`); with filters set it also offers "Clear filters" (`AudiobookGrid` `emptyAction`; focus moves to the search box)
+- `useSearch(query, filters)` → `GET /api/audiobooks/search` ([integrations/audible.md](../integrations/audible.md#search-filters-title--author--narrator)); Load more, language-filter paging and Hide Available as before
 
 **Library Page** (`/library`) - every library book and every request, cover grid, filters, author groups, detail with actions; see [features/library-view.md](../features/library-view.md#page-library)
 
@@ -218,6 +224,7 @@ interface UnifiedPaginationProps {
 
 - **useAuth** - `{user, login, logout, isLoading}`
 - **useAudiobooks** - `{audiobooks, isLoading, error, totalPages, hasMore}`
+- **useSearch** ✅ - `(query, filters = {})` → `{results, totalResults, hasMore, isLoading, isLoadingMore, loadMore, filterLanguage, hiddenCount}`; one query string (`searchQueryString`: `q` when non-empty + trimmed filters) keys every page and resets to page 1 when it changes; empty → no request
 - **useAudiobookDetails** ✅ - `(asin, { retryOnError? })` → `{audiobook, isLoading, error}` - Fetches individual audiobook by ASIN; `retryOnError: false` turns off SWR's retry after an error (default on)
 - **useRequest** - `{createRequest, cancelRequest, isLoading}`
 - **useThemeChoice** ✅ - `ThemeChoice` applied to `<html>` (`'system' | 'light' | 'dark'`), live; see [Theme Switch](#theme-switch)

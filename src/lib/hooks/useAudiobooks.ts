@@ -9,6 +9,7 @@ import { useRef, useEffect, useCallback, useState } from 'react';
 import useSWR from 'swr';
 import useSWRInfinite from 'swr/infinite';
 import { authenticatedFetcher } from '@/lib/utils/api';
+import { searchQueryString, type SearchFilters } from '@/lib/utils/search-filters';
 
 export interface Audiobook {
   asin: string;
@@ -74,15 +75,16 @@ function dedupeByAsin<T extends { asin: string }>(items: T[]): T[] {
   });
 }
 
-export function useSearch(query: string) {
-  const prevQueryRef = useRef(query);
+export function useSearch(query: string, filters: SearchFilters = {}) {
+  // One string for the query and filters: it keys every page and a change resets paging
+  const params = searchQueryString(query, filters);
+  const prevParamsRef = useRef(params);
 
   const { data, error, size, setSize, isLoading, isValidating } = useSWRInfinite(
     (pageIndex, prevPageData) => {
-      if (!query || query.length === 0) return null;
-      if (pageIndex === 0) return `/api/audiobooks/search?q=${encodeURIComponent(query)}&page=1`;
-      if (!prevPageData?.hasMore) return null;
-      return `/api/audiobooks/search?q=${encodeURIComponent(query)}&page=${pageIndex + 1}`;
+      if (!params) return null;
+      if (pageIndex > 0 && !prevPageData?.hasMore) return null;
+      return `/api/audiobooks/search?${params}&page=${pageIndex + 1}`;
     },
     authenticatedFetcher,
     {
@@ -92,18 +94,18 @@ export function useSearch(query: string) {
     }
   );
 
-  // Reset to page 1 when query changes
+  // Reset to page 1 when the query or a filter changes
   useEffect(() => {
-    if (query !== prevQueryRef.current) {
-      prevQueryRef.current = query;
+    if (params !== prevParamsRef.current) {
+      prevParamsRef.current = params;
       setSize(1);
     }
-  }, [query, setSize]);
+  }, [params, setSize]);
 
   const results = data ? dedupeByAsin(data.flatMap(page => page?.results || [])) : [];
   const totalResults = data?.[0]?.totalResults || 0;
   const hasMore = !!(data && data.length > 0 && data[data.length - 1]?.hasMore);
-  const isLoadingInitial = !data && !error && !!query;
+  const isLoadingInitial = !data && !error && !!params;
   const isLoadingMore = !!(data && typeof data[size - 1] === 'undefined' && isValidating);
 
   // Admin language filter on (the response carries hiddenCount): a page can hold no
@@ -112,9 +114,9 @@ export function useSearch(query: string) {
   const lastPage = data?.[data.length - 1];
   const filterLanguage: string | undefined = data?.find(page => page?.filterLanguage)?.filterLanguage;
   const hiddenCount = data ? data.reduce((sum, page) => sum + (page?.hiddenCount ?? 0), 0) : 0;
-  // Pages the user asked for: page 1 of the query, plus each click. The rest were automatic.
-  const [userPages, setUserPages] = useState({ query, pages: 1 });
-  const autoCount = size - (userPages.query === query ? userPages.pages : 1);
+  // Pages the user asked for: page 1 of the search, plus each click. The rest were automatic.
+  const [userPages, setUserPages] = useState({ params, pages: 1 });
+  const autoCount = size - (userPages.params === params ? userPages.pages : 1);
   const emptyPageWithMore = !!(lastPage?.hasMore && lastPage.hiddenCount !== undefined && (lastPage.results?.length ?? 0) === 0 && !error);
   const skippingEmptyPage = emptyPageWithMore && autoCount < MAX_AUTO_PAGE_LOADS;
   const loadedPages = data?.length ?? 0;
@@ -123,9 +125,9 @@ export function useSearch(query: string) {
   }, [skippingEmptyPage, loadedPages, size, isValidating, setSize]);
 
   const loadMore = useCallback(() => {
-    setUserPages({ query, pages: size + 1 });
+    setUserPages({ params, pages: size + 1 });
     setSize(prev => prev + 1);
-  }, [query, size, setSize]);
+  }, [params, size, setSize]);
 
   return {
     results,

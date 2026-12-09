@@ -5,7 +5,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Header } from '@/components/layout/Header';
 import { AudiobookGrid } from '@/components/audiobooks/AudiobookGrid';
 import { LoadMoreBar } from '@/components/ui/LoadMoreBar';
@@ -14,22 +14,32 @@ import { useSearch, Audiobook } from '@/lib/hooks/useAudiobooks';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { SectionToolbar } from '@/components/ui/SectionToolbar';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { SearchFilterPanel } from '@/components/search/SearchFilterPanel';
+import { describeSearch, hasSearchFilters, readSearchFilters, type SearchFilters } from '@/lib/utils/search-filters';
 
 export default function SearchPage() {
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [filters, setFilters] = useState<SearchFilters>({});
+  const [debouncedFilters, setDebouncedFilters] = useState<SearchFilters>({});
+  const searchBoxRef = useRef<HTMLInputElement>(null);
   const { cardSize, setCardSize, squareCovers, setSquareCovers, hideAvailable, setHideAvailable } = usePreferences();
 
-  // Debounce search query
+  // Debounce the search query and the filters together
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedQuery(query);
+      setDebouncedFilters(readSearchFilters((name) => filters[name]));
     }, 500);
 
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, filters]);
 
-  const { results, totalResults, hasMore, isLoading, isLoadingMore, loadMore, filterLanguage, hiddenCount } = useSearch(debouncedQuery);
+  const hasSearch = !!debouncedQuery.trim() || hasSearchFilters(debouncedFilters);
+  const filtered = hasSearchFilters(debouncedFilters);
+  const searched = describeSearch(debouncedQuery, debouncedFilters);
+
+  const { results, totalResults, hasMore, isLoading, isLoadingMore, loadMore, filterLanguage, hiddenCount } = useSearch(debouncedQuery, debouncedFilters);
 
   // Filter out available titles when hideAvailable is enabled
   const filteredResults = useMemo(
@@ -49,6 +59,13 @@ export default function SearchPage() {
 
   const handleSearch = useCallback((e: React.FormEvent) => {
     e.preventDefault();
+  }, []);
+
+  // Zero results with filters: same action as the panel's Clear filters; the button goes with the
+  // empty state, so focus moves to the search box
+  const clearFilters = useCallback(() => {
+    setFilters({});
+    searchBoxRef.current?.focus();
   }, []);
 
   // Header count text: reflects filtered counts
@@ -94,6 +111,7 @@ export default function SearchPage() {
               </svg>
             </div>
             <input
+              ref={searchBoxRef}
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -118,10 +136,11 @@ export default function SearchPage() {
               </button>
             )}
           </div>
+          <SearchFilterPanel value={filters} onChange={setFilters} />
         </form>
 
         {/* Results */}
-        {debouncedQuery ? (
+        {hasSearch ? (
           <div className="space-y-6">
             {/* Sticky Results Header with Card Size Controls */}
             <div className="sticky top-14 sm:top-16 z-30 mb-4 sm:mb-6">
@@ -157,8 +176,19 @@ export default function SearchPage() {
                 isLoading={isLoading || awaitingMore}
                 emptyMessage={
                   languageEmpty
-                    ? `No results in ${filterLanguage} for "${debouncedQuery}"`
-                    : `No results found for "${debouncedQuery}"`
+                    ? `No results in ${filterLanguage} for ${searched}`
+                    : `No results found for ${searched}`
+                }
+                emptyAction={
+                  filtered && (
+                    <button
+                      type="button"
+                      onClick={clearFilters}
+                      className="mt-3 inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 text-sm font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                    >
+                      Clear filters
+                    </button>
+                  )
                 }
                 cardSize={cardSize}
                 squareCovers={squareCovers}

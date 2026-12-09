@@ -14,31 +14,44 @@ import { getOptionalAuthUser } from '@/lib/middleware/auth';
 import { RMABLogger } from '@/lib/utils/logger';
 import { annotateWithIgnoreStatus } from '@/lib/utils/ignored-audiobooks';
 import { LANGUAGE_DISPLAY_NAMES } from '@/lib/constants/language-config';
+import { hasSearchFilters, overlongSearchFilters, readSearchFilters, SEARCH_FILTER_MAX_LENGTH } from '@/lib/utils/search-filters';
 
 const logger = RMABLogger.create('API.Audiobooks.Search');
 
 /**
- * GET /api/audiobooks/search?q=query&page=1
- * Search for audiobooks on Audible
+ * GET /api/audiobooks/search?q=query&title=&author=&narrator=&page=1
+ * Search for audiobooks on Audible. Needs keywords (q) or at least one title/author/narrator filter;
+ * all four are trimmed (blank counts as absent), each filter at most SEARCH_FILTER_MAX_LENGTH characters.
  */
 export async function GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
-    const query = searchParams.get('q') || searchParams.get('query');
+    const query = (searchParams.get('q') || searchParams.get('query') || '').trim();
+    const filters = readSearchFilters((name) => searchParams.get(name));
     const page = parseInt(searchParams.get('page') || '1', 10);
 
-    if (!query) {
+    if (!query && !hasSearchFilters(filters)) {
       return NextResponse.json(
         {
           error: 'ValidationError',
-          message: 'Search query is required',
+          message: 'A search query or a title, author or narrator filter is required',
+        },
+        { status: 400 }
+      );
+    }
+
+    if (overlongSearchFilters(filters).length > 0) {
+      return NextResponse.json(
+        {
+          error: 'ValidationError',
+          message: `Title, author and narrator are each limited to ${SEARCH_FILTER_MAX_LENGTH} characters`,
         },
         { status: 400 }
       );
     }
 
     const audibleService = getAudibleService();
-    const results = await audibleService.search(query, page);
+    const results = await audibleService.search(query, page, { filters });
 
     // Optional caller (session or API token): request details and ignore flags only for a checked account
     const userId = (await getOptionalAuthUser(request))?.id;
