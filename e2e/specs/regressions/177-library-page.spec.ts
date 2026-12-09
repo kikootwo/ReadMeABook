@@ -2,7 +2,7 @@
  * Component: E2E #177 Library page (/library on the built image, three viewers)
  * Documentation: documentation/testing/e2e-harness.md
  *
- * Default flags; exec bridge. Seeds ten books over psql (every status group, a delivered book merged
+ * `--offline-fixtures` (the flags it passed with); exec bridge. Seeds ten books over psql (every status group, a delivered book merged
  * with its library row, four scan-only books, three authors with several books each) owned by a
  * requester, another user and the admin (the users are added by the admin, not signed up, so a
  * rerun on a kept stack stays under the sign-up limit). Through the real page: the admin's grid
