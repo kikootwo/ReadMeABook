@@ -20,6 +20,8 @@ interface ReportIssueModalProps {
   bookTitle: string;
   bookAuthor: string;
   coverArtUrl?: string;
+  /** Library item the card links to (a card owned through another edition reports against it, #639) */
+  plexGuid?: string | null;
 }
 
 export function ReportIssueModal({
@@ -30,6 +32,7 @@ export function ReportIssueModal({
   bookTitle,
   bookAuthor,
   coverArtUrl,
+  plexGuid,
 }: ReportIssueModalProps) {
   const { reportIssue, isLoading } = useReportIssue();
   const [reason, setReason] = useState('');
@@ -47,6 +50,7 @@ export function ReportIssueModal({
         title: bookTitle,
         author: bookAuthor,
         coverArtUrl,
+        plexGuid: plexGuid || undefined,
       });
       setReason('');
       onSuccess();

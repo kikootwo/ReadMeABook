@@ -2,7 +2,8 @@
  * Component: Reported Issue Service
  * Documentation: documentation/admin-features/request-deletion.md
  *
- * Handles user-reported problems with available audiobooks.
+ * Handles user-reported problems with available audiobooks (a card owned through another edition
+ * reports against the library item it links to).
  * Supports dismiss (admin closes) and replace (admin picks new torrent) workflows.
  */
 
@@ -17,25 +18,29 @@ const logger = RMABLogger.create('ReportedIssue');
 /** The way out when a replace keeps the current files (the guard keeps refusing until they are gone). */
 const REPLACE_EXIT = 'Remove those files manually, then re-request the book after the next library scan.';
 
-/**
- * Report an issue with an available audiobook
- */
-export async function reportIssue(
-  asin: string,
-  reporterId: string,
-  reason: string,
-  metadata?: { title?: string; author?: string; coverArtUrl?: string }
-) {
-  // Validate the book is in the library
-  const plexMatch = await findPlexMatch({
-    asin,
-    title: metadata?.title || '',
-    author: metadata?.author || '',
-  });
+type ReportMetadata = { title?: string; author?: string; coverArtUrl?: string; plexGuid?: string };
 
-  if (!plexMatch) {
-    throw new ReportedIssueError('This audiobook is not currently in your library', 404);
-  }
+/**
+ * The book an issue is recorded against: the card's own ASIN when it is in the library. Otherwise a
+ * card owned through another edition (#639) links the library item by `plexGuid`: that item's ASIN,
+ * with its own title/author as the fallback details (never the card's). Else a 404.
+ */
+async function bookToReport(asin: string, metadata?: ReportMetadata): Promise<{ asin: string; fallback: Omit<ReportMetadata, 'plexGuid'> }> {
+  const { plexGuid, ...sent } = metadata ?? {};
+  const plexMatch = await findPlexMatch({ asin, title: sent.title || '', author: sent.author || '' });
+  if (plexMatch) return { asin, fallback: sent };
+
+  const item = plexGuid ? await prisma.plexLibrary.findUnique({ where: { plexGuid }, select: { asin: true, title: true, author: true } }) : null;
+  const itemAsin = item?.asin?.trim();
+  if (!item || !itemAsin) throw new ReportedIssueError('This audiobook is not currently in your library', 404);
+  logger.info(`Card ${asin} is owned through library item ${plexGuid}: reporting against its ASIN ${itemAsin}`);
+  return { asin: itemAsin, fallback: { title: item.title, author: item.author } };
+}
+
+/** Report an issue with an available audiobook */
+export async function reportIssue(cardAsin: string, reporterId: string, reason: string, metadata?: ReportMetadata) {
+  // Validate the book is in the library (or the library item the card links to)
+  const { asin, fallback } = await bookToReport(cardAsin, metadata);
 
   // Find or create audiobook record for this ASIN
   let audiobook = await prisma.audiobook.findFirst({
@@ -51,15 +56,15 @@ export async function reportIssue(
       logger.warn(`Audible lookup failed for ASIN ${asin}: ${error instanceof Error ? error.message : String(error)}`);
     }
     const details = detailsForNewBook(lookedUp, {
-      title: metadata?.title || 'Unknown Title',
-      author: metadata?.author || 'Unknown Author',
+      title: fallback.title || 'Unknown Title',
+      author: fallback.author || 'Unknown Author',
     });
     audiobook = await prisma.audiobook.create({
       data: {
         audibleAsin: asin,
         title: details.title,
         author: details.author,
-        coverArtUrl: coverForRequestedBook(lookedUp, metadata?.coverArtUrl),
+        coverArtUrl: coverForRequestedBook(lookedUp, fallback.coverArtUrl),
         status: 'requested',
       },
     });

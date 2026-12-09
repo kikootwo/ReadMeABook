@@ -184,7 +184,9 @@ export async function enrichAudiobooksWithMatches(
     }
   }
 
-  if (editions) await markOwnedViaEditions(results, editions);
+  // Card ASIN -> ASIN of the library item that owns it through another edition or a works sibling:
+  // a report from that card is recorded against the item (#639), so its issue state shows on the card
+  const libraryAsinByCard = editions ? await markOwnedViaEditions(results, editions) : new Map<string, string>();
 
   // Works-table sibling expansion: check if unmatched ASINs have siblings in the library
   try {
@@ -219,6 +221,7 @@ export async function enrichAudiobooksWithMatches(
               );
               (result as any).isAvailable = true;
               (result as any).plexGuid = libMatch?.plexGuid || null;
+              if (libMatch?.asin) libraryAsinByCard.set(result.asin, libMatch.asin);
             }
           }
 
@@ -318,9 +321,10 @@ export async function enrichAudiobooksWithMatches(
 
   // Enrich with reported issue status
   const { getOpenIssuesByAsins } = await import('@/lib/services/reported-issue.service');
-  const asinsWithIssues = await getOpenIssuesByAsins(asins);
+  const asinsWithIssues = await getOpenIssuesByAsins([...new Set([...asins, ...libraryAsinByCard.values()])]);
   for (const result of results) {
-    (result as any).hasReportedIssue = asinsWithIssues.has(result.asin);
+    const libraryAsin = libraryAsinByCard.get(result.asin);
+    (result as any).hasReportedIssue = asinsWithIssues.has(result.asin) || (!!libraryAsin && asinsWithIssues.has(libraryAsin));
   }
 
   logger.debug('Batch summary', {
