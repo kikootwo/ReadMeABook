@@ -11,6 +11,7 @@
 import { test, expect } from '@playwright/test';
 import { env, writeEvidence, waitFor, fakeArr, snap, urls, loginAdminUi, Rmab, execBridgeAvailable, EXEC_BRIDGE_SKIP } from '../lib/harness';
 import { psql, sqlStr } from './regressions/242-helpers';
+import { setTagging } from './regressions/232-tag-helpers';
 
 const phase = process.env.E2E_PHASE;
 
@@ -166,6 +167,12 @@ test('upgrade-verify: branch image keeps requests, logins and decryptable secret
     expect(Number(rows), 'seeded requests').toBeGreaterThanOrEqual(3);
     expect(set, 'discord_cards NULL on every seeded row').toBe('0');
   }
+  // #624: the startup schema sync added requests.access_request (NOT NULL, default false), false on
+  // every seeded row. Then, with requester tags on, a second user's request for the seeded book in the
+  // library is an access request (201, no download record); that user and row are removed again so
+  // run.mjs's exact row counts still compare. Required like the checks above.
+  expect.soft(execBridgeAvailable(), `access_request: ${EXEC_BRIDGE_SKIP}`).toBe(true);
+  if (execBridgeAvailable()) await verifyAccessRequestColumn(rmab);
 
   const search = await rmab.post<any>(`/api/requests/${failed.id}/interactive-search`, {});
   writeEvidence('upgrade/interactive-search.json', search);
@@ -178,3 +185,41 @@ test('upgrade-verify: branch image keeps requests, logins and decryptable secret
   await page.goto('/requests');
   await snap(page, 'upgrade', 'requests-after-upgrade');
 });
+
+async function verifyAccessRequestColumn(rmab: Rmab) {
+  const column = psql("select concat_ws('|', data_type, is_nullable, column_default) from information_schema.columns where table_name = 'requests' and column_name = 'access_request'");
+  const rows = psql('select count(*) from requests');
+  const set = psql('select count(*) from requests where access_request');
+  const books = await fakeArr.books();
+  const phm = await rmab.findRequest(books.phm.asin);
+  if (phm && phm.status !== 'available') {
+    await rmab.triggerScheduledJob('plex_recently_added_check');
+    await waitFor('phm available', async () => (await rmab.findRequest(books.phm.asin))?.status === 'available', { timeoutMs: 180_000, intervalMs: 3_000 }).catch(() => null);
+  }
+  const phmStatus = (await rmab.findRequest(books.phm.asin))?.status ?? null;
+  const name = `u624${Date.now().toString(36).slice(-5)}`;
+  const made = await rmab.raw('POST', '/api/admin/users', { username: name, password: `e2e-${name}-pass` });
+  const userId: string = (await made.json()).user.id;
+  const history = () => psql('select count(*) from download_history');
+  const historyBefore = history();
+  const access: Record<string, unknown> = {};
+  try {
+    expect((await rmab.raw('PUT', `/api/admin/users/${userId}`, { role: 'user', autoApproveRequests: false })).status).toBe(200);
+    await setTagging(rmab, true);
+    const login = await (await fetch(`${urls.rmab()}/api/auth/local/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: name, password: `e2e-${name}-pass` }) })).json();
+    const res = await new Rmab(login.accessToken).requestBook(books.phm).catch((e: Error) => ({ error: e.message }));
+    Object.assign(access, { res, historyAfter: history() });
+  } finally {
+    await setTagging(rmab, false).catch(() => undefined);
+    psql(`delete from requests where user_id = ${sqlStr(userId)}; delete from users where id = ${sqlStr(userId)};`);
+  }
+  writeEvidence('upgrade/624-access-request.json', { column, rows, set, phmStatus, historyBefore, access });
+  expect(column, 'requests.access_request exists, boolean, NOT NULL, default false').toBe('boolean|NO|false');
+  expect(Number(rows), 'seeded requests').toBeGreaterThanOrEqual(3);
+  expect(set, 'access_request false on every seeded row').toBe('0');
+  expect.soft(phmStatus, 'precondition: the seeded book is available').toBe('available');
+  const req = (access.res as { request?: { accessRequest?: boolean; status?: string } }).request;
+  expect.soft(req?.accessRequest, `an access request: ${JSON.stringify(access.res)}`).toBe(true);
+  expect.soft(req?.status, 'waiting for approval').toBe('awaiting_approval');
+  expect.soft(access.historyAfter, 'no download record').toBe(historyBefore);
+}

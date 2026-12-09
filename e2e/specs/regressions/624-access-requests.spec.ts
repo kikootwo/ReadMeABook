@@ -1,0 +1,353 @@
+/**
+ * Component: E2E regression #624 (ask for access to a book already in the library; requester tags)
+ * Documentation: documentation/testing/e2e-harness.md
+ *
+ * Run with: --offline-fixtures --overrides abs-fake-metadata (real ABS, generated audio). Schedules off.
+ * Setup: alice<r> (auto-approve) requests a made-up book K, the admin manual-imports generated audio, the
+ * ABS item gets K's ASIN, the recently-added check → available. K is seeded first in Popular (home page
+ * card); K's details JSON is replayed in the browser (offline RMAB has no metadata; the access state
+ * comes from the real search JSON).
+ * Test 1, tagging off: K's card overlay and modal show main's "In Your Library" (class checked), the
+ * Popular JSON has no libraryAccess key, carol's POST → 409 AlreadyAvailable. Shots 1280 light, 375 dark.
+ * Test 2, tagging on:
+ *  2. carol (approval) presses Request on the card → toast "Access requested", "Access Requested";
+ *     Access request pill on the dashboard approval card, the requests table and carol's My Requests.
+ *     erin (approval) and frank (approval) ask through the API. Web approve (carol), token approve
+ *     (frank) → available, req:<user> on K's item. After each approval the queue settles.
+ *  3. dave (auto) presses Request → toast "Access granted", back to "In Your Library"; the admin's POST
+ *     → 201 available.
+ *  4. erin denied → "Access Denied" (card, modal); a second POST → 409 DuplicateRequest.
+ *  5. hank (approval) waits; a full library scan and a recently-added check leave it waiting, unmarked,
+ *     untagged.
+ *  6. carol's granted access request deleted from the requests table (dialog shot): success toast, K's
+ *     files (sha list), ABS item and alice's request unchanged. Bulk delete of frank's → refused.
+ *  8. An admin pick on hank's waiting access request → 400, unchanged; select-torrent on erin's denied
+ *     one → 409.
+ *  Footprint (ruling: the run must fail while the behaviour is wrong): no search/download job row for
+ *  any access request id, download_history for K unchanged, no fake Prowlarr search or client add from
+ *  them; positive control: alice's normal request for a fixture book does reach fake Prowlarr and the
+ *  fake download client in the same run.
+ * Not here: bulk approve (posts to the same approve route per row; unit-tested), Discord (no gateway),
+ * shelf sync and watched lists (automatic callers; unit-tested).
+ */
+
+import { test, expect, type Browser } from '@playwright/test';
+import { Abs, authState, ctl, env, execBridgeAvailable, EXEC_BRIDGE_SKIP, fakeArr, Rmab, urls, waitFor, writeEvidence, type Book } from '../../lib/harness';
+import type { Viewer } from './177-library-page-helpers';
+import { psql, shas, sqlStr } from './242-helpers';
+import { disableSchedules, FAKE_PROXY, printenv, waitStartupSettled } from './284-helpers';
+import { madeUpBook, requestStatus, runJob, setTagging } from './232-tag-helpers';
+import { createToken, inDays, setApprovalSetting } from './558-token-helpers';
+import {
+  accessRow, ask, deliverK, footprint, historyRows, hoverCard, jobRows, lastSeq, openModal, pageFor, parseRow, popularEntry,
+  reqTags, settleQueue, shot, user, type User,
+} from './624-helpers';
+
+test.skip(!execBridgeAvailable(), EXEC_BRIDGE_SKIP);
+
+const DIR = '624-access';
+const RUN = Date.now().toString(36).slice(-5);
+const K: Book = madeUpBook(`B0E${RUN.toUpperCase()}K6`, `Keepwords${RUN}`);
+const MAIN_OVERLAY = 'w-full py-2.5 px-4 rounded-xl font-semibold text-sm text-center bg-emerald-500 text-white backdrop-blur-md shadow-lg shadow-emerald-500/25';
+const MAIN_MODAL = 'w-full py-3 px-4 rounded-xl font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-900/30';
+const disabledJobs: string[] = [];
+const S: { admin?: Rmab; abs?: Abs; users: Record<string, User>; k?: Awaited<ReturnType<typeof deliverK>> } = { users: {} };
+
+test.beforeAll(async () => {
+  test.setTimeout(900_000);
+  for (const service of ['abs', 'rmab']) expect(printenv(service, 'HTTPS_PROXY'), `${service} needs --overrides abs-fake-metadata`).toBe(FAKE_PROXY);
+  S.admin = await Rmab.loginAdmin();
+  S.abs = await Abs.login();
+  await disableSchedules(S.admin, disabledJobs);
+  await waitStartupSettled();
+  await setTagging(S.admin, false);
+  for (const [key, auto] of [['alice', true], ['carol', false], ['dave', true], ['erin', false], ['frank', false], ['hank', false]] as const) {
+    S.users[key] = await user(S.admin, `${key}${RUN}`, auto);
+  }
+  S.k = await deliverK(S.admin, S.abs, S.users.alice, K);
+  writeEvidence(`${DIR}/setup.json`, { run: RUN, k: K, delivered: S.k, users: Object.fromEntries(Object.entries(S.users).map(([k, u]) => [k, u.v.id])) });
+});
+
+test.afterAll(async () => {
+  const rmab = await Rmab.loginAdmin();
+  for (const id of disabledJobs.splice(0)) await rmab.raw('PUT', `/api/admin/jobs/${id}`, { enabled: true });
+  await setTagging(rmab, false).catch(() => undefined);
+});
+
+async function cardAndModal(browser: Browser, who: User, name: string) {
+  const out: Record<string, unknown> = {};
+  {
+    const { ctx, page } = await pageFor(browser, who.v, K, 1280, 900, false);
+    const card = await hoverCard(page, K);
+    out.card = { text: card.text, className: card.className };
+    await shot(page, DIR, `${name}-card-1280-light`);
+    const modal = await openModal(page, K);
+    out.modal1280 = { text: modal.text, disabled: modal.disabled, className: modal.className };
+    await shot(page, DIR, `${name}-modal-1280-light`);
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await pageFor(browser, who.v, K, 375, 812, true);
+    const modal = await openModal(page, K);
+    out.modal375 = { text: modal.text, disabled: modal.disabled, className: modal.className };
+    await shot(page, DIR, `${name}-modal-375-dark`);
+    await ctx.close();
+  }
+  return out as { card: { text: string; className: string }; modal1280: { text: string; disabled: boolean; className: string }; modal375: { text: string; disabled: boolean; className: string } };
+}
+
+test('#624 tagging off: a library book looks and answers exactly as on main', async ({ browser }) => {
+  test.setTimeout(600_000);
+  const carol = S.users.carol;
+  const entry = await popularEntry(carol.rmab, K.asin);
+  const post = await ask(carol.rmab, K);
+  const ui = await cardAndModal(browser, carol, 'off');
+  writeEvidence(`${DIR}/off-dom.json`, { entry, post, ui, rowsForCarol: accessRow(carol.v.id, K.asin) });
+
+  expect.soft(entry?.isAvailable, 'precondition: K in the library').toBe(true);
+  expect.soft(entry && 'libraryAccess' in entry, 'no libraryAccess key').toBe(false);
+  expect.soft(post.status).toBe(409);
+  expect.soft(post.body?.error).toBe('AlreadyAvailable');
+  expect.soft(accessRow(carol.v.id, K.asin), 'nothing created').toBe('');
+  expect.soft(ui.card, 'card overlay = main').toEqual({ text: 'In Your Library', className: MAIN_OVERLAY });
+  for (const m of [ui.modal1280, ui.modal375]) expect.soft(m, 'modal button = main').toEqual({ text: 'In Your Library', disabled: true, className: MAIN_MODAL });
+});
+
+test('#624 tagging on: access requests grant a tag and never search or download', async ({ browser }) => {
+  test.setTimeout(1_800_000);
+  const admin = S.admin!;
+  const abs = S.abs!;
+  const k = S.k!;
+  const { carol, dave, erin, frank, hank, alice } = S.users;
+  const ev: Record<string, unknown> = {};
+  await setTagging(admin, true);
+  await settleQueue();
+  const seq0 = await lastSeq();
+  const history0 = historyRows(K.asin);
+  const accessIds: string[] = [];
+  const rowOf = (u: User) => parseRow(accessRow(u.v.id, K.asin));
+
+  // 2. carol presses Request on the card; erin and frank ask through the API
+  ev.carolBefore = await cardAndModal(browser, carol, 'on-request');
+  {
+    const { ctx, page } = await pageFor(browser, carol.v, K, 1280, 900, false);
+    const card = await hoverCard(page, K);
+    await card.overlay.click();
+    await expect(page.getByText('Access requested', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await shot(page, DIR, 'on-requested-toast-1280-light');
+    await ctx.close();
+  }
+  const carolRow = rowOf(carol);
+  accessIds.push(carolRow.id);
+  ev.carolRequested = await cardAndModal(browser, carol, 'on-requested');
+  for (const u of [erin, frank]) {
+    const r = await ask(u.rmab, K);
+    ev[`${u.name}Post`] = { status: r.status, accessRequest: r.body?.request?.accessRequest, requestStatus: r.body?.request?.status };
+    accessIds.push(rowOf(u).id);
+  }
+  ev.pillShots = await pills(browser, carol);
+
+  // Web approve (carol), token approve (frank)
+  const web = await admin.raw('POST', `/api/admin/requests/${carolRow.id}/approve`, { action: 'approve' });
+  ev.webApprove = { status: web.status, body: await web.json().catch(() => null), settle: await settleQueue() };
+  await setApprovalSetting(admin, true);
+  const token = await createToken(admin, { name: `e2e-624-${RUN}`, canApproveRequests: true, expiresAt: inDays(30) });
+  const frankId = rowOf(frank).id;
+  const viaToken = token.token ? await token.token.client.raw('POST', `/api/admin/requests/${frankId}/approve`, { action: 'approve' }) : null;
+  ev.tokenApprove = { created: token.status, status: viaToken?.status ?? null, body: await viaToken?.json().catch(() => null), settle: await settleQueue() };
+  ev.afterApprovals = { carol: rowOf(carol), frank: rowOf(frank), tags: await reqTags(abs, k.itemId) };
+
+  // 3. dave presses Request (auto-approved): granted at once; the admin's POST likewise
+  {
+    const { ctx, page } = await pageFor(browser, dave.v, K, 1280, 900, false);
+    const card = await hoverCard(page, K);
+    ev.daveBefore = card.text;
+    await card.overlay.click();
+    await expect(page.getByText('Access granted', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await shot(page, DIR, 'on-granted-toast-1280-light');
+    await page.getByRole('button', { name: `View details for ${K.title} by ${K.author}` }).first().hover();
+    ev.daveAfter = (await page.locator('div.absolute.inset-x-0.bottom-0 > *').first().innerText()).trim();
+    await ctx.close();
+  }
+  accessIds.push(rowOf(dave).id);
+  const adminPost = await ask(admin, K);
+  ev.adminPost = { status: adminPost.status, accessRequest: adminPost.body?.request?.accessRequest, requestStatus: adminPost.body?.request?.status };
+  if (adminPost.body?.request?.id) accessIds.push(adminPost.body.request.id);
+  ev.settle3 = await settleQueue();
+  ev.granted = { dave: rowOf(dave), daveCard: await cardAndModal(browser, dave, 'on-granted'), tags: await reqTags(abs, k.itemId) };
+
+  // 4. erin denied → Access Denied; a second POST → 409 DuplicateRequest
+  const erinId = rowOf(erin).id;
+  const deny = await admin.raw('POST', `/api/admin/requests/${erinId}/approve`, { action: 'deny' });
+  ev.deny = { status: deny.status, entry: (await popularEntry(erin.rmab, K.asin))?.libraryAccess ?? null, again: await ask(erin.rmab, K), ui: await cardAndModal(browser, erin, 'on-denied') };
+
+  // 5. hank waits through a full scan and a recently-added check
+  const hankPost = await ask(hank.rmab, K);
+  const hankId = rowOf(hank).id;
+  accessIds.push(hankId);
+  ev.hank = { post: hankPost.status, scan: await runJob(admin, 'plex_library_scan'), recent: await runJob(admin, 'plex_recently_added_check'), row: rowOf(hank), tags: await reqTags(abs, k.itemId), entry: (await popularEntry(hank.rmab, K.asin))?.libraryAccess ?? null };
+
+  // 8. An admin pick on hank's waiting one; select-torrent on erin's denied one
+  const pick = { title: 'E2E 624 Pick [M4B]', downloadUrl: 'magnet:?xt=urn:btih:6240624062406240624062406240624062406240&dn=E2E%20624', size: 1000, seeders: 5, indexer: 'E2E Torrents' };
+  const picked = await admin.raw('POST', `/api/admin/requests/${hankId}/approve`, { action: 'approve', selectedTorrent: pick });
+  const selected = await admin.raw('POST', `/api/requests/${erinId}/select-torrent`, { torrent: pick });
+  ev.step8 = { pick: { status: picked.status, body: await picked.json().catch(() => null), row: rowOf(hank) }, select: { status: selected.status, body: await selected.json().catch(() => null) } };
+
+  // 6. Delete carol's granted access request from the table; bulk delete of frank's is refused
+  const filesBefore = shas(k.folder);
+  ev.delete = await deleteFromTable(browser, carolRow.id, K.title, carol.name);
+  const bulk = await admin.raw('DELETE', `/api/admin/requests/${frankId}?keepLibrary=1`);
+  ev.bulkDelete = { status: bulk.status, body: await bulk.json().catch(() => null), row: rowOf(frank) };
+  ev.afterDelete = {
+    filesSame: JSON.stringify(shas(k.folder)) === JSON.stringify(filesBefore), files: Object.keys(filesBefore).length,
+    carolDeleted: psql(`select deleted_at is not null from requests where id = ${sqlStr(carolRow.id)}`),
+    alice: requestStatus(k.requestId), itemListed: (await abs.libraryItems(authState().absLibraryId)).some((i) => i.id === k.itemId),
+    itemId: psql(`select coalesce(abs_item_id, '') from audiobooks where audible_asin = ${sqlStr(K.asin)}`),
+  };
+
+  // Positive control: alice's normal request for a fixture book reaches fake Prowlarr and the client
+  const books = await fakeArr.books();
+  const def = {
+    name: 'access-requests-624', description: 'One mp3 torrent for book artemis (generated tones).', book: 'artemis',
+    indexers: [{ id: 1, name: 'E2E Torrents', protocol: 'torrent', priority: 25 }],
+    releases: [{ id: 'good', title: '{{author}} - {{title}} (Unabridged) [MP3 64kbps]', sizeMB: 420, seeders: 60, fixture: 'artemis-mp3' }],
+  };
+  ev.scenario = (await ctl('/scenario', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ definition: def }) })).status;
+  const idx = await admin.get<{ indexers: unknown[]; flagConfigs: unknown[] }>('/api/admin/settings/prowlarr/indexers');
+  await admin.raw('PUT', '/api/admin/settings/prowlarr/indexers', { indexers: idx.indexers, flagConfigs: idx.flagConfigs });
+  const seqControl = await lastSeq();
+  const control = (await alice.rmab.requestBook(books.artemis)).request.id;
+  const controlSeen = await waitForAdd(seqControl);
+  const controlPrint = await footprint(seqControl);
+  ev.control = { requestId: control, status: requestStatus(control), jobs: jobRows([control]), seen: controlSeen, searches: controlPrint.searches.length, adds: controlPrint.adds.length };
+  await admin.raw('DELETE', `/api/admin/requests/${control}`);
+
+  // Footprint of the access requests (everything before the control)
+  const all = await footprint(seq0);
+  const beforeControl = await fakeArr.requests(seq0);
+  const accessPrint = {
+    searches: beforeControl.filter((r) => r.seq <= seqControl && r.service === 'prowlarr' && r.path === '/api/v1/search').length,
+    adds: beforeControl.filter((r) => r.seq <= seqControl && (r.added?.length ?? 0) > 0).length,
+  };
+  ev.footprint = { accessIds, jobs: jobRows(accessIds), history0, history: historyRows(K.asin), accessPrint, all };
+  writeEvidence(`${DIR}/on-result.json`, ev);
+
+  // Checks
+  const tag = (u: User) => `req:${u.name}`;
+  const before = ev.carolBefore as Awaited<ReturnType<typeof cardAndModal>>;
+  const requested = ev.carolRequested as Awaited<ReturnType<typeof cardAndModal>>;
+  expect.soft(before.card.text, 'card: Request').toBe('Request');
+  expect.soft([before.modal1280.text, before.modal375.text], 'modal: Request Audiobook').toEqual(['Request Audiobook', 'Request Audiobook']);
+  expect.soft(carolRow, 'carol: access request waiting').toMatchObject({ status: 'awaiting_approval', accessRequest: true });
+  expect.soft(requested.card.text).toBe('Access Requested');
+  expect.soft([requested.modal1280.text, requested.modal375.text]).toEqual(['Access Requested', 'Access Requested']);
+  expect.soft(ev[`${erin.name}Post`], 'erin: 201 waiting access request').toEqual({ status: 201, accessRequest: true, requestStatus: 'awaiting_approval' });
+  const p = ev.pillShots as Record<string, boolean>;
+  expect.soft(p, 'Access request pill on all three surfaces').toEqual({ dashboardCard: true, table: true, myRequests1280: true, myRequests375: true });
+  expect.soft((ev.webApprove as { status: number; body: { accessGranted?: boolean } }).status).toBe(200);
+  expect.soft((ev.webApprove as { body: { accessGranted?: boolean } }).body?.accessGranted, 'web approve: accessGranted').toBe(true);
+  expect.soft((ev.tokenApprove as { status: number }).status, 'token approve 200').toBe(200);
+  const after = ev.afterApprovals as { carol: { status: string }; frank: { status: string }; tags: string[] };
+  expect.soft([after.carol.status, after.frank.status], 'web and token approve: available').toEqual(['available', 'available']);
+  expect.soft(after.tags, 'carol and frank tagged on K').toEqual(expect.arrayContaining([tag(carol), tag(frank)]));
+  expect.soft([ev.daveBefore, ev.daveAfter], 'dave: Request → In Your Library').toEqual(['Request', 'In Your Library']);
+  expect.soft(ev.adminPost, 'admin: granted at once').toEqual({ status: 201, accessRequest: true, requestStatus: 'available' });
+  const granted = ev.granted as { dave: { status: string }; tags: string[] };
+  expect.soft(granted.dave.status).toBe('available');
+  expect.soft(granted.tags, 'dave tagged').toContain(tag(dave));
+  const d = ev.deny as { status: number; entry: string | null; again: { status: number; body: { error?: string } }; ui: Awaited<ReturnType<typeof cardAndModal>> };
+  expect.soft([d.status, d.entry, d.again.status, d.again.body?.error], 'deny → denied, 409 DuplicateRequest').toEqual([200, 'denied', 409, 'DuplicateRequest']);
+  expect.soft([d.ui.card.text, d.ui.modal1280.text, d.ui.modal375.text]).toEqual(['Access Denied', 'Access Denied', 'Access Denied']);
+  const h = ev.hank as { row: { status: string; bypass: string }; tags: string[]; entry: string | null };
+  expect.soft([h.row.status, h.row.bypass, h.entry], 'hank: still waiting, unmarked').toEqual(['awaiting_approval', '', 'requested']);
+  expect.soft(h.tags, 'hank untagged').not.toContain(tag(hank));
+  const s8 = ev.step8 as { pick: { status: number; row: { status: string } }; select: { status: number } };
+  expect.soft([s8.pick.status, s8.pick.row.status, s8.select.status], 'admin pick 400 (unchanged), select-torrent 409').toEqual([400, 'awaiting_approval', 409]);
+  const del = ev.delete as { dialog: string; toast: string; filesKeptReason: string | null };
+  expect.soft(del.dialog, 'dialog').toContain('This removes the access request only. The book stays in the library.');
+  expect.soft(del.dialog, 'dialog promises no file deletion').not.toContain('Delete files');
+  expect.soft(del.toast, 'success toast').toContain('Request deleted successfully');
+  const ad = ev.afterDelete as Record<string, unknown>;
+  expect.soft(ad, 'K untouched by the delete').toMatchObject({ filesSame: true, carolDeleted: 't', alice: 'available', itemListed: true, itemId: k.itemId });
+  expect.soft((ev.bulkDelete as { status: number }).status, 'bulk delete refused').toBe(409);
+  expect.soft((ev.bulkDelete as { row: { status: string } }).row.status, 'frank kept').toBe('available');
+  const c = ev.control as { seen: boolean; searches: number; adds: number; jobs: string };
+  expect.soft(c.seen && c.searches > 0 && c.adds > 0 && Number(c.jobs) > 0, `positive control reached fake Prowlarr and the client ${JSON.stringify(c)}`).toBe(true);
+  const f = ev.footprint as { jobs: string; history0: string; history: string; accessPrint: { searches: number; adds: number } };
+  expect.soft(f.jobs, 'no search or download job for any access request').toBe('0');
+  expect.soft(f.history, 'download_history for K unchanged').toBe(f.history0);
+  expect.soft(f.accessPrint, 'no fake Prowlarr search or client add from the access requests').toEqual({ searches: 0, adds: 0 });
+});
+
+/** The pill on the dashboard approval card, the requests table and carol's My Requests (shots). */
+async function pills(browser: Browser, carol: User) {
+  const out: Record<string, boolean> = {};
+  const asAdmin = await adminViewer();
+  for (const [w, h, dark, label] of [[1280, 900, false, '1280-light'], [375, 812, true, '375-dark']] as const) {
+    const { ctx, page } = await pageFor(browser, asAdmin, K, w, h, dark);
+    await page.goto('/admin');
+    const card = page.locator('div.relative', { has: page.getByRole('heading', { name: K.title, exact: true }) }).first();
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    await card.scrollIntoViewIfNeeded();
+    if (label === '1280-light') out.dashboardCard = (await card.getByText('Access request', { exact: true }).count()) === 1;
+    await shot(page, DIR, `pill-approval-card-${label}`);
+    const row = page.locator('tr', { hasText: carol.name }).first();
+    await row.scrollIntoViewIfNeeded().catch(() => undefined);
+    if (label === '1280-light') out.table = (await row.getByText('Access request', { exact: true }).count()) === 1;
+    await shot(page, DIR, `pill-requests-table-${label}`);
+    await ctx.close();
+  }
+  for (const [w, h, dark, label] of [[1280, 900, false, '1280'], [375, 812, true, '375']] as const) {
+    const { ctx, page } = await pageFor(browser, carol.v, K, w, h, dark);
+    await page.goto('/requests');
+    const pill = page.getByTestId('request-card-badges').getByText('Access request', { exact: true }).first();
+    await expect(pill).toBeVisible({ timeout: 30_000 });
+    out[`myRequests${label}`] = await pill.isVisible();
+    await shot(page, DIR, `pill-my-requests-${label}-${dark ? 'dark' : 'light'}`);
+    await ctx.close();
+  }
+  return out;
+}
+
+/** The admin as a browser viewer (the tokens and user the login page stores). */
+async function adminViewer(): Promise<Viewer> {
+  const res = await fetch(`${urls.rmab()}/api/auth/admin/login`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: env('E2E_ADMIN_USER'), password: env('E2E_ADMIN_PASSWORD') }),
+  });
+  const body = await res.json();
+  return { id: body.user?.id ?? '', username: env('E2E_ADMIN_USER'), accessToken: body.accessToken, refreshToken: body.refreshToken, user: body.user };
+}
+
+/** Delete one request from the dashboard's requests table: the dialog text (shots), the toast, the API answer. */
+async function deleteFromTable(browser: Browser, requestId: string, title: string, owner: string) {
+  const asAdmin = await adminViewer();
+  const out: { dialog: string; toast: string; filesKeptReason: string | null } = { dialog: '', toast: '', filesKeptReason: null };
+  for (const [w, h, dark, label] of [[375, 812, true, '375-dark'], [1280, 900, false, '1280-light']] as const) {
+    const { ctx, page } = await pageFor(browser, asAdmin, K, w, h, dark);
+    await page.goto('/admin');
+    const row = page.locator('tr', { hasText: owner }).filter({ hasText: title }).first();
+    await expect(row).toBeVisible({ timeout: 30_000 });
+    await row.scrollIntoViewIfNeeded();
+    await row.getByTitle('Actions').click();
+    await page.getByRole('button', { name: 'Delete Request' }).or(page.getByRole('menuitem', { name: 'Delete Request' })).first().click();
+    const dialog = page.getByRole('dialog').or(page.locator('[role="alertdialog"]')).first();
+    await expect(dialog).toBeVisible();
+    out.dialog = (await dialog.innerText()).replace(/\s+/g, ' ').trim();
+    await shot(page, DIR, `delete-dialog-${label}`);
+    if (label === '1280-light') {
+      const resP = page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes(`/api/admin/requests/${requestId}`));
+      await dialog.getByRole('button', { name: 'Delete' }).click();
+      out.filesKeptReason = (await (await resP).json().catch(() => null))?.details?.filesKeptReason ?? null;
+      const toast = page.locator('div.fixed.top-4.right-4 > div').first();
+      await expect(toast).toBeVisible({ timeout: 15_000 });
+      out.toast = (await toast.innerText()).trim();
+      await shot(page, DIR, 'delete-toast-1280-light');
+    }
+    await ctx.close();
+  }
+  return out;
+}
+
+/** The control's download reached the fake client (an add recorded after `since`). */
+const waitForAdd = (since: number) =>
+  waitFor('positive control: an add on the fake client', async () => (await footprint(since)).adds.length > 0, { timeoutMs: 300_000, intervalMs: 3_000 }).catch(() => false);
