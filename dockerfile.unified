@@ -27,6 +27,15 @@ RUN apt-get update && apt-get install -y curl gnupg && \
     curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /etc/apt/keyrings/postgresql.gpg && \
     echo "deb [signed-by=/etc/apt/keyrings/postgresql.gpg] http://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/postgresql.list
 
+# Fixed postgres/redis accounts, created before the packages so no package script picks their IDs
+# (postgresql-common 297+ creates postgres through systemd-sysusers, which allocates 997). Existing
+# PostgreSQL data on users' volumes is owned by uid 102; runtime-guard.js checks these IDs.
+RUN groupadd --system --gid 105 redis && \
+    useradd --system --uid 101 --gid 105 --home-dir /var/lib/redis --shell /usr/sbin/nologin redis && \
+    groupadd --system --gid 106 postgres && \
+    useradd --system --uid 102 --gid 106 --home-dir /var/lib/postgresql --shell /bin/bash \
+        --comment "PostgreSQL administrator,,," postgres
+
 # Install PostgreSQL, Redis, supervisord, and gosu (for reliable user switching)
 RUN apt-get update && apt-get install -y \
     postgresql-16 \

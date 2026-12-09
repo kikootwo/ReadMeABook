@@ -85,7 +85,8 @@ Allow admins to manually import audiobook files from the server filesystem into 
 - No non-admin access
 
 ## Technical Notes
-- Audio extensions: `.m4b`, `.m4a`, `.mp3`, `.mp4`, `.aa`, `.aax`, `.flac`, `.ogg` (from `src/lib/constants/audio-formats.ts`)
+- Audio extensions: `AUDIO_EXTENSIONS` in `src/lib/constants/audio-formats.ts`, the one list (`.m4b`, `.m4a`, `.mp3`, `.mp4`, `.aa`, `.aax`, `.flac`, `.ogg`, `.opus`, `.aac`; `.wma` never); browse, import, organizer, inventory, file hashing, bulk import and request download all read it
+- **Opus/AAC folders not listed (#622):** `.opus` and `.aac` were missing from the list, so an Opus-only folder showed no files and was refused. Fixed: both listed and imported; Opus behaves like Ogg (no merge, tagging skipped per file, Plex coercion warns)
 - Ebook extensions: `EBOOK_EXTENSIONS` in the same file, the one list (`.epub`, `.pdf`, `.mobi`, `.azw3`, `.azw`, `.fb2`, `.cbz`, `.cbr`, preference order); `ORGANIZER_EBOOK_FORMATS` and `isEbookFile` (`import-inventory.ts`) derive from it
 - Config keys: `download_dir` (database), `media_dir` (database)
 - Existing file organizer: `src/lib/utils/file-organizer.ts`

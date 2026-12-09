@@ -7,7 +7,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAudibleService } from '@/lib/integrations/audible.service';
 import { enrichAudiobooksWithMatches } from '@/lib/utils/audiobook-matcher';
 import { deduplicateAndCollectGroups } from '@/lib/utils/deduplicate-audiobooks';
+import { editionsByCard } from '@/lib/utils/collapsed-card-editions';
 import { persistDedupGroups, collapseByExistingWorks } from '@/lib/services/works.service';
+import { detachVetoedAsins } from '@/lib/services/works-heal';
 import { getOptionalAuthUser } from '@/lib/middleware/auth';
 import { RMABLogger } from '@/lib/utils/logger';
 import { annotateWithIgnoreStatus } from '@/lib/utils/ignored-audiobooks';
@@ -44,6 +46,7 @@ export async function GET(request: NextRequest) {
     // Two-pass dedup: local title/narrator/duration matching first, then collapse
     // any remaining duplicates that the works table already knows are the same book
     // (handles cases where source metadata diverges across paths or pages).
+    await detachVetoedAsins(results.results); // wrongly linked volumes (#599)
     const { books: dedupedResults, groups } = deduplicateAndCollectGroups(results.results);
 
     if (groups.length > 0) {
@@ -53,7 +56,7 @@ export async function GET(request: NextRequest) {
     const collapsedResults = await collapseByExistingWorks(dedupedResults);
 
     // Enrich search results with availability and request status information
-    const enrichedResults = await enrichAudiobooksWithMatches(collapsedResults, userId);
+    const enrichedResults = await enrichAudiobooksWithMatches(collapsedResults, userId, editionsByCard(groups));
 
     // Annotate with per-user ignore status
     const annotatedResults = await annotateWithIgnoreStatus(enrichedResults, userId);
