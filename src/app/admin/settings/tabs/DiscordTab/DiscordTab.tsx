@@ -78,8 +78,9 @@ export function DiscordTab({ onSuccess, onError }: DiscordTabProps) {
           </span>
         </div>
         <p className="text-gray-600 dark:text-gray-400">
-          Connect a Discord bot to this RMAB server. It has no commands yet. Users act in Discord as the RMAB account an
-          admin links to their Discord ID on the Users page. Use one bot token for one RMAB server only.
+          Connect a Discord bot to this RMAB server. It adds a /request command for requesting books from Discord.
+          Users act in Discord as the RMAB account an admin links to their Discord ID on the Users page. Use one bot
+          token for one RMAB server only.
         </p>
         <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
           Create a Discord application just for RMAB and turn Public Bot off: connecting replaces that application&apos;s

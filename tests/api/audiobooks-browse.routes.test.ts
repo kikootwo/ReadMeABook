@@ -15,6 +15,8 @@ const audibleServiceMock = vi.hoisted(() => ({
 const enrichMock = vi.hoisted(() => vi.fn());
 const currentUserMock = vi.hoisted(() => vi.fn());
 
+// The #599 heal and the series position fallback are covered in their own suites
+vi.mock('@/lib/services/works-heal', () => ({ detachVetoedAsins: async (rows: unknown[]) => rows }));
 vi.mock('@/lib/db', () => ({
   prisma: prismaMock,
 }));
@@ -61,7 +63,7 @@ describe('Audiobooks browse routes', () => {
     const payload = await response.json();
 
     expect(payload.success).toBe(true);
-    expect(enrichMock).toHaveBeenCalledWith([{ asin: 'ASIN', title: 'Title', author: 'Author' }], 'user-1');
+    expect(enrichMock).toHaveBeenCalledWith([{ asin: 'ASIN', title: 'Title', author: 'Author' }], 'user-1', new Map());
   });
 
   it('returns 400 for invalid popular pagination', async () => {
