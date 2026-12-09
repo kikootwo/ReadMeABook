@@ -6,8 +6,9 @@
  * abs-fake-metadata,log-debug` for the key-leak scan at debug level). Exec bridge required (psql, RMAB log).
  * Settings → Indexers is pointed at the fake Newznab server (fake-arr:9595) through the real UI:
  * Test names the server and clears the Prowlarr indexers (the type changed), its one indexer is
- * added and saved. Then: an automatic grab of phm goes t=search and t=get on 9595 only, the stored
- * link is the one RMAB builds (the feed's key-carrying link on tracker.e2e is never followed), the
+ * added and saved. Then: an automatic grab of phm goes t=search and t=get on 9595 only, the link
+ * handed to the download client is the one RMAB builds (the feed's key-carrying link on tracker.e2e
+ * is never followed), download_history keeps that link and the indexer page apart, the
  * SAB job is named from the release title (no Content-Disposition) and the book becomes available;
  * the RSS job polls without q; an <error> and an HTTP 500 are reported without "Prowlarr"; a pick
  * of a link on another host is refused; a t=get that redirects to the tracker carries no key there.
@@ -66,17 +67,50 @@ async function settledIndexersTab(page: Page) {
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
 }
 
-/** The Indexers tab at 375 dark, in its own context */
-async function darkShot(browser: Browser, name: string) {
-  const ctx = await browser.newContext({ baseURL: process.env.E2E_BASE_URL, viewport: { width: 375, height: 812 }, colorScheme: 'dark', storageState: evidencePath('storage-state.json') });
+const VIEWS = [{ width: 1280, height: 900, scheme: 'light' as const, tag: '1280-light' }, { width: 375, height: 812, scheme: 'dark' as const, tag: '375-dark' }];
+const DETECTED = 'Newznab server detected (Usenet only)';
+const TYPE_NOTE = 'The server type changed, so the configured indexers were removed (their IDs belong to the other server). Add indexers again from the list above.';
+
+/** The Indexers tab in its own context (nothing saved), `act` run on it, then one shot */
+async function tabShot(browser: Browser, view: (typeof VIEWS)[number], name: string, act: (page: Page) => Promise<void> = async () => {}) {
+  const ctx = await browser.newContext({ baseURL: process.env.E2E_BASE_URL, viewport: { width: view.width, height: view.height }, colorScheme: view.scheme, storageState: evidencePath('storage-state.json') });
   try {
     const page = await ctx.newPage();
     await settledIndexersTab(page);
     await expect(page.getByText(HINT)).toHaveCount(1);
-    await fullShot(page, name);
+    await act(page);
+    await page.waitForTimeout(400);
+    await fullShot(page, `${name}-${view.tag}`);
   } finally {
     await ctx.close();
   }
+}
+
+/** The Indexers tab at 375 dark, in its own context */
+const darkShot = (browser: Browser, name: string) => tabShot(browser, VIEWS[1], name.replace(/-375-dark$/, ''));
+
+async function fillNewznab(page: Page) {
+  await page.getByPlaceholder('http://localhost:9696').fill(NEWZNAB);
+  await page.getByPlaceholder('Enter API key').fill(key());
+}
+
+/** Test (Continue: the saved list goes), then Fetch: the green test message and the detected line */
+async function testAndFetch(page: Page) {
+  await fillNewznab(page);
+  await page.getByRole('button', { name: 'Test Connection' }).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText(/^Connected to a Newznab server \(E2E Newznab\), Usenet only\. Found 1 indexer\. The server type changed/)).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: /^(Fetch|Refresh) Indexers$/ }).click();
+  await expect(page.getByText(DETECTED)).toBeVisible({ timeout: 30_000 });
+}
+
+/** Fetch without a Test: the fetch finds the other type, removes the list and says so in the amber note */
+async function fetchOnly(page: Page) {
+  await fillNewznab(page);
+  await page.getByRole('button', { name: /^(Fetch|Refresh) Indexers$/ }).click();
+  await expect(page.getByText(TYPE_NOTE)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(DETECTED)).toBeVisible();
+  await expect(page.getByText('Configured Indexers (0)')).toBeVisible();
 }
 
 test.beforeAll(async () => {
@@ -104,7 +138,7 @@ test.afterAll(async () => {
   expect(configValue('prowlarr_server_type')).toBe(savedTypeRow || 'prowlarr');
 });
 
-test('settings: a Prowlarr install shows the one hint and lists Prowlarr indexers', async ({ page, browser }) => {
+test('settings: a Prowlarr install shows the one hint and keeps the Prowlarr labels', async ({ page, browser }) => {
   await settledIndexersTab(page);
   await expect(page.getByText(HINT)).toHaveCount(1);
   await expect(page.getByText('Prowlarr Server URL')).toBeVisible();
@@ -116,16 +150,15 @@ test('settings: Test finds the Newznab server, clears the Prowlarr indexers, and
   await fakeArr.scenario('newznab');
   const seq = await lastSeq();
   await settledIndexersTab(page);
-  await page.getByPlaceholder('http://localhost:9696').fill(NEWZNAB);
-  await page.getByPlaceholder('Enter API key').fill(key());
-  await page.getByRole('button', { name: 'Test Connection' }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByText(/^Connected to a Newznab server \(E2E Newznab\), Usenet only\. Found 1 indexer\. The server type changed/)).toBeVisible({ timeout: 30_000 });
+  await testAndFetch(page);
   await expect(page.getByText(/Searches find nothing until a Usenet client/)).toHaveCount(0); // fake SABnzbd is configured
   await expect(page.getByText('Configured Indexers (0)')).toBeVisible();
+  await page.waitForTimeout(400);
+  await fullShot(page, 'settings-indexers-newznab-tested-1280-light');
+  // The same states in their own contexts (nothing saved there): after Test at 375 dark, and the amber note at both views
+  await tabShot(browser, VIEWS[1], 'settings-indexers-newznab-tested', testAndFetch);
+  for (const view of VIEWS) await tabShot(browser, view, 'settings-indexers-type-changed-note', fetchOnly);
 
-  await page.getByRole('button', { name: 'Fetch Indexers' }).click();
-  await expect(page.getByText('Newznab server detected (Usenet only)')).toBeVisible({ timeout: 30_000 });
   await page.locator('div', { hasText: /^E2E Newznab/ }).getByRole('button', { name: 'Add', exact: true }).last().click();
   await page.getByRole('button', { name: 'Add Indexer' }).click();
   await expect(page.getByText('Configured Indexers (1)')).toBeVisible();
@@ -134,6 +167,8 @@ test('settings: Test finds the Newznab server, clears the Prowlarr indexers, and
   await page.getByRole('button', { name: 'Save Settings' }).click();
   const save = await (await saveP).json();
   await expect(page.getByText('Settings saved successfully!')).toBeVisible({ timeout: 30_000 });
+  // The test message (its "Add indexers again" is done) does not stay under the save confirmation
+  await expect(page.getByText(/^Connected to a Newznab server/)).toHaveCount(0);
   const list = JSON.parse(configValue('prowlarr_indexers') || '[]') as { id: number; name: string }[];
   const records = await since(seq);
   writeEvidence(`${DIR}/switch.json`, { save, type: configValue('prowlarr_server_type'), list, records: records.map(brief) });
@@ -147,7 +182,7 @@ test('settings: Test finds the Newznab server, clears the Prowlarr indexers, and
   await darkShot(browser, 'settings-indexers-newznab-375-dark');
 });
 
-test('grab: phm is searched and fetched on the Newznab server only, with the link RMAB builds, and becomes available', async () => {
+test('grab: phm is searched and fetched on the Newznab server only, the client gets the link RMAB builds, and it becomes available', async () => {
   test.setTimeout(420_000);
   const book: Book = (await fakeArr.books()).phm;
   const seq = await lastSeq();
@@ -156,11 +191,16 @@ test('grab: phm is searched and fetched on the Newznab server only, with the lin
   const records = await since(seq);
   const gets = records.filter((r) => r.service === 'newznab' && r.query.t === 'get');
   const addfile = records.find((r) => r.service === 'sab' && (r.added?.length ?? 0) > 0);
-  // download_history.torrent_url holds the indexer page (the item's <comments>), as for Prowlarr's infoUrl
-  const indexerPage = psql(`select coalesce(torrent_url,'') from download_history where request_id = ${sqlStr(requestId)} order by created_at desc limit 1`);
+  const history = (column: string) => psql(`select coalesce(${column},'') from download_history where request_id = ${sqlStr(requestId)} order by created_at desc limit 1`);
+  // download_history.magnet_link: the download link handed to the download client (the one RMAB builds, stored without the key)
+  const storedDownloadLink = history('magnet_link');
+  // download_history.torrent_url: the indexer page (the item's <comments>), as for Prowlarr's infoUrl
+  const indexerPage = history('torrent_url');
+  // The URL the download client fetched, with the key taken out
+  const handedUrl = gets[0] ? `http://${gets[0].host}${gets[0].path}?${new URLSearchParams(Object.entries(gets[0].query).filter(([k]) => k !== 'apikey')).toString()}` : '';
   const title = `${book.author} - ${book.title} (Unabridged) [M4B]`;
   const result = {
-    requestId, status, indexerPage,
+    requestId, status, handedUrl, storedDownloadLink, indexerPage,
     searches: records.filter((r) => r.service === 'newznab' && r.query.t === 'search').map(brief),
     gets: gets.map((g) => ({ ...brief(g), keyed: g.query.apikey === key(), params: Object.keys(g.query).sort() })),
     prowlarrApi: records.filter((r) => r.service === 'prowlarr' && /^\/(api\/v1\/|\d+\/(api|download))/.test(r.path)).map(brief),
@@ -173,9 +213,10 @@ test('grab: phm is searched and fetched on the Newznab server only, with the lin
   expect(result.searches.length).toBeGreaterThan(0);
   expect(result.prowlarrApi).toEqual([]);
   expect(result.gets.map((g) => [g.host, g.listener, g.query.id, g.keyed])).toEqual([['fake-arr:9595', 9595, 'nz-good', true]]);
-  // The link fetched is the one RMAB builds (http://fake-arr:9595/api?t=get&id=nz-good) plus the key, nothing from the feed's link
+  // The URL handed to the download client is exactly the one RMAB builds plus the key; nothing from the feed's link
   expect(result.gets.map((g) => g.params)).toEqual([['apikey', 'id', 't']]);
-  expect(gets[0]?.path).toBe('/api');
+  expect(handedUrl).toBe('http://fake-arr:9595/api?t=get&id=nz-good');
+  expect(storedDownloadLink).toBe('http://fake-arr:9595/api?t=get&id=nz-good');
   expect(indexerPage).toBe('http://fake-arr:9595/details/nz-good#comments');
   expect(result.trackerApi).toEqual([]);
   expect(addfile?.body?.filename).toBe(`${title}.nzb`);
