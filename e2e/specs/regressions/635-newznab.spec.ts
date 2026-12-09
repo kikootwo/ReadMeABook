@@ -2,8 +2,8 @@
  * Component: E2E regression #635 (a Newznab server in place of Prowlarr, Usenet only)
  * Documentation: documentation/testing/e2e-harness.md
  *
- * Run with `--offline-fixtures --overrides abs-fake-metadata` (once more with RMAB_LOG_LEVEL=debug
- * for the key-leak scan). Exec bridge required (psql, RMAB log).
+ * Run with `--offline-fixtures --overrides abs-fake-metadata` (once more with `--overrides
+ * abs-fake-metadata,log-debug` for the key-leak scan at debug level). Exec bridge required (psql, RMAB log).
  * Settings → Indexers is pointed at the fake Newznab server (fake-arr:9595) through the real UI:
  * Test names the server and clears the Prowlarr indexers (the type changed), its one indexer is
  * added and saved. Then: an automatic grab of phm goes t=search and t=get on 9595 only, the stored
