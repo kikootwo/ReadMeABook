@@ -90,6 +90,36 @@ describe('Admin Prowlarr indexers route', () => {
     expect(persisted[0]).toMatchObject({ id: 1, ratioLimit: 1.5, seedingTimeMinutes: 0 });
   });
 
+  it('keeps only indexer 1 on a Newznab install', async () => {
+    configServiceMock.get.mockImplementation(async (key: string) => (key === 'prowlarr_server_type' ? 'newznab' : null));
+    authRequest.json.mockResolvedValue({
+      indexers: [
+        { id: 1, name: 'Test Hydra', protocol: 'usenet', enabled: true, priority: 10 },
+        { id: 7, name: 'Old Prowlarr indexer', protocol: 'usenet', enabled: true, priority: 10 },
+      ],
+    });
+
+    const { PUT } = await import('@/app/api/admin/settings/prowlarr/indexers/route');
+    await PUT({} as never);
+
+    const entry = (configServiceMock.setMany.mock.calls[0][0] as Array<{ key: string; value: string }>).find((e) => e.key === 'prowlarr_indexers');
+    expect((JSON.parse(entry!.value) as Array<{ id: number }>).map((i) => i.id)).toEqual([1]);
+    configServiceMock.get.mockReset();
+  });
+
+  it('names the Newznab server when its indexer list fails', async () => {
+    prowlarrMock.getIndexers.mockRejectedValueOnce(new Error('Test Hydra: Incorrect user credentials'));
+    configServiceMock.get.mockImplementation(async (key: string) => (key === 'prowlarr_server_type' ? 'newznab' : null));
+
+    const { GET } = await import('@/app/api/admin/settings/prowlarr/indexers/route');
+    const response = await GET({} as never);
+    const payload = await response.json();
+
+    expect(response.status).toBe(500);
+    expect(payload).toMatchObject({ error: 'Failed to fetch indexers from the Newznab server', message: 'Test Hydra: Incorrect user credentials' });
+    configServiceMock.get.mockReset();
+  });
+
   describe('PUT guards', () => {
     const put = async (body: unknown) => {
       authRequest.json.mockResolvedValue(body);

@@ -62,6 +62,9 @@ async function completeSetup() {
 
 const scheduledIds = () => [...queue.repeatables.values()].map((entry) => entry.jobId).sort();
 
+// No server is contacted: the indexer server type comes from this stub
+vi.mock('@/lib/integrations/indexer-server-detect', () => ({ detectIndexerServerType: vi.fn(async () => 'prowlarr') }));
+
 describe('POST /api/setup/complete schedules the jobs it enables (#583)', () => {
   beforeEach(() => {
     vi.clearAllMocks();

@@ -43,6 +43,9 @@ const wizardClient = (extra: Record<string, unknown>) => ({
   disableSSLVerify: false, remotePathMappingEnabled: false, ...extra,
 });
 
+// No server is contacted: the indexer server type comes from this stub
+vi.mock('@/lib/integrations/indexer-server-detect', () => ({ detectIndexerServerType: vi.fn(async () => 'prowlarr') }));
+
 describe('setup complete: download categories', () => {
   beforeEach(() => {
     vi.clearAllMocks();

@@ -64,16 +64,8 @@ vi.mock('@/lib/integrations/transmission.service', () => ({
   },
 }));
 
-vi.mock('@/lib/integrations/prowlarr.service', () => ({
-  ProwlarrIndexerListError: class extends Error {
-    constructor(readonly answered: boolean) {
-      super('Failed to get indexers from Prowlarr');
-    }
-  },
-  ProwlarrService: class {
-    constructor() {}
-    getIndexers = prowlarrMock.getIndexers;
-  },
+vi.mock('@/lib/integrations/indexer-server-detect', () => ({ // Prowlarr path; Newznab: indexer-server-test.routes.test.ts
+  testIndexerServer: async () => ({ serverType: 'prowlarr', indexers: await prowlarrMock.getIndexers() }),
 }));
 
 vi.mock('openid-client', () => ({
@@ -282,8 +274,7 @@ describe('Setup test routes', () => {
     const response = await POST({ json: vi.fn().mockResolvedValue({ url: 'http://prowlarr', apiKey: 'key' }) } as any);
     const payload = await response.json();
 
-    expect(payload.success).toBe(true);
-    expect(payload.indexerCount).toBe(1);
+    expect(payload).toMatchObject({ success: true, serverType: 'prowlarr', indexerCount: 1 });
   });
 
   it('validates OIDC issuer discovery', async () => {

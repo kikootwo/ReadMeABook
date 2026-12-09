@@ -74,6 +74,17 @@ describe('processDownloadTorrent: Prowlarr link published on another address (#2
     expect(JSON.stringify(prismaMock.downloadHistory.create.mock.calls)).not.toContain('S3cret');
   });
 
+  it('maps a Newznab pick onto the canonical t=get link and passes the server type to the fetcher', async () => {
+    configMock.getMany.mockResolvedValue({ prowlarr_url: 'http://u:p@hydra.test:5076', prowlarr_api_key: KEY, prowlarr_server_type: 'newznab' });
+    const { processDownloadTorrent } = await import('@/lib/processors/download-torrent.processor');
+    await processDownloadTorrent(payload('http://hydra.test:5076/api?id=abc&t=get'));
+
+    const [url, options] = addDownload.mock.calls[0];
+    expect(url).toBe('http://u:p@hydra.test:5076/api?t=get&id=abc');
+    expect(options.sourceAuth).toEqual({ prowlarrBaseUrl: 'http://u:p@hydra.test:5076', apiKey: KEY, serverType: 'newznab' });
+    expect(JSON.stringify(prismaMock.downloadHistory.create.mock.calls)).not.toContain('u:p@');
+  });
+
   it('passes a foreign link that is not a proxy link through unchanged, as before', async () => {
     const { processDownloadTorrent } = await import('@/lib/processors/download-torrent.processor');
     await processDownloadTorrent(payload('https://tracker.example/12/download'));
