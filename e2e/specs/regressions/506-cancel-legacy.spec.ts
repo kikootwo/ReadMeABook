@@ -2,7 +2,7 @@
  * Component: E2E regression #228 across an upgrade (requests cancelled before cancelled_at existed)
  * Documentation: documentation/testing/e2e-harness.md
  *
- * run.mjs --upgrade-from 1.2.12 --upgrade-specs 506-cancel-legacy runs this file on the release image
+ * run.mjs --upgrade-from 1.2.12 --upgrade-specs 506-cancel-legacy --offline-fixtures runs this file on the release image
  * (E2E_PHASE=upgrade-seed), then on the branch image on the same volumes (upgrade-verify).
  *   seed:   L1 phm cancelled mid-download on the release image: the torrent keeps going and completes.
  *           L2 martian still downloading at the upgrade (slow release).
