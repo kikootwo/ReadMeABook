@@ -73,18 +73,19 @@ describe('disc and track of a multi-disc book', () => {
   it('without a position the argv is exactly as before', async () => {
     await tagAudioFileMetadata('/tmp/book.mp3', BOOK);
     const before = lastCallArgv();
-    await tagMultipleFiles(['/tmp/book.mp3'], BOOK, [undefined]);
+    await tagMultipleFiles(['/tmp/book.mp3'], BOOK, ['/tmp/book.mp3.tmp'], [undefined]);
     expect(lastCallArgv()).toEqual(before);
     expect(payloads(before, POSITION_KEYS)).toEqual([]);
   });
 
   it('tagMultipleFiles gives each file its own position', async () => {
-    await tagMultipleFiles(['/tmp/a.mp3', '/tmp/b.mp3'], BOOK, [
+    await tagMultipleFiles(['/tmp/a.mp3', '/tmp/b.mp3'], BOOK, ['/tmp/a.out.tmp', '/tmp/b.out.tmp'], [
       { disc: '1/2', track: '1/2' }, { disc: '2/2', track: '2/2' },
     ]);
     const [first, second] = execFileMock.mock.calls.slice(-2).map((call) => call[1] as string[]);
     expect(payloads(first, POSITION_KEYS)).toEqual(['disc=1/2', 'track=1/2']);
     expect(payloads(second, POSITION_KEYS)).toEqual(['disc=2/2', 'track=2/2']);
+    expect([first.at(-1), second.at(-1)]).toEqual(['/tmp/a.out.tmp', '/tmp/b.out.tmp']);
   });
 
   it.each([

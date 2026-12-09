@@ -74,10 +74,10 @@ vi.mock('@/lib/utils/metadata-tagger', async (importOriginal) => ({
     chapterState.calls.push(`freeform:${path.basename(file)}`);
     return { written: false };
   }),
-  tagMultipleFiles: vi.fn(async (files: string[]) => {
+  tagMultipleFiles: vi.fn(async (files: string[], _values: unknown, outputs: string[]) => {
     const nodeFs = await import('fs');
-    return files.map((filePath) => {
-      const taggedFilePath = `${filePath}.tmp`;
+    return files.map((filePath, i) => {
+      const taggedFilePath = outputs[i];
       nodeFs.writeFileSync(taggedFilePath, Buffer.concat([Buffer.from('TAGS'), nodeFs.readFileSync(filePath)]));
       return { success: true, filePath, taggedFilePath };
     });
@@ -195,7 +195,9 @@ describe('FileOrganizer tagged copy chapter guard (#511)', () => {
   it('checks the final tagged file, after the MP4 freeform step, with ffprobe argv and a timeout', async () => {
     await organize();
 
-    expect(chapterState.calls).toEqual(['freeform:Book.m4b.tmp', 'chapters:Book.m4b', 'chapters:Book.m4b.tmp']);
+    const tagged = String(chapterState.calls[0]).replace(/^freeform:/, '');
+    expect(tagged).toMatch(/^\.rmab-tag-[0-9a-f]{12}-[0-9a-f]{8}\.tmp$/);
+    expect(chapterState.calls).toEqual([`freeform:${tagged}`, 'chapters:Book.m4b', `chapters:${tagged}`]);
     for (const { args, options } of chapterState.argv) {
       expect(args.slice(0, -1)).toEqual(['-v', 'error', '-show_chapters', '-of', 'json']);
       expect(options).toMatchObject({ timeout: expect.any(Number) });

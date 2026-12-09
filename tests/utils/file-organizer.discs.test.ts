@@ -30,11 +30,11 @@ vi.mock('@/lib/utils/metadata-tagger', async (importOriginal) => ({
   buildMp4FreeformTags: (await importOriginal<typeof import('@/lib/utils/metadata-tagger')>()).buildMp4FreeformTags,
   checkFfmpegAvailable: vi.fn(async () => true),
   addMp4FreeformTags: vi.fn(async () => ({ written: false })),
-  tagMultipleFiles: vi.fn(async (files: string[]) => {
+  tagMultipleFiles: vi.fn(async (files: string[], _values: unknown, outputs: string[]) => {
     const nodeFs = await import('fs');
-    return files.map((filePath) => {
-      nodeFs.writeFileSync(`${filePath}.tmp`, nodeFs.readFileSync(filePath));
-      return { success: true, filePath, taggedFilePath: `${filePath}.tmp` };
+    return files.map((filePath, i) => {
+      nodeFs.writeFileSync(outputs[i], nodeFs.readFileSync(filePath));
+      return { success: true, filePath, taggedFilePath: outputs[i] };
     });
   }),
 }));
@@ -190,7 +190,7 @@ describe('disc and track tags (tagging on)', () => {
     const source = path.join(root, 'downloads', 'Book');
     for (const f of ['Intro.mp3', 'Disc 2/01.mp3', 'Disc 1/02.mp3', 'Disc 1/01.mp3']) write(path.join(source, f));
     expect((await organize(source)).success).toBe(true);
-    const [files, , positions] = vi.mocked(tagMultipleFiles).mock.calls[0];
+    const [files, , , positions] = vi.mocked(tagMultipleFiles).mock.calls[0];
     expect(rel(source, files)).toEqual(['Intro.mp3', 'Disc 1/01.mp3', 'Disc 1/02.mp3', 'Disc 2/01.mp3']);
     expect(positions).toEqual([
       { disc: '1/2', track: '1/4' }, { disc: '1/2', track: '2/4' }, { disc: '1/2', track: '3/4' }, { disc: '2/2', track: '4/4' },
@@ -205,7 +205,7 @@ describe('disc and track tags (tagging on)', () => {
       tracks.set(path.basename(f), i + 1);
     });
     expect((await organize(source)).success).toBe(true);
-    const [files, , positions] = vi.mocked(tagMultipleFiles).mock.calls[0];
+    const [files, , , positions] = vi.mocked(tagMultipleFiles).mock.calls[0];
     expect(rel(source, files)).toEqual(playOrder);
     expect(positions).toEqual([
       { disc: '1/2', track: '1/6' }, { disc: '1/2', track: '2/6' }, { disc: '1/2', track: '3/6' },
@@ -217,7 +217,7 @@ describe('disc and track tags (tagging on)', () => {
     const source = path.join(root, 'downloads', 'Book');
     for (const f of ['01.mp3', '02.mp3']) write(path.join(source, f));
     await organize(source);
-    expect(vi.mocked(tagMultipleFiles).mock.calls[0]).toHaveLength(2);
+    expect(vi.mocked(tagMultipleFiles).mock.calls[0]).toHaveLength(3);
   });
 
   it('a merged multi-disc book: the m4b gets no disc or track values', async () => {
@@ -225,7 +225,7 @@ describe('disc and track tags (tagging on)', () => {
     const source = path.join(root, 'downloads', 'Book');
     for (const f of ['CD1/01.mp3', 'CD2/01.mp3']) write(path.join(source, f));
     await organize(source);
-    const [files, , positions] = vi.mocked(tagMultipleFiles).mock.calls[0];
+    const [files, , , positions] = vi.mocked(tagMultipleFiles).mock.calls[0];
     expect(files.map((f) => path.extname(f))).toEqual(['.m4b']);
     expect(positions).toEqual([undefined]);
   });

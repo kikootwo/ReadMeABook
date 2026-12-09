@@ -15,7 +15,20 @@ export interface CreateTokenBody {
   expiresAt: string | null;
   userId?: string;
   role?: string;
+  canApproveRequests?: boolean;
 }
+
+/** Expiry choices; a token that approves requests must expire within 90 days. */
+const ALL_EXPIRY_OPTIONS = [
+  { value: 'never', label: 'Never' },
+  { value: '30d', label: '30 days' },
+  { value: '90d', label: '90 days' },
+  { value: '1y', label: '1 year' },
+] as const;
+const APPROVAL_EXPIRY_OPTIONS = ALL_EXPIRY_OPTIONS.filter((o) => o.value === '30d' || o.value === '90d');
+const isApprovalExpiry = (value: string) => APPROVAL_EXPIRY_OPTIONS.some((o) => o.value === value);
+
+export type ExpiryOption = (typeof ALL_EXPIRY_OPTIONS)[number];
 
 interface UseApiTokensConfig {
   /** Base API path, e.g. '/api/admin/api-tokens' or '/api/user/api-tokens' */
@@ -31,6 +44,12 @@ export interface UseApiTokensReturn<T extends ApiToken = ApiToken> {
   setNewTokenName: (name: string) => void;
   newTokenExpiry: string;
   setNewTokenExpiry: (expiry: string) => void;
+  /** Expiry choices for the create form (30 and 90 days only while "Can approve requests" is ticked) */
+  expiryOptions: readonly ExpiryOption[];
+  /** The server offers approval tokens to this caller (admin, setting on) */
+  approvalTokensAvailable: boolean;
+  newTokenCanApprove: boolean;
+  setNewTokenCanApprove: (value: boolean) => void;
   showCreateForm: boolean;
   setShowCreateForm: (show: boolean) => void;
   createdToken: string | null;
@@ -65,6 +84,18 @@ export function useApiTokens<T extends ApiToken = ApiToken>(
   const [error, setError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
+  const [approvalTokensAvailable, setApprovalTokensAvailable] = useState(false);
+  const [newTokenCanApprove, setCanApprove] = useState(false);
+
+  /** Ticking "Can approve requests" limits the expiry to 30 or 90 days (90 unless 30 was chosen). */
+  const setNewTokenCanApprove = (value: boolean) => {
+    setCanApprove(value);
+    if (value && newTokenExpiry !== '30d') setNewTokenExpiry('90d');
+  };
+
+  // While the box is ticked (and offered) the expiry is always 30 or 90 days, whatever is stored
+  const approving = newTokenCanApprove && approvalTokensAvailable;
+  const expiry = approving && !isApprovalExpiry(newTokenExpiry) ? '90d' : newTokenExpiry;
 
   const fetchTokens = useCallback(async () => {
     try {
@@ -83,6 +114,10 @@ export function useApiTokens<T extends ApiToken = ApiToken>(
 
       const data = await response.json();
       setTokens(data.tokens);
+      const available = data.approvalTokensAvailable === true;
+      setApprovalTokensAvailable(available);
+      // The option went away: untick it, so the normal expiry choices come back
+      if (!available) setCanApprove(false);
       setError(null);
     } catch {
       setError('Failed to load API tokens');
@@ -96,9 +131,9 @@ export function useApiTokens<T extends ApiToken = ApiToken>(
   }, [fetchTokens]);
 
   const computeExpiresAt = (): string | null => {
-    if (newTokenExpiry === 'never') return null;
+    if (expiry === 'never') return null;
     const date = new Date();
-    switch (newTokenExpiry) {
+    switch (expiry) {
       case '30d': date.setDate(date.getDate() + 30); break;
       case '90d': date.setDate(date.getDate() + 90); break;
       case '1y': date.setFullYear(date.getFullYear() + 1); break;
@@ -121,6 +156,9 @@ export function useApiTokens<T extends ApiToken = ApiToken>(
         expiresAt: computeExpiresAt(),
         ...extraBody,
       };
+      // Sent only when ticked (and offered); never spread from elsewhere
+      delete body.canApproveRequests;
+      if (approving) body.canApproveRequests = true;
 
       const response = await fetchWithAuth(config.basePath, {
         method: 'POST',
@@ -133,6 +171,7 @@ export function useApiTokens<T extends ApiToken = ApiToken>(
         setCreatedToken(data.fullToken);
         setNewTokenName('');
         setNewTokenExpiry('never');
+        setCanApprove(false);
         setShowCreateForm(false);
         await fetchTokens();
         return true;
@@ -192,6 +231,7 @@ export function useApiTokens<T extends ApiToken = ApiToken>(
     setShowCreateForm(false);
     setNewTokenName('');
     setNewTokenExpiry('never');
+    setCanApprove(false);
   };
 
   const formatDate = (dateStr: string | null): string => {
@@ -212,8 +252,12 @@ export function useApiTokens<T extends ApiToken = ApiToken>(
     error,
     newTokenName,
     setNewTokenName,
-    newTokenExpiry,
+    newTokenExpiry: expiry,
     setNewTokenExpiry,
+    expiryOptions: approving ? APPROVAL_EXPIRY_OPTIONS : ALL_EXPIRY_OPTIONS,
+    approvalTokensAvailable,
+    newTokenCanApprove: approving,
+    setNewTokenCanApprove,
     showCreateForm,
     setShowCreateForm,
     createdToken,
