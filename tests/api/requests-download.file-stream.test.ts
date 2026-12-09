@@ -1,5 +1,6 @@
 /**
- * Component: Request File Download Route Tests (single file: slow reader, cancel, read error)
+ * Component: Request File Download Route Tests (single file: slow reader, cancel, read error;
+ * no file opened before the headers are built, or for HEAD)
  * Documentation: documentation/backend/services/auth.md
  *
  * Runs the real route. The slow-reader test counts the chunks a synchronous source makes; the
@@ -24,6 +25,16 @@ const { logged } = vi.hoisted(() => ({
 vi.mock('@/lib/db', () => ({
   prisma: prismaMock,
 }));
+
+// Set `value` to make the route's Content-Disposition value one a header cannot carry
+const { brokenDisposition } = vi.hoisted(() => ({ brokenDisposition: { value: null as string | null } }));
+vi.mock('@/lib/utils/content-disposition', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/utils/content-disposition')>();
+  return {
+    attachmentDisposition: (baseName: string, extension: string) =>
+      brokenDisposition.value ?? actual.attachmentDisposition(baseName, extension),
+  };
+});
 
 vi.mock('@/lib/utils/logger', () => {
   const make = () => ({
@@ -91,17 +102,23 @@ function recordStreams(): fs.ReadStream[] {
   return created;
 }
 
-async function startDownload(expectedLength: number): Promise<ReadableStreamDefaultReader<Uint8Array>> {
+async function callRoute(method: 'GET' | 'HEAD'): Promise<Response> {
   const { generateDownloadToken } = await import('@/lib/utils/jwt');
-  const { GET } = await import('@/app/api/requests/[id]/download/route');
+  const route = await import('@/app/api/requests/[id]/download/route');
   const token = generateDownloadToken('user-1', 'req-1');
-  const response = await GET(
-    new NextRequest(`http://localhost/api/requests/req-1/download?token=${token}`),
+  return route[method](
+    new NextRequest(`http://localhost/api/requests/req-1/download?token=${token}`, { method }),
     { params: Promise.resolve({ id: 'req-1' }) }
   );
+}
+
+async function startDownload(expectedLength: number): Promise<ReadableStreamDefaultReader<Uint8Array>> {
+  const response = await callRoute('GET');
   expect(response.status).toBe(200);
   expect(response.headers.get('content-type')).toBe('application/octet-stream');
-  expect(response.headers.get('content-disposition')).toBe('attachment; filename="My Book.m4b"');
+  expect(response.headers.get('content-disposition')).toBe(
+    `attachment; filename="My Book.m4b"; filename*=UTF-8''My%20Book.m4b`
+  );
   expect(response.headers.get('content-length')).toBe(String(expectedLength));
   return response.body!.getReader() as ReadableStreamDefaultReader<Uint8Array>;
 }
@@ -144,6 +161,7 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
     openFds.clear();
     bytesRead = 0;
     failReads = false;
+    brokenDisposition.value = null;
     reader = null;
     bookDir = path.resolve(fs.mkdtempSync(path.join(os.tmpdir(), 'rmab-download-file-stream-')));
     filePath = path.join(bookDir, 'book.m4b');
@@ -268,5 +286,51 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
     const errors = logged.filter((entry) => entry.level === 'error');
     expect(errors).toHaveLength(1);
     expect(errors[0].metadata).toMatchObject({ requestId: 'req-1', error: expect.stringContaining('EIO') });
+  });
+
+  describe('files are opened only once the headers are built', () => {
+    const cyrillicTitle = 'Мастер и Маргарита';
+    const useTitle = (title: string) => prismaMock.request.findFirst.mockResolvedValue({
+      id: 'req-1', userId: 'user-1', status: 'downloaded', type: 'audiobook',
+      audiobook: { title, filePath: bookDir },
+    });
+
+    it.each([
+      ['a single file', ['book.m4b']],
+      ['a zip', ['01.mp3', '02.mp3']],
+    ])('answers 500 and opens no file for %s when the header value is not valid', async (_label, names) => {
+      for (const name of names) fs.writeFileSync(path.join(bookDir, name), crypto.randomBytes(64 * KB));
+      useTitle(cyrillicTitle);
+      brokenDisposition.value = `attachment; filename="${cyrillicTitle}.m4b"`;
+      const created = recordStreams();
+
+      const response = await callRoute('GET');
+
+      await sleep(100);
+      expect(response.status).toBe(500);
+      expect(await response.json()).toEqual({ error: 'DownloadError', message: 'Failed to serve file' });
+      expect({ streams: created.length, stillOpen: openFds.size }).toEqual({ streams: 0, stillOpen: 0 });
+    });
+
+    it.each([
+      ['a single file', ['book.m4b'], 'application/octet-stream'],
+      ['a zip', ['01.mp3', '02.mp3'], 'application/zip'],
+    ])('answers HEAD for %s with the GET headers and opens no file', async (_label, names, contentType) => {
+      for (const name of names) fs.writeFileSync(path.join(bookDir, name), crypto.randomBytes(64 * KB));
+      useTitle('The Hitchhiker’s Guide');
+      const created = recordStreams();
+
+      const head = await callRoute('HEAD');
+
+      await sleep(100);
+      expect({ streams: created.length, stillOpen: openFds.size }).toEqual({ streams: 0, stillOpen: 0 });
+      expect(head.status).toBe(200);
+      expect(head.body).toBeNull();
+
+      const get = await callRoute('GET');
+      reader = get.body!.getReader() as ReadableStreamDefaultReader<Uint8Array>;
+      expect(head.headers.get('content-type')).toBe(contentType);
+      expect([...head.headers.entries()]).toEqual([...get.headers.entries()]);
+    });
   });
 });
