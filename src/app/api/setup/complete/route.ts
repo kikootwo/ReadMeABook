@@ -433,7 +433,7 @@ export async function POST(request: NextRequest) {
     await saveSetupIndexerServer({
       url: prowlarr.url,
       apiKey: prowlarr.api_key,
-      indexersJson: JSON.stringify(prowlarr.indexers.map((indexer: IndexerConfigInput) => toSavedIndexerConfig(indexer))),
+      indexers: prowlarr.indexers.map((indexer: IndexerConfigInput) => toSavedIndexerConfig(indexer)),
     });
 
     // Download clients configuration (multi-client support)

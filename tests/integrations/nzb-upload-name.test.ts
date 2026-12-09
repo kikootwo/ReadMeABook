@@ -19,8 +19,14 @@ import { NZBGetService } from '@/lib/integrations/nzbget.service';
 
 const LINK = 'http://hydra.test:5076/api?t=get&id=abc';
 const TITLE = 'Author - Book: One';
+const NEWZNAB_AUTH = { prowlarrBaseUrl: 'http://hydra.test:5076', apiKey: 'key-123', serverType: 'newznab' as const };
+const NZBGET_CONFIG = {
+  data: { result: [{ Name: 'DestDir', Value: '/downloads' }, { Name: 'Category1.Name', Value: 'readmeabook' }, { Name: 'Category1.DestDir', Value: '/downloads' }] },
+};
+const appendedName = () =>
+  clientMock.post.mock.calls.find((call) => (call[1] as { method?: string } | undefined)?.method === 'append')![1].params[0];
 
-describe('NZB upload name for a t=get link without Content-Disposition', () => {
+describe('NZB upload name for a t=get link without Content-Disposition (Newznab install)', () => {
   beforeEach(() => {
     clientMock.get.mockReset();
     clientMock.post.mockReset();
@@ -34,7 +40,7 @@ describe('NZB upload name for a t=get link without Content-Disposition', () => {
     });
     clientMock.post.mockResolvedValueOnce({ data: { status: true, nzo_ids: ['nzb-2'] } });
 
-    await new SABnzbdService('http://sab', 'key', 'books', '/downloads').addNZB(LINK, { category: 'books', releaseTitle: TITLE });
+    await new SABnzbdService('http://sab', 'key', 'books', '/downloads').addNZB(LINK, { category: 'books', releaseTitle: TITLE, sourceAuth: NEWZNAB_AUTH });
 
     expect(clientMock.post.mock.calls[0][1].getBuffer().toString()).toContain('filename="Author - Book One.nzb"');
   });
@@ -52,7 +58,7 @@ describe('NZB upload name for a t=get link without Content-Disposition', () => {
       })
       .mockResolvedValueOnce({ data: { result: 52 } });
 
-    await new NZBGetService('http://nzbget:6789', 'nzbget', 'pass', 'readmeabook', '/downloads').addDownload(LINK, { releaseTitle: TITLE });
+    await new NZBGetService('http://nzbget:6789', 'nzbget', 'pass', 'readmeabook', '/downloads').addDownload(LINK, { releaseTitle: TITLE, sourceAuth: NEWZNAB_AUTH });
 
     const appendCall = clientMock.post.mock.calls.find((call) => (call[1] as { method?: string } | undefined)?.method === 'append');
     expect(appendCall![1].params[0]).toBe('Author - Book One.nzb');
@@ -67,5 +73,16 @@ describe('NZB upload name for a t=get link without Content-Disposition', () => {
 
     const appendCall = clientMock.post.mock.calls.find((call) => (call[1] as { method?: string } | undefined)?.method === 'append');
     expect(appendCall![1].params[0]).toBe('api.nzb');
+  });
+
+  it('keeps the old name for the same link on a Prowlarr install', async () => {
+    clientMock.post.mockResolvedValueOnce(NZBGET_CONFIG).mockResolvedValueOnce({ data: { result: 54 } });
+
+    await new NZBGetService('http://nzbget:6789', 'nzbget', 'pass', 'readmeabook', '/downloads').addDownload(LINK, {
+      releaseTitle: TITLE,
+      sourceAuth: { ...NEWZNAB_AUTH, serverType: 'prowlarr' },
+    });
+
+    expect(appendedName()).toBe('api.nzb');
   });
 });

@@ -25,11 +25,11 @@ describe('testIndexerServer', () => {
     axiosMock.get.mockReset();
   });
 
-  it('reports Prowlarr when Prowlarr lists its indexers, and never asks caps', async () => {
+  it('reports Prowlarr when Prowlarr lists its indexers, with its usual timeout, and never asks caps', async () => {
     clientMock.get.mockResolvedValueOnce({ data: [{ id: 3, name: 'A', enable: true, protocol: 'usenet' }] });
     const result = await testIndexerServer(URL, KEY);
     expect(result).toEqual({ serverType: 'prowlarr', indexers: [{ id: 3, name: 'A', enable: true, protocol: 'usenet' }] });
-    expect(clientMock.get).toHaveBeenCalledWith('/indexer', { timeout: 15000 });
+    expect(clientMock.get).toHaveBeenCalledWith('/indexer');
     expect(axiosMock.get).not.toHaveBeenCalled();
   });
 
@@ -88,9 +88,10 @@ describe('detectIndexerServerType', () => {
     expect(await detectIndexerServerType(URL, KEY)).toBeNull();
   });
 
-  it('returns the detected type', async () => {
+  it('returns the detected type, asking Prowlarr with the 15 s bound', async () => {
     clientMock.get.mockResolvedValueOnce({ data: [] });
     expect(await detectIndexerServerType(URL, KEY)).toBe('prowlarr');
+    expect(clientMock.get).toHaveBeenCalledWith('/indexer', { timeout: 15000 });
     clientMock.get.mockRejectedValueOnce(httpError(404));
     axiosMock.get.mockResolvedValueOnce(reply(CAPS)).mockResolvedValueOnce(reply(feedXml('')));
     expect(await detectIndexerServerType(URL, KEY)).toBe('newznab');

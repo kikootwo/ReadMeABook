@@ -9,6 +9,7 @@
  *   clears nothing. A confirmed type change clears the saved indexers (Prowlarr
  *   ids mean nothing on a Newznab server, and the reverse).
  * - Setup wizard: probes once; an unconfirmed type is left absent (reads as Prowlarr).
+ *   A Newznab server keeps only indexer 1, as the admin indexers save does.
  */
 
 import { prisma } from '@/lib/db';
@@ -16,6 +17,7 @@ import { getConfigService } from '@/lib/services/config.service';
 import { getEncryptionService } from '@/lib/services/encryption.service';
 import { isSameServiceUrl } from '@/lib/utils/saved-credential';
 import { INDEXER_SERVER_TYPE_KEY, parseServerType, type IndexerServerType } from '@/lib/utils/indexer-server-type';
+import type { SavedIndexerConfig } from '@/lib/utils/indexer-config';
 import { detectIndexerServerType } from './indexer-server-detect';
 
 const CONNECTION_KEYS = ['prowlarr_url', 'prowlarr_api_key', INDEXER_SERVER_TYPE_KEY, 'prowlarr_indexers'];
@@ -92,8 +94,8 @@ export async function saveAdminIndexerServer(input: AdminIndexerServerSave): Pro
 export interface SetupIndexerServerSave {
   url: string;
   apiKey: string;
-  /** Saved indexer list, already in the persisted shape (JSON) */
-  indexersJson: string;
+  /** The chosen indexers, already in the persisted shape */
+  indexers: SavedIndexerConfig[];
 }
 
 /** Setup wizard save (POST /api/setup/complete): URL, key, indexers and the detected type */
@@ -102,7 +104,11 @@ export async function saveSetupIndexerServer(input: SetupIndexerServerSave): Pro
   const writes: ConfigWrite[] = [
     { key: 'prowlarr_url', value: input.url },
     { key: 'prowlarr_api_key', value: input.apiKey, encrypted: true },
-    { key: 'prowlarr_indexers', value: input.indexersJson },
+    // A Newznab server has one indexer, id 1: other ids are dropped (as PUT /api/admin/settings/prowlarr/indexers does)
+    {
+      key: 'prowlarr_indexers',
+      value: JSON.stringify(detected === 'newznab' ? input.indexers.filter((indexer) => indexer.id === 1) : input.indexers),
+    },
   ];
   if (detected) writes.push({ key: INDEXER_SERVER_TYPE_KEY, value: detected });
   await writeTogether(writes);

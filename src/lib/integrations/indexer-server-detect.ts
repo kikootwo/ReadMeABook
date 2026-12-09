@@ -3,7 +3,8 @@
  * Documentation: documentation/phase3/newznab.md
  *
  * Runs only at Test Connection and at save, never at runtime:
- * 1. Ask Prowlarr's indexer list, as always. A list means Prowlarr; caps is never asked.
+ * 1. Ask Prowlarr's indexer list, as always (Test: the Prowlarr client's usual timeout; save:
+ *    ~15 s). A list means Prowlarr; caps is never asked.
  * 2. Only when that address answered, but not as Prowlarr: ask `t=caps`. A caps document
  *    makes a Newznab candidate, confirmed by a key check (one small search).
  * 3. Otherwise the original Prowlarr error stands. No answer at all means no caps request.
@@ -25,11 +26,18 @@ export interface IndexerServerTestResult {
   indexers: Indexer[];
 }
 
-/** Test a URL and key: which server answers there, and its indexers. Throws the error to show */
-export async function testIndexerServer(url: string, apiKey: string): Promise<IndexerServerTestResult> {
+/**
+ * Test a URL and key: which server answers there, and its indexers. Throws the error to show.
+ * `prowlarrTimeout` bounds the Prowlarr indexer list (default: the Prowlarr client's own timeout).
+ */
+export async function testIndexerServer(
+  url: string,
+  apiKey: string,
+  options: { prowlarrTimeout?: number } = {}
+): Promise<IndexerServerTestResult> {
   let prowlarrError: unknown;
   try {
-    const indexers = await new ProwlarrService(url, apiKey).getIndexers({ timeout: NEWZNAB_DETECT_TIMEOUT });
+    const indexers = await new ProwlarrService(url, apiKey).getIndexers({ timeout: options.prowlarrTimeout });
     return { serverType: 'prowlarr', indexers };
   } catch (error) {
     prowlarrError = error;
@@ -53,7 +61,7 @@ export async function testIndexerServer(url: string, apiKey: string): Promise<In
 /** The server type at a URL and key, or null when it could not be confirmed (no answer, refused key, ...) */
 export async function detectIndexerServerType(url: string, apiKey: string): Promise<IndexerServerType | null> {
   try {
-    return (await testIndexerServer(url, apiKey)).serverType;
+    return (await testIndexerServer(url, apiKey, { prowlarrTimeout: NEWZNAB_DETECT_TIMEOUT })).serverType;
   } catch (error) {
     logger.warn(`Could not confirm the indexer server type at ${urlForLog(url)}: ${(error as Error).message}`);
     return null;

@@ -130,7 +130,8 @@ describe('Setup routes', () => {
   });
 
   describe('indexer server type', () => {
-    const complete = async (url: string) => {
+    const HYDRA_INDEXER = { id: 1, name: 'Test Hydra', protocol: 'usenet', priority: 10 };
+    const complete = async (url: string, indexers: object[] = [HYDRA_INDEXER]) => {
       bcryptMock.hash.mockResolvedValue('hashed');
       prismaMock.user.create.mockResolvedValue({
         id: 'admin-1', plexId: 'local-admin', plexUsername: 'admin', plexEmail: null, role: 'admin', avatarUrl: null,
@@ -144,7 +145,7 @@ describe('Setup routes', () => {
           backendMode: 'plex',
           admin: { username: 'admin', password: 'pass' },
           plex: { url: 'http://plex', token: 'token', audiobook_library_id: 'lib', machine_identifier: 'machine' },
-          prowlarr: { url, api_key: 'key-123', indexers: [{ id: 1, name: 'Test Hydra', protocol: 'usenet', priority: 10 }] },
+          prowlarr: { url, api_key: 'key-123', indexers },
           downloadClient: { type: 'qbittorrent', url: 'http://qbt', username: 'u', password: 'p' },
           paths: { download_dir: '/downloads', media_dir: '/media' },
         }),
@@ -164,6 +165,28 @@ describe('Setup routes', () => {
       await complete('http://hydra.test:5076');
       expect(typeWrite()).toBeUndefined();
       expect(prismaMock.configuration.upsert.mock.calls.some(([arg]) => (arg as { where: { key: string } }).where.key === 'prowlarr_url')).toBe(true);
+    });
+
+    const savedIndexerIds = () => {
+      const call = prismaMock.configuration.upsert.mock.calls.find(([arg]) => (arg as { where: { key: string } }).where.key === 'prowlarr_indexers');
+      return (JSON.parse(call![0].create.value) as Array<{ id: number }>).map((indexer) => indexer.id);
+    };
+    const OTHER_INDEXER = { id: 7, name: 'Prowlarr indexer', protocol: 'usenet', priority: 10 };
+
+    it('keeps only indexer 1 when the type found at complete is a Newznab server, as the indexers save does', async () => {
+      detectMock.mockResolvedValueOnce('newznab');
+      await complete('http://hydra.test:5076', [OTHER_INDEXER, HYDRA_INDEXER]);
+      expect(savedIndexerIds()).toEqual([1]);
+    });
+
+    it('keeps every chosen indexer when the type found at complete is Prowlarr or unconfirmed', async () => {
+      detectMock.mockResolvedValueOnce('prowlarr');
+      await complete('http://prowlarr.test:9696', [OTHER_INDEXER, HYDRA_INDEXER]);
+      expect(savedIndexerIds()).toEqual([7, 1]);
+      prismaMock.configuration.upsert.mockClear();
+      detectMock.mockResolvedValueOnce(null);
+      await complete('http://prowlarr.test:9696', [OTHER_INDEXER, HYDRA_INDEXER]);
+      expect(savedIndexerIds()).toEqual([7, 1]);
     });
 
     it('refuses a URL with a query or a fragment', async () => {

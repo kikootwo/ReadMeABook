@@ -119,7 +119,8 @@ export async function fetchDownloadSource(url: string, options: FetchSourceOptio
     const sendKey = !!auth && isProwlarrDownloadUrl(currentUrl, prowlarrBase, auth?.serverType);
     const requestUrl = sendKey ? withApiKeyParam(currentUrl, auth!.apiKey) : currentUrl;
     const headers: Record<string, string> = { 'User-Agent': RMAB_USER_AGENT };
-    if (sendKey) headers['X-Api-Key'] = auth!.apiKey;
+    // Prowlarr: header and param. A Newznab server takes the key as the `apikey` param only
+    if (sendKey && auth!.serverType !== 'newznab') headers['X-Api-Key'] = auth!.apiKey;
 
     let response;
     try {

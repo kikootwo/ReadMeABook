@@ -49,13 +49,22 @@ describe('fetchDownloadSource (Newznab install)', () => {
     axiosMock.get.mockReset();
   });
 
-  it('keys the configured t=get link with the param and the header', async () => {
+  it('keys the configured t=get link with the apikey param only, never a header', async () => {
     routes({ 'http://hydra.test:5076/api?t=get&id=abc': 'nzb' });
     await fetchNzb('http://hydra.test:5076/api?t=get&id=abc', 'newznab');
     const [url, options] = axiosMock.get.mock.calls[0];
     expect(url).toBe(`http://hydra.test:5076/api?t=get&id=abc&apikey=${KEY}`);
-    expect(options.headers['X-Api-Key']).toBe(KEY);
+    expect(options.headers['X-Api-Key']).toBeUndefined();
+    expect(JSON.stringify(options.headers)).not.toContain(KEY);
     expect(options.maxRedirects).toBe(0);
+  });
+
+  it('keeps the param and the header for a Prowlarr download link on a Prowlarr install', async () => {
+    routes({ 'http://prowlarr.test:9696/1/download?link=abc': 'nzb' });
+    await fetchNzb('http://prowlarr.test:9696/1/download?link=abc', 'prowlarr', 'http://prowlarr.test:9696');
+    const [url, options] = axiosMock.get.mock.calls[0];
+    expect(url).toBe(`http://prowlarr.test:9696/1/download?link=abc&apikey=${KEY}`);
+    expect(options.headers['X-Api-Key']).toBe(KEY);
   });
 
   it('does not send the key to another host after a redirect, nor the relaxed TLS agent', async () => {

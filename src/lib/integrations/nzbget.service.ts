@@ -10,6 +10,7 @@ import zlib from 'zlib';
 import { RMABLogger } from '@/lib/utils/logger';
 import { fetchDownloadSource } from '@/lib/integrations/download-source';
 import { newznabNzbName, nzbSourceUnreachableMessage } from '@/lib/integrations/nzb-filename';
+import type { IndexerServerType } from '@/lib/utils/indexer-server-type';
 import { urlForLog } from '@/lib/utils/prowlarr-url';
 import { PathMapper, PathMappingConfig } from '@/lib/utils/path-mapper';
 import { findCategory, sameCategory } from '@/lib/utils/download-category';
@@ -262,7 +263,7 @@ export class NZBGetService implements IDownloadClient {
         nzbBuffer = zlib.gunzipSync(nzbBuffer);
         logger.info(`Decompressed NZB file: ${nzbBuffer.length} bytes`);
       }
-      filename = this.extractNZBFilename(url, source.headers['content-disposition'] as string | undefined, options?.releaseTitle);
+      filename = this.extractNZBFilename(url, source.headers['content-disposition'] as string | undefined, options?.releaseTitle, options?.sourceAuth?.serverType);
     } catch (error) {
       if (axios.isAxiosError(error)) {
         const status = error.response?.status;
@@ -845,7 +846,7 @@ export class NZBGetService implements IDownloadClient {
    * Extract a usable filename for the NZB upload.
    * Tries Content-Disposition header first, then URL path, then falls back to a default.
    */
-  private extractNZBFilename(url: string, contentDisposition?: string, releaseTitle?: string): string {
+  private extractNZBFilename(url: string, contentDisposition?: string, releaseTitle?: string, serverType?: IndexerServerType): string {
     if (contentDisposition) {
       const match = contentDisposition.match(/filename[*]?=(?:UTF-8''|"?)([^";]+)/i);
       if (match?.[1]) {
@@ -856,7 +857,7 @@ export class NZBGetService implements IDownloadClient {
       }
     }
 
-    const newznabName = newznabNzbName(url, releaseTitle); // a Newznab t=get link: the release title
+    const newznabName = newznabNzbName(url, releaseTitle, serverType); // a Newznab install's t=get link: the release title
     if (newznabName) return newznabName;
     try {
       const urlPath = new URL(url).pathname;

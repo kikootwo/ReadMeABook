@@ -8,22 +8,27 @@ import { newznabNzbName, nzbSourceUnreachableMessage, sanitizeNzbName } from '@/
 
 describe('newznabNzbName', () => {
   it('names a t=get upload after the release title, without unsafe characters', () => {
-    expect(newznabNzbName('http://hydra.test:5076/api?t=get&id=abc', 'Author - Book: Part 1 / "Final"?')).toBe('Author - Book Part 1 Final.nzb');
-    expect(newznabNzbName('https://nzb.test/hydra/API?t=get&id=1', 'A\u0001B<>|*\\C')).toBe('ABC.nzb');
+    expect(newznabNzbName('http://hydra.test:5076/api?t=get&id=abc', 'Author - Book: Part 1 / "Final"?', 'newznab')).toBe('Author - Book Part 1 Final.nzb');
+    expect(newznabNzbName('https://nzb.test/hydra/API?t=get&id=1', 'A\u0001B<>|*\\C', 'newznab')).toBe('ABC.nzb');
   });
 
   it('caps the name at 150 characters', () => {
-    const name = newznabNzbName('http://hydra.test:5076/api?t=get&id=abc', 'x'.repeat(400))!;
+    const name = newznabNzbName('http://hydra.test:5076/api?t=get&id=abc', 'x'.repeat(400), 'newznab')!;
     expect(name).toBe(`${'x'.repeat(150)}.nzb`);
   });
 
   it('leaves other links, and a missing or empty title, to the usual naming', () => {
-    expect(newznabNzbName('http://hydra.test:5076/api?t=search&id=abc', 'Book')).toBeNull();
-    expect(newznabNzbName('http://prowlarr.test:9696/1/download?link=x', 'Book')).toBeNull();
-    expect(newznabNzbName('http://hydra.test:5076/api?t=get&id=abc', undefined)).toBeNull();
-    expect(newznabNzbName('http://hydra.test:5076/api?t=get&id=abc', '???')).toBeNull();
-    expect(newznabNzbName('not a url', 'Book')).toBeNull();
+    expect(newznabNzbName('http://hydra.test:5076/api?t=search&id=abc', 'Book', 'newznab')).toBeNull();
+    expect(newznabNzbName('http://prowlarr.test:9696/1/download?link=x', 'Book', 'newznab')).toBeNull();
+    expect(newznabNzbName('http://hydra.test:5076/api?t=get&id=abc', undefined, 'newznab')).toBeNull();
+    expect(newznabNzbName('http://hydra.test:5076/api?t=get&id=abc', '???', 'newznab')).toBeNull();
+    expect(newznabNzbName('not a url', 'Book', 'newznab')).toBeNull();
     expect(sanitizeNzbName('  a   b  ')).toBe('a b');
+  });
+
+  it('leaves a t=get link to the usual naming on a Prowlarr install', () => {
+    expect(newznabNzbName('http://hydra.test:5076/api?t=get&id=abc', 'Book', 'prowlarr')).toBeNull();
+    expect(newznabNzbName('http://hydra.test:5076/api?t=get&id=abc', 'Book', undefined)).toBeNull();
   });
 });
 
