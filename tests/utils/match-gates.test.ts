@@ -6,8 +6,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   authorAppears, colonSubtitleAgrees, dashNamesOtherSubtitle, foldNumberWord, foldReleaseWords, isAuthorPresent, missingRequiredNumber,
-  shortTitleStandsAlone, shortTitleWord, splitPositionNumbers, volumeConflict, ShortTitleContext,
+  releaseNamesPosition, shortTitleStandsAlone, shortTitleWord, splitPositionNumbers, volumeConflict, ShortTitleContext,
 } from '@/lib/utils/match-gates';
+import { seriesStandsIn } from '@/lib/utils/series-stand-in';
 
 const EN = ['the', 'a', 'an', 'of', 'on', 'in', 'at', 'by', 'for'];
 
@@ -219,5 +220,45 @@ describe('volume conflict with the catalog series part (G4c, #330)', () => {
     ['Way of Kings (Book 1) (Book 2)', 'Way of Kings Book 3', { seriesPart: '1' }, false],
   ])('%s vs %s (%o) → %s', (title, release, book, expected) => {
     expect(volumeConflict(title, release, EN, undefined, book)).toBe(expected);
+  });
+});
+
+describe('release names one position (G3 series stand-in)', () => {
+  it.each([
+    ['Die.drei.Ausrufezeichen.060.-.Liebes-Chaos', '60', true],
+    ['Series Book 12 - Title', '12', true],
+    ['Series #12 - Title', '12', true],
+    ['Series T12 Title', '12', true],
+    ['Series 2.50 Title', '2.5', true],
+    ['Series 13 - Title', '12', false],
+    ['Series 10-14 - Title', '12', false],
+    ['Series Books 12-14 - Title', '12', false],
+    ['Series - Title 12 kbps', '12', false],
+    ['Series - Title 2012', '12', false],
+    ['Series - Title 2012-05-12', '12', false],
+    ['Series - Title [12/40]', '12', false],
+  ])('%s names %s → %s', (release, position, expected) => {
+    expect(releaseNamesPosition(release, position)).toBe(expected);
+  });
+});
+
+describe('series stand-in for the author (G3)', () => {
+  const DE = ['der', 'die', 'das', 'ein', 'eine', 'und', 'von', 'zu', 'den', 'dem', 'des'];
+  const drei = (seriesPart?: string, series = 'Die drei !!!') => ({ series, seriesPart });
+
+  it.each([
+    ['Liebes-Chaos', 'Die.drei.Ausrufezeichen.060.-.Liebes-Chaos', drei('60'), true],
+    ['Liebes-Chaos', 'Die.drei.Ausrufezeichen.060.-.Liebes-Chaos', drei('Book 60'), true],
+    ['Liebes-Chaos', 'Die.drei.Ausrufezeichen.061.-.Liebes-Chaos', drei('60'), false],
+    ['Liebes-Chaos', 'Die.drei.Ausrufezeichen.060.-.Liebes-Chaos', drei(), false],
+    ['Liebes-Chaos', 'Die.drei.Ausrufezeichen.060.-.Liebes-Chaos', drei('59-61'), false],
+    ['Liebes-Chaos', 'Die.drei.Ausrufezeichen.060.-.Liebes-Chaos', drei('60', 'Die !!!'), false],
+    ['Liebes-Chaos', 'Ausrufezeichen.060.-.Liebes-Chaos', drei('60'), false],
+    ['Liebes-Chaos', 'Die.dreier.060.-.Liebes-Chaos', drei('60'), false],
+    ['Die drei !!! 60', 'Die.drei.Fragezeichen.060', drei('60'), false],
+    ['Folge 60', 'Die.drei.Fragezeichen.Folge.060', drei('60'), false],
+    ['Die drei !!! 60: Liebes-Chaos', 'Die.drei.Ausrufezeichen.060.-.Liebes-Chaos', drei('60'), true],
+  ])('%s vs %s (%o) → %s', (title, release, catalog, expected) => {
+    expect(seriesStandsIn(title, release, DE, undefined, catalog)).toBe(expected);
   });
 });

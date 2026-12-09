@@ -116,7 +116,7 @@ const numberOf = (word: string): string | null => {
   return DIGITS_RE.test(folded) ? folded : null;
 };
 /** Words that say which book, not what it is called: volume words and numbers */
-const isPositionWord = (word: string): boolean => VOLUME_WORD_SET.has(word) || numberOf(word) !== null;
+export const isPositionWord = (word: string): boolean => VOLUME_WORD_SET.has(word) || numberOf(word) !== null;
 
 /**
  * True when the release text after the title starts with a colon and that subtitle (up to the next
@@ -301,6 +301,19 @@ function numberValues(token: string | undefined): string[] | null {
   const values: string[] = [];
   for (let n = Number(range[1]); n <= Number(range[2]); n++) values.push(String(n));
   return values;
+}
+
+/**
+ * True when the release names this one position as G4c reads numbers: bare or after a position word,
+ * zero-padded or decimal. Never a range, a date, a part count, a year or a number before a unit.
+ *   "Die.drei.Ausrufezeichen.060.-.Liebes-Chaos" names "60"; "… 10-14 …", "… 12 kbps", "… 2012" never name "12"
+ */
+export function releaseNamesPosition(release: string, position: string, characterReplacements?: Record<string, string>): boolean {
+  const tokens = positionTokens(release.replace(DATE_RE, ' ').replace(PART_COUNT_RE, ' '), characterReplacements);
+  return tokens.some((_, i) => {
+    const values = positionAt(tokens, i, true)?.values;
+    return values?.length === 1 && values[0] === position;
+  });
 }
 
 /** The positions named at token i ("t03", "book 2", "vol 1to3"; with bare, also "2") and the tokens spanned */

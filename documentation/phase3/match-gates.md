@@ -23,6 +23,13 @@ Extra checks inside `scoreMatch` (`src/lib/utils/ranking-algorithm.ts`, helpers 
 - **G1, colon after the title (Stage 2):** `Title: Subtitle` in the release is a complete title only when the request has an optional part (brackets or after its subtitle split: `:`, ` - `, `. `; [ranking-algorithm.md](ranking-algorithm.md)) and the release subtitle (cut at ` by ` ` [` ` (` ` {` ` - ` `,`) agrees: no number the request subtitle lacks (`Book Two`, `Mistborn 2` for "(…, Book 1)" fail), and at least half its words other than volume words and numbers are in the request subtitle. `Deep Down: A Reacher Story` for "Deep Down (A Jack Reacher short story)" → 60. Same rule for a release ` - ` after the main part of a request split at ` - ` or `. ` (`dashNamesOtherSubtitle`, #466); an author or only volume words and numbers there still pass
 - **G2, initials (Stage 3):** author credit for whole words or `matchesByInitials` (`JD Robb` ↔ `J D Robb`)
 - **G3, author words (gate check 1 and 3, Stage 3):** the author, or its first and last name, as whole words. Allowed: trailing `'s`/`s` (`Robert Ludlum's`, `Tom.Clancys`), digits touching (`King2017`), words glued together (`leechild`). Unspaced-script names (`刘慈欣`) keep the substring rule. Fuzzy (≥ 0.85) and initials checks unchanged. `Weird Candy Hail` no longer matches Andy Weir, `Children of the Fleet` no longer matches Lee Child
+- **G3 series stand-in (#631, automatic search only):** a release with no author passes G3 when all hold (`seriesStandsIn`, `src/lib/utils/series-stand-in.ts`); radio plays and full-cast dramas credit script writers, the release names the series
+  - the catalog `seriesPart` is one number (`catalogPosition`: `60`, `060`, `Book 60`, `2.5`); missing, a range or text: strict
+  - the normalized series name has a significant word (3+ letters, not a stop word) and appears as whole words in the release (`Die drei !!!` → `die drei`)
+  - the release names that number as G4c reads numbers (`releaseNamesPosition`: bare, `#60`, `Folge 060`, `T60`); never a range, date, part count, year or number before a unit
+  - a significant title word outside the series name, numbers, volume words and `part teil folge episode band` is in the release; a title that is only the series and a number (`Die drei !!! 60`, `Folge 60`) never qualifies (`Die.drei.Fragezeichen.060` normalizes like `!!!`)
+  - coverage, G4a, G4b, G4c run unchanged; no author score is added (Stage 3 as on main); a release that passes G3 by its author never reaches the check
+  - `Die.drei.Ausrufezeichen.060.-.Liebes-Chaos` for "Liebes-Chaos" (Die drei !!!, part 60): 0 → match 22.0, base 52.1 (Usenet, 64 MB / 68 min); `.-.` is not read as a separator, so the title earns fuzzy credit and a Usenet release under about 0.8 MB/min (a torrent with few seeders: more) stays below 50
 - **G4a, numbers (Stage 1):** coverage folds `01` = `1`, English number words one to twenty to digits, and reads release volume tokens as their number. Every digit word of the required title must then be in the release; extra release numbers (years, bitrates) never hurt. A bare number right before a `. `, ` - ` or `:` subtitle split is the series position: not a required number, and not counted for coverage when the release carries half or more of the subtitle words (`Die Tribute von Panem 1. Tödliche Spiele`, `He Who Fights with Monsters 1: …`); `#12:` stays required
 - **G4b, one-word title (after G4c, before Stage 2):** required title is one word, no digit (`1Q84` exempt), spaced script (CJK/Thai exempt). Left boundary only, per occurrence; at least one occurrence must pass, else reject. Stage 2 runs as before for a release that passes
   - Skip the request's own stop words right before the word (`the` for "The Martian"; `The Getaway Car` for "Getaway" is not skipped)
@@ -50,6 +57,7 @@ Extra checks inside `scoreMatch` (`src/lib/utils/ranking-algorithm.ts`, helpers 
 - A request that writes `12:` without `#` lets through a sibling that omits the number, scored as on main (`Op-Center: Out of the Ashes`, `He Who Fights with Monsters II`)
 - Numbers: spelled-out above twenty, Roman numerals, or a release that omits a required number (`Op-Center: War of Eagles` for "#12") fail; half of a split book (`The Way of Kings … Vol 2` for "(Book 1)") fails
 - G3: genitive forms (`Стивена Кинга`) fail the gate
+- G3 series stand-in: sibling series that normalize alike (`Die drei !!!`, `Die drei ???`) are told apart only by the title words; another production of the same episode title can pass
 - Apostrophes fold before matching (#466, [ranking-algorithm.md](ranking-algorithm.md)): `L'intruse` matches `L.Intruse`, `Ender's Game` matches `Enders.Game`; a release possessive matches only a request that has the apostrophe there ("The Titans" never matches `The Titan's Curse`).
 
 ## Tests
@@ -58,5 +66,6 @@ Extra checks inside `scoreMatch` (`src/lib/utils/ranking-algorithm.ts`, helpers 
 - `tests/utils/ranking-oracle-223.test.ts` + `fixtures/ranking-oracle-223.json`: 176 pre-#223 scores, unchanged except 7 initials rows (rise)
 - `tests/utils/match-gates.test.ts`: helper units
 - `tests/utils/ranking-series-part.test.ts`, `tests/processors/search-indexers-series-part.test.ts`: catalog series part (#330), automatic and interactive
+- `tests/utils/ranking-series-stand-in.test.ts`: G3 series stand-in (#631); rows also in the wrong-book and scored-low tables of `ranking-match-gates.test.ts`
 
 ## Related: [ranking-algorithm.md](ranking-algorithm.md)

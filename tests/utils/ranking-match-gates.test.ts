@@ -10,16 +10,16 @@ import { LANGUAGE_CONFIGS, SupportedLanguage } from '@/lib/constants/language-co
 const MB = 1024 * 1024;
 const NZB = undefined; // no seeders field: full seeder points, like a Usenet result
 
-interface Shape { sizeMB?: number; minutes?: number; seeders?: number; lang?: SupportedLanguage; requireAuthor?: boolean }
+interface Shape { sizeMB?: number; minutes?: number; seeders?: number; lang?: SupportedLanguage; requireAuthor?: boolean; series?: string; seriesPart?: string }
 
 /** Rank one release through the real entry point; defaults earn full size and seeder points */
 function rank(release: string, title: string, author: string, shape: Shape = {}) {
-  const { sizeMB = 600, minutes = 600, lang, requireAuthor = true } = shape;
+  const { sizeMB = 600, minutes = 600, lang, requireAuthor = true, series, seriesPart } = shape;
   const seeders = 'seeders' in shape ? shape.seeders : NZB;
   const config = lang ? LANGUAGE_CONFIGS[lang] : undefined;
   const [ranked] = rankTorrents(
     [{ indexer: 'X', indexerId: 1, title: release, size: sizeMB * MB, seeders, publishDate: new Date('2025-01-01'), downloadUrl: 'x', guid: 'g' }],
-    { title, author, durationMinutes: minutes },
+    { title, author, durationMinutes: minutes, series, seriesPart },
     { requireAuthor, stopWords: config?.stopWords, characterReplacements: config?.characterReplacements },
   );
   return { match: ranked.breakdown.matchScore, total: ranked.score };
@@ -33,9 +33,14 @@ const DIVERGENT = ['Divergent (Divergent Trilogy, Book 1)', 'Veronica Roth'] as 
 const DUNE_1 = ['Dune (Dune Chronicles, Book 1)', 'Frank Herbert'] as const;
 const FOUNDATION = ['Foundation', 'Isaac Asimov'] as const;
 const big = { sizeMB: 1500, minutes: 2683 };
+// Catalog series of a radio-play episode (de) and of an invented English full-cast drama: credited to script writers
+const LIEBES_CHAOS = ['Liebes-Chaos', 'Hartmut Cyriacks, Peter Nissen'] as const;
+const DREI_60: Shape = { lang: 'de', series: 'Die drei !!!', seriesPart: '60', sizeMB: 64, minutes: 68 };
+const LANTERN = ['The Lantern Thief', 'Mara Vell, Tobin Quayle'] as const;
+const ASHGROVE_12: Shape = { series: 'The Ashgrove Mysteries', seriesPart: '12', sizeMB: 64, minutes: 68 };
 
 describe('automatic search: wrong books are rejected by a gate', () => {
-  // [case, release, title, author, inputs]: main grabs every row (total >= 50) except "One" and "Twelve"
+  // [case, release, title, author, inputs]: main grabs every row (total >= 50) except "One", "Twelve" and the G3 series rows
   it.each<[string, string, string, string, Shape?]>([
     ['F1 a book containing the one-word title', 'You Like It Darker by Stephen King [ENG / M4B]', ...IT, big],
     ['F3 an anthology starting with the title word', 'The Getaway Car - MatchUp by Lee Child [ENG / M4B]', 'Getaway', 'Lee Child', { sizeMB: 800, minutes: 90 }],
@@ -79,6 +84,12 @@ describe('automatic search: wrong books are rejected by a gate', () => {
     ['a sibling with no number', "Tom Clancy's Op-Center: Out of the Ashes (2014) [M4B]", ...OP_CENTER],
     ['"One" is not Book 1', 'Sarah Crossan - Moonrise Book 1 [MP3]', 'One', 'Sarah Crossan'],
     ['"Twelve" is not a bare 12', 'Jasper Kent - Thirteen Years Later Book 2 12 [MP3]', 'Twelve', 'Jasper Kent'],
+    ['G3 series: the right series, another number', 'Die.drei.Ausrufezeichen.061.-.Liebes-Chaos', ...LIEBES_CHAOS, DREI_60],
+    ['G3 series: the right series and number, another title', 'Die.drei.Ausrufezeichen.060.-.Tanz.der.Hexen', ...LIEBES_CHAOS, DREI_60],
+    ['G3 series: a title that is only the series and a number', 'Die.drei.Fragezeichen.060', 'Die drei !!! 60', LIEBES_CHAOS[1], DREI_60],
+    ['G3 series: no catalog part', 'Die.drei.Ausrufezeichen.060.-.Liebes-Chaos', ...LIEBES_CHAOS, { ...DREI_60, seriesPart: undefined }],
+    ['G3 series: the series words missing', 'Ausrufezeichen.060.-.Liebes-Chaos', ...LIEBES_CHAOS, DREI_60],
+    ['G3 series: full cast, another number', 'The Ashgrove Mysteries 13 - The Lantern Thief [Full Cast] [MP3]', ...LANTERN, ASHGROVE_12],
   ])('%s', (_name, release, title, author, shape) => {
     const { match, total } = rank(release, title, author, shape);
     expect(match).toBe(0);
@@ -263,6 +274,16 @@ describe('automatic search: right books that scored low on main', () => {
     ['a spelled-out number in the release', 'Thirteen Reasons Why by Jay Asher [M4B]', '13 Reasons Why', 'Jay Asher'],
   ])('%s', (_name, release, title, author, lang) => {
     const { match, total } = rank(release, title, author, { lang });
+    expect(match).toBeGreaterThan(0);
+    expect(total).toBeGreaterThanOrEqual(50);
+  });
+
+  // [case, release, title, author, inputs]: no author in the release, so main scores match 0
+  it.each<[string, string, string, string, Shape]>([
+    ['G3 series: the release names the catalog series and number', 'Die.drei.Ausrufezeichen.060.-.Liebes-Chaos', ...LIEBES_CHAOS, DREI_60],
+    ['G3 series: full cast', 'The Ashgrove Mysteries 12 - The Lantern Thief [Full Cast] [MP3]', ...LANTERN, ASHGROVE_12],
+  ])('%s', (_name, release, title, author, shape) => {
+    const { match, total } = rank(release, title, author, shape);
     expect(match).toBeGreaterThan(0);
     expect(total).toBeGreaterThanOrEqual(50);
   });
