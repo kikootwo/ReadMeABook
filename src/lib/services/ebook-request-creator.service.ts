@@ -64,6 +64,23 @@ function result(
   return { outcome, status, body, ...extra };
 }
 
+/**
+ * The book's downloaded or available audiobook request: a new ebook request's parent (this creator
+ * and the select-ebook route). One that owns the book comes before an access request (#624), so
+ * deleting an access request never takes another user's ebook request with it.
+ */
+export function findEbookParentRequest(audiobookId: string) {
+  return prisma.request.findFirst({
+    where: {
+      audiobookId,
+      type: 'audiobook',
+      status: { in: ['downloaded', 'available'] },
+      deletedAt: null,
+    },
+    orderBy: { accessRequest: 'asc' },
+  });
+}
+
 /** Create an ebook request for an available audiobook. Never throws. */
 export async function createEbookRequestForUser(userId: string, asin: string): Promise<EbookRequestResult> {
   try {
@@ -115,20 +132,7 @@ export async function createEbookRequestForUser(userId: string, asin: string): P
     });
 
     // Check for available request if audiobook exists in database
-    let availableRequest = null;
-    if (audiobook) {
-      availableRequest = await prisma.request.findFirst({
-        where: {
-          audiobookId: audiobook.id,
-          type: 'audiobook',
-          status: { in: ['downloaded', 'available'] },
-          deletedAt: null,
-        },
-        // The parent: a request that owns the book before an access request (#624), so deleting an
-        // access request never takes another user's ebook request with it
-        orderBy: { accessRequest: 'asc' },
-      });
-    }
+    const availableRequest = audiobook ? await findEbookParentRequest(audiobook.id) : null;
 
     const isAvailable = !!availableRequest || !!plexMatch;
 

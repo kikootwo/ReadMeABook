@@ -51,6 +51,8 @@ vi.mock('@/lib/processors/organize-cleanup-guard', () => ({ sweepEmptyParents: v
 const folderMock = vi.hoisted(() => ({ removeBookFolderFiles: vi.fn(), removeFolderIfOnlyJunk: vi.fn() }));
 vi.mock('@/lib/utils/book-folder-delete', () => folderMock);
 const canonical = (p: string) => path.resolve(p).replace(/\\/g, '/');
+// Each background refresh loads two Discord modules on first use: a cold load under a parallel run can pass 1 s
+const REFRESH_WAIT = { timeout: 5000 };
 // Discord: the bot service and the card module are reached only through the running-check facade
 const discord = vi.hoisted(() => ({ botLoads: 0, refresh: vi.fn() }));
 vi.mock('@/lib/services/discord/discord-bot.service', () => {
@@ -114,7 +116,7 @@ describe('deleteRequest: Discord cards', () => {
     setDiscordBotRunning(true);
     discord.refresh.mockResolvedValue(null);
     expect((await deleteRequest('req-6', 'admin-6')).success).toBe(true);
-    await vi.waitFor(() => expect(discord.refresh).toHaveBeenCalledWith(expect.anything(), 'req-6'));
+    await vi.waitFor(() => expect(discord.refresh).toHaveBeenCalledWith(expect.anything(), 'req-6'), REFRESH_WAIT);
   });
 
   it('the bot running: after the soft delete, the request and the child requests deleted with it are refreshed once each', async () => {
@@ -126,7 +128,7 @@ describe('deleteRequest: Discord cards', () => {
     const result = await deleteRequest('req-6', 'admin-6');
 
     expect(result.success).toBe(true);
-    await vi.waitFor(() => expect(discord.refresh).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(discord.refresh).toHaveBeenCalledTimes(2), REFRESH_WAIT);
     expect(discord.refresh.mock.calls.map((call) => call[1]).sort()).toEqual(['child-1', 'req-6']);
     expect(prismaMock.request.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ deletedBy: 'admin-6' }) }));
   });
@@ -146,7 +148,7 @@ describe('deleteRequest: Discord cards', () => {
     const result = await deleteRequest('req-6', 'admin-6');
 
     expect(result).toMatchObject({ success: true, message: 'Request deleted successfully' });
-    await vi.waitFor(() => expect(discord.refresh).toHaveBeenCalled());
+    await vi.waitFor(() => expect(discord.refresh).toHaveBeenCalled(), REFRESH_WAIT);
   });
 
   it('a delete that changes nothing (not found) refreshes no card; one that deletes does', async () => {
@@ -155,7 +157,8 @@ describe('deleteRequest: Discord cards', () => {
     discord.refresh.mockResolvedValue(null);
     const { deleteRequest } = await import('@/lib/services/request-delete.service');
     expect((await deleteRequest('req-6', 'admin-6')).success).toBe(true);
-    await vi.waitFor(() => expect(discord.refresh).toHaveBeenCalled());
+    // Both background refreshes (the request and its child) land before the count is taken
+    await vi.waitFor(() => expect(discord.refresh).toHaveBeenCalledTimes(2), REFRESH_WAIT);
     const refreshes = discord.refresh.mock.calls.length;
 
     prismaMock.request.findFirst.mockResolvedValue(null);

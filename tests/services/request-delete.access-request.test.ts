@@ -63,7 +63,7 @@ describe('deleting an access request (#624)', () => {
     prismaMock.request.findFirst.mockResolvedValue(accessRow());
     prismaMock.request.findMany.mockResolvedValue([]);
     prismaMock.request.update.mockResolvedValue({});
-    prismaMock.request.updateMany.mockResolvedValue({ count: 0 });
+    prismaMock.request.updateMany.mockResolvedValue({ count: 1 });
     prismaMock.request.count.mockResolvedValue(0);
   });
 
@@ -81,8 +81,10 @@ describe('deleting an access request (#624)', () => {
     for (const fn of Object.values(forbidden)) expect(fn).not.toHaveBeenCalled();
     expect(prismaMock.audiobook.update).not.toHaveBeenCalled();
     expect(prismaMock.plexLibrary.deleteMany).not.toHaveBeenCalled();
-    expect(prismaMock.request.update).toHaveBeenCalledTimes(1);
-    expect(prismaMock.request.update).toHaveBeenCalledWith({ where: { id: 'req-access' }, data: { deletedAt: expect.any(Date), deletedBy: 'admin-1' } });
+    expect(prismaMock.request.update).not.toHaveBeenCalled();
+    // A compare-and-set on the flag: the row is soft-deleted only while it is still an access request
+    expect(prismaMock.request.updateMany).toHaveBeenCalledTimes(1);
+    expect(prismaMock.request.updateMany).toHaveBeenCalledWith({ where: { id: 'req-access', accessRequest: true, deletedAt: null }, data: { deletedAt: expect.any(Date), deletedBy: 'admin-1' } });
     expect(refreshMock).toHaveBeenCalledWith('req-access');
   });
 
@@ -127,6 +129,41 @@ describe('deleting an access request (#624)', () => {
     prismaMock.request.findFirst.mockResolvedValue(accessRow({ accessRequest: false }));
     await remove();
     expect(forbidden.removeAudiobookFolder).toHaveBeenCalled();
+  });
+
+  describe('an approval clears the flag between the load and the row-only delete', () => {
+    const download = { id: 'dh-1', indexerName: 'Idx', torrentHash: 'abc', downloadClient: 'qbittorrent', downloadClientId: 'abc' };
+    const rowOnlyClaim = { where: { id: 'req-access', accessRequest: true, deletedAt: null }, data: { deletedAt: expect.any(Date), deletedBy: 'admin-1' } };
+
+    beforeEach(() => {
+      prismaMock.request.updateMany.mockResolvedValue({ count: 0 }); // the row is not an access request any more
+    });
+
+    it('the row-only delete claims nothing, and the ordinary full delete runs on a fresh load, download clean-up included', async () => {
+      prismaMock.request.findFirst
+        .mockResolvedValueOnce(accessRow({ status: 'awaiting_approval' }))
+        .mockResolvedValueOnce(accessRow({ status: 'downloading', accessRequest: false, completedAt: null, downloadHistory: [download] }));
+      forbidden.cleanUpRequestDownload.mockResolvedValueOnce({ torrentsRemoved: 1, torrentsKeptSeeding: 0, torrentsKeptUnlimited: 0, torrentsKeptShared: 0, torrentsKeptNotOwned: 0 });
+      forbidden.removeAudiobookFolder.mockResolvedValueOnce({ kind: 'kept', reason: 'the folder holds another import' });
+
+      const result = await remove();
+
+      expect(prismaMock.request.updateMany).toHaveBeenCalledWith(rowOnlyClaim);
+      expect(prismaMock.request.findFirst).toHaveBeenCalledTimes(2);
+      expect(forbidden.cleanUpRequestDownload).toHaveBeenCalledWith('req-access', download);
+      expect(result).toMatchObject({ success: true, torrentsRemoved: 1, filesKeptReason: 'the folder holds another import' });
+      expect(prismaMock.request.update).toHaveBeenCalledWith({ where: { id: 'req-access' }, data: { deletedAt: expect.any(Date), deletedBy: 'admin-1' } });
+    });
+
+    it('flagged again on the fresh load and still not claimed: the delete fails with nothing deleted', async () => {
+      const result = await remove();
+
+      expect(result).toMatchObject({ success: false, message: 'Failed to delete request' });
+      expect(prismaMock.request.findFirst).toHaveBeenCalledTimes(2);
+      expect(prismaMock.request.updateMany).toHaveBeenCalledTimes(2);
+      expect(prismaMock.request.update).not.toHaveBeenCalled();
+      for (const fn of Object.values(forbidden)) expect(fn).not.toHaveBeenCalled();
+    });
   });
 
   describe('a delete that removes the library copy', () => {

@@ -50,11 +50,19 @@ async function linkedChildren(requestId: string): Promise<ChildRequests> {
   return children;
 }
 
-/** Deletes an access request's row (and its linked children by today's rule). Files are never touched. */
+/**
+ * Deletes an access request's row (and its linked children by today's rule). Files are never touched.
+ * Compare-and-set on the flag: null, nothing written, when the row is no longer an active access
+ * request (an approval cleared the flag after the caller's load); the caller then deletes it as what it is now.
+ */
 export async function deleteAccessRequestRow(requestId: string, adminUserId: string) {
+  const claimed = await prisma.request.updateMany({
+    where: { id: requestId, accessRequest: true, deletedAt: null },
+    data: { deletedAt: new Date(), deletedBy: adminUserId },
+  });
+  if (claimed.count === 0) return null;
   const children = await linkedChildren(requestId);
   await keepDeliveredChildren(children, adminUserId);
-  await prisma.request.update({ where: { id: requestId }, data: { deletedAt: new Date(), deletedBy: adminUserId } });
   logger.info(`Access request ${requestId} soft-deleted by admin ${adminUserId}; the book and its files stay`);
   for (const id of [requestId, ...children.undelivered]) refreshDiscordRequestCards(id);
   return {
