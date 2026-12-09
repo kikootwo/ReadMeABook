@@ -3,7 +3,8 @@
  * Documentation: documentation/testing/e2e-harness.md
  *
  * run.mjs --upgrade-from <tag> --upgrade-specs 635-upgrade-default --offline-fixtures --overrides abs-fake-metadata
- *   seed (release image): bootstrap's Prowlarr install; the release has no server type key.
+ *   seed (release image): bootstrap's Prowlarr install, no server type key; a martian request parked
+ *   in awaiting_search (every search fails), so verify adds no request row (run.mjs compares counts).
  *   verify (branch image, same volumes): still no `prowlarr_server_type` row; an interactive search
  *   returns fake Prowlarr's results through /api/v1/search; a priority-only Indexers save (URL and
  *   key unchanged, as the Settings page sends it) probes nothing and writes no type row. No `t=caps`
@@ -31,10 +32,16 @@ async function loadDefinition(definition: Record<string, unknown>) {
   expect(res.ok, await res.clone().text()).toBe(true);
 }
 
-test('635 upgrade-seed: the release image has a Prowlarr install and no server type key', async () => {
+test('635 upgrade-seed: the release image has a Prowlarr install, no server type key and a parked request', async () => {
   test.skip(phase !== 'upgrade-seed');
+  test.setTimeout(240_000);
   const row = psql(`select coalesce(value,'') from configuration where key = 'prowlarr_url'`);
-  writeEvidence(`${DIR}-seed.json`, { prowlarrUrl: row, typeRows: typeRows() });
+  const book: Book = (await fakeArr.books()).martian;
+  await loadDefinition({ name: 'all-fail-635-upgrade', book: 'martian', search: { statuses: [400] }, releases: [RELEASE] });
+  const rmab = await Rmab.loginAdmin();
+  const requestId = (await rmab.requestBook(book)).request.id;
+  await waitFor('request parked', async () => psql(`select status from requests where id = ${sqlStr(requestId)}`) === 'awaiting_search', { timeoutMs: 180_000, intervalMs: 2_000 });
+  writeEvidence(`${DIR}-seed.json`, { prowlarrUrl: row, typeRows: typeRows(), requestId });
   expect(row).toBe('http://fake-arr:9696');
   expect(typeRows()).toBe('0');
 });
@@ -45,12 +52,11 @@ test('635 upgrade-verify: searches still go to Prowlarr, a priority-only save pr
   const start = await lastSeq();
   expect(typeRows()).toBe('0');
 
-  // Park a martian request (every search fails), then search interactively with the release listed
+  // The martian request parked before the upgrade, searched interactively with the release listed
   const book: Book = (await fakeArr.books()).martian;
-  await loadDefinition({ name: 'all-fail-635-upgrade', book: 'martian', search: { statuses: [400] }, releases: [RELEASE] });
   const rmab = await Rmab.loginAdmin();
-  const requestId = (await rmab.requestBook(book)).request.id;
-  await waitFor('request parked', async () => psql(`select status from requests where id = ${sqlStr(requestId)}`) === 'awaiting_search', { timeoutMs: 180_000, intervalMs: 2_000 });
+  const requestId = psql(`select id from requests where status = 'awaiting_search' order by created_at desc limit 1`);
+  expect(requestId).not.toBe('');
   await loadDefinition({ name: 'listed-635-upgrade', book: 'martian', releases: [RELEASE] });
   const search = await rmab.post<{ results: { title: string; downloadUrl?: string }[] }>(`/api/requests/${requestId}/interactive-search`, {});
   const afterSearch = await since(start);
