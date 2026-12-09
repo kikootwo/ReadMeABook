@@ -35,6 +35,7 @@ When a requested audiobook becomes `available`, RMAB adds `req:<username>` to it
 - **Never downloads while in the library:** every search, download and import route for a request answers 409 `AccessRequest` in any status for any role ([request-approval.md](../admin-features/request-approval.md#access-requests-624)); an admin pick on an in-library access request is 400. Delete keeps files ([request-deletion.md](../admin-features/request-deletion.md#access-requests-624)); Replace skips access requests
 - **Deny:** the normal deny; a new try is `DuplicateRequest` until an admin deletes the denied access request
 - **Book left the library:** the removal sweep and a delete that removes the book move granted access requests out of `available` and clear the flag (ordinary requests from then on: retry, Replace, search cards)
+- **Known limit:** an approval that lands at the same moment a library scan removes the book can leave the request shown as granted for a book that is gone. Nothing is searched or downloaded; deleting the request and asking again clears it
 - **Waiting access request on a book that left the library:** it blocks other users' requests for the book (`anyActiveRequest`) until it is approved (the flag is cleared, it searches as a normal request), denied or deleted
 - **Downgrade to 1.3.0:** see [database.md](../backend/database.md#requests)
 

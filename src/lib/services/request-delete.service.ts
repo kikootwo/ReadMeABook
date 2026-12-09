@@ -93,12 +93,22 @@ export interface DeleteRequestResult {
  * With `refuseInLibrary` (bulk delete): right after step 1, a request whose book is in the
  * library or being imported (deleteTouchesLibrary) is refused with error 'InLibrary', nothing changed;
  * one that passes leaves the plex_library rows (deleteLibraryRecords) as they are.
- * An audiobook access request (#624), whatever its history: after that check, its row only (request-delete-access)
+ * An audiobook access request (#624), whatever its history: after that check, its row only (request-delete-access).
+ * When an approval cleared its flag after the load, the delete loads it again and deletes it as what it is now
  */
 export async function deleteRequest(
   requestId: string,
   adminUserId: string,
   options: DeleteRequestOptions = {}
+): Promise<DeleteRequestResult> {
+  return deleteRequestOnce(requestId, adminUserId, options, true);
+}
+
+async function deleteRequestOnce(
+  requestId: string,
+  adminUserId: string,
+  options: DeleteRequestOptions,
+  mayReload: boolean
 ): Promise<DeleteRequestResult> {
   try {
     // 1. Find request (only active, non-deleted)
@@ -174,7 +184,14 @@ export async function deleteRequest(
     }
 
     // An access request owns no file, whatever its history: its row only (#624)
-    if (isRowOnlyDelete(request, isEbook)) return await deleteAccessRequestRow(requestId, adminUserId);
+    if (isRowOnlyDelete(request, isEbook)) {
+      const rowOnly = await deleteAccessRequestRow(requestId, adminUserId);
+      if (rowOnly) return rowOnly;
+      // Not an active access request any more (an approval claimed it after the load): load it again, once
+      if (!mayReload) throw new Error('the request changed while it was being deleted; nothing was deleted');
+      logger.info(`Request ${requestId} is no longer an access request; deleting it as it is now`);
+      return await deleteRequestOnce(requestId, adminUserId, options, false);
+    }
 
     // 2. Handle downloads & seeding (skip for ebooks - they use direct HTTP downloads)
     const downloadHistory = request.downloadHistory[0];
