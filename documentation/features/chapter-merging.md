@@ -88,7 +88,7 @@ Detection now uses a **permissive heuristic** instead of strict filename pattern
 - Less than 3 audio files
 - Mixed formats (some MP3, some M4A)
 - Single file downloads
-- Unsupported formats
+- Unsupported formats (not in `CHAPTER_MERGE_FORMATS`: `.ogg`, `.opus`, `.aa`, `.aax`); `.aac` chapters merge (re-encoded)
 
 ### Chapter Metadata Generation
 

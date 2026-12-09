@@ -26,6 +26,11 @@ const ID_FIELDS: { key: DiscordIdKey; label: string; help: string }[] = [
   { key: 'guildId', label: 'Server ID', help: 'The Discord server the bot works in. Required to enable the bot.' },
   { key: 'requestChannelId', label: 'Request channel ID', help: 'Optional. Where request messages will be posted.' },
   { key: 'adminRoleId', label: 'Admin role ID', help: 'Optional. Pinged on approval messages. It grants no rights in RMAB.' },
+  {
+    key: 'requesterRoleId',
+    label: 'Requester role ID',
+    help: 'Optional. Only members with this role can use /request. Empty means every linked user may request; RMAB admins always can.',
+  },
   { key: 'adminNotifyChannelId', label: 'Admin notification channel ID', help: 'Optional. Where approval messages will be posted.' },
 ];
 
@@ -63,8 +68,9 @@ export function DiscordTab({ onSuccess, onError }: DiscordTabProps) {
           </span>
         </div>
         <p className="text-gray-600 dark:text-gray-400">
-          Connect a Discord bot to this RMAB server. It has no commands yet. Users act in Discord as the RMAB account an
-          admin links to their Discord ID on the Users page. Use one bot token for one RMAB server only.
+          Connect a Discord bot to this RMAB server. It adds a /request command for requesting books from Discord.
+          Users act in Discord as the RMAB account an admin links to their Discord ID on the Users page. Use one bot
+          token for one RMAB server only.
         </p>
         <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
           Create a Discord application just for RMAB and turn Public Bot off: connecting replaces that application&apos;s
