@@ -1,6 +1,6 @@
 # Discord Bot
 
-**Status:** ✅ Implemented | #231: the bot connects when configured; `/request` for audiobooks and ebooks; request cards and Approve / Deny; `/status`, Cancel and admin-only `/delete`
+**Status:** ✅ Implemented | #231: when configured, the bot takes `/request` for audiobooks and ebooks, posts live request cards and an approval message with Approve / Deny, lists and cancels requests with `/status` and Cancel, and deletes them with `/delete` (RMAB admins only)
 
 ## Overview
 Optional Discord bot. Off by default; with it off RMAB loads no Discord code and opens no Discord connection. Users act in Discord as the RMAB account an admin links to their Discord ID ([auth.md](../backend/services/auth.md#discord-identity-link)). Commands: `/request` ([below](#request)), `/status` with Cancel ([below](#status-and-cancel)), `/delete` for RMAB admins ([below](#delete-rmab-admins-only)); requests made in Discord get live cards and, while waiting, an approval message with Approve / Deny / Cancel ([below](#request-cards)).
