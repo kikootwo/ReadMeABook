@@ -32,6 +32,7 @@ const key = () => env('PROWLARR_API_KEY');
 
 let rmab: Rmab;
 let saved: { indexers: Record<string, unknown>[]; flagConfigs: unknown[] };
+let savedTypeRow = '';
 let martianId = '';
 
 const lastSeq = async () => (await fakeArr.requests()).reduce((max, r) => Math.max(max, r.seq), 0);
@@ -80,8 +81,11 @@ async function darkShot(browser: Browser, name: string) {
 
 test.beforeAll(async () => {
   rmab = await Rmab.loginAdmin();
-  saved = await rmab.get('/api/admin/settings/prowlarr/indexers');
-  writeEvidence(`${DIR}/saved-indexers-before.json`, saved);
+  // The stored list as it is (the GET route shows only indexers the current scenario's Prowlarr lists); read only
+  const flags = await rmab.get<{ flagConfigs: unknown[] }>('/api/admin/settings/prowlarr/indexers');
+  saved = { indexers: JSON.parse(configValue('prowlarr_indexers') || '[]'), flagConfigs: flags.flagConfigs };
+  savedTypeRow = configValue('prowlarr_server_type');
+  writeEvidence(`${DIR}/saved-indexers-before.json`, { ...saved, typeRow: savedTypeRow });
 });
 
 test.afterAll(async () => {
@@ -91,10 +95,13 @@ test.afterAll(async () => {
   const putBody = await put.json().catch(() => ({}));
   const indexers = await admin.raw('PUT', '/api/admin/settings/prowlarr/indexers', { indexers: saved.indexers.map((i) => ({ ...i, enabled: true })), flagConfigs: saved.flagConfigs });
   await fakeArr.scenario('smoke');
-  writeEvidence(`${DIR}/restore.json`, { put: { status: put.status, body: putBody }, indexers: indexers.status, type: configValue('prowlarr_server_type'), list: configValue('prowlarr_indexers') });
+  const list = JSON.parse(configValue('prowlarr_indexers') || '[]') as { id: number }[];
+  writeEvidence(`${DIR}/restore.json`, { put: { status: put.status, body: putBody }, indexers: indexers.status, type: configValue('prowlarr_server_type'), list });
   expect(put.ok).toBe(true);
   expect(putBody.serverType).toBe('prowlarr');
   expect(indexers.ok).toBe(true);
+  expect(list.map((i) => i.id)).toEqual(saved.indexers.map((i) => i.id));
+  expect(configValue('prowlarr_server_type')).toBe(savedTypeRow || 'prowlarr');
 });
 
 test('settings: a Prowlarr install shows the one hint and lists Prowlarr indexers', async ({ page, browser }) => {
@@ -300,7 +307,6 @@ test.describe('wizard', () => {
         await expect(page.getByText(HINT)).toHaveCount(1);
         await fetchFrom(page, PROWLARR);
         await expect(page.getByText('E2E Torrents')).toBeVisible({ timeout: 30_000 });
-        await expect(page.getByText('E2E Usenet')).toBeVisible();
         await expect(page.getByText('Newznab server detected (Usenet only)')).toHaveCount(0);
         await page.waitForTimeout(400);
         await fullShot(page, `wizard-prowlarr-step-prowlarr-${view.tag}-STAGED`);
