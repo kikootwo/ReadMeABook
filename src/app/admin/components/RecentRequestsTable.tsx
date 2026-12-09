@@ -21,6 +21,7 @@ import { SelectPageCheckbox, SelectRowCheckbox } from './SelectionCheckbox';
 import { useRequestSelection } from './useRequestSelection';
 import { useBulkRun } from './useBulkRun';
 import { requestPhase, requestPhaseText } from '@/lib/constants/request-statuses';
+import { ExplicitPill } from '@/components/requests/EbookPill';
 
 interface RecentRequest {
   requestId: string;
@@ -772,11 +773,7 @@ export function RecentRequestsTable({ ebookSidecarEnabled = false, annasArchiveB
                               Custom Search
                             </span>
                           )}
-                          {explicitMarkOn && request.explicit && request.type !== 'ebook' && (
-                            <span className="inline-flex items-center px-2 py-0.5 text-xs font-medium rounded-full whitespace-nowrap bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-200">
-                              Explicit
-                            </span>
-                          )}
+                          {explicitMarkOn && request.explicit && request.type !== 'ebook' && <ExplicitPill />}
                           {(request.blockedCount ?? 0) > 0 && (
                             <BlockedReleasesChip
                               requestId={request.requestId}
