@@ -128,11 +128,13 @@ async function decisionAfter(now: CardRequest): Promise<'approved' | 'denied' | 
 
 /**
  * Posts the cards for a request just made in Discord, stores their IDs (an empty list still
- * marks the request as made in Discord), then refreshes once if the status moved meanwhile. A
- * decision made while the cards were being posted found none to update: it is applied here
- * (the approval message shows it and the requester gets the decision DM), unless the decision's
- * own sync ran after the IDs were stored and already did (the approval message is then no
- * longer in the list), so the requester gets one DM.
+ * marks the request as made in Discord), then refreshes once if the status moved or the request
+ * was deleted meanwhile. A decision made while the cards were being posted found none to
+ * update: it is applied here (the approval message shows it and the requester gets the decision
+ * DM). It is skipped once the approval message has been updated (by the decision's sync or
+ * another refresh; it is then no longer in the list at the read-back), which avoids a second
+ * DM in that case only: if the decision's sync is still running at the read-back, both run and
+ * a second, identical DM is still possible.
  */
 export async function announceRequest(bot: DiscordBotService, requestId: string): Promise<void> {
   const client = bot.getClient();
@@ -163,8 +165,9 @@ export async function announceRequest(bot: DiscordBotService, requestId: string)
 
   await writeCards(requestId, (current) => [...current, ...posted]);
 
+  // A delete does not change the status: it counts as a move too (the cards then show Removed)
   const now = await readCardRequest(requestId);
-  if (!now || now.status === request.status) return;
+  if (!now || (now.status === request.status && !now.deletedAt)) return;
   const decision = request.status === 'awaiting_approval' ? await decisionAfter(now) : undefined;
   if (decision) {
     // The decision's own sync drops the approval message once it has shown it (and sent the DM)
