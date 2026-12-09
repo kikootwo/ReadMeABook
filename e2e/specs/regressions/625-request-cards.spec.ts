@@ -16,7 +16,8 @@
  *    series part ("Book 1.5", never "Book Book 1"), the credits line and its chevron (collapsed and
  *    expanded shots at 375), "Last, First" as stored, no sideways scroll at 375, the approval card pills
  *    and no details button without an ASIN.
- * Leaves the stack as found: the seeded rows and the reader are removed and the setting goes back off.
+ * Leaves the stack as found: the seeded rows and the reader are removed; schedules back on, the Explicit
+ * setting and registration back off.
  * Values read first, then expect.soft; exec bridge required.
  */
 
@@ -24,7 +25,7 @@ import { randomUUID } from 'node:crypto';
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { evidencePath, execBridgeAvailable, EXEC_BRIDGE_SKIP, Rmab, writeEvidence } from '../../lib/harness';
 import { psql, sqlStr } from './242-helpers';
-import { generatedCover } from './284-helpers';
+import { generatedCover, waitStartupSettled } from './284-helpers';
 import { registerSession, type UserSession } from './542-helpers';
 import { setExplicitMark } from './542-setting-leg';
 
@@ -128,7 +129,13 @@ async function pillPlacement(page: Page, title: string, label: string) {
 test('625: request cards and approval cards, every state, both widths, both themes, both cover shapes', async ({ browser }) => {
   test.setTimeout(15 * 60_000);
   const admin = await Rmab.loginAdmin();
+  // Every schedule off so no job moves a seeded request while the shots run (the enabled ones back on in finally)
+  const { jobs } = await admin.get<{ jobs: { id: string; enabled: boolean }[] }>('/api/admin/jobs');
+  const disabledJobs = jobs.filter((j) => j.enabled).map((j) => j.id);
+  for (const id of disabledJobs) expect((await admin.raw('PUT', `/api/admin/jobs/${id}`, { enabled: false })).status).toBe(200);
+  await waitStartupSettled();
   await setExplicitMark(admin, true);
+  expect((await admin.raw('PUT', '/api/admin/settings/registration', { enabled: true, requireAdminApproval: false })).status).toBe(200);
   const reader = await registerSession(admin, `rd625${RUN}`);
   psql(`update users set plex_username = ${sqlStr(LONG_NAME)} where id = ${sqlStr(reader.id)}`);
   const bookIds = seed(reader.id);
@@ -166,7 +173,7 @@ test('625: request cards and approval cards, every state, both widths, both them
           await fullShot(r.page, `requests-${tag}`);
 
           await r.page.goto('/profile');
-          await expect(r.page.getByRole('heading', { name: 'Harbor of Glass', exact: true }).first()).toBeVisible({ timeout: 60_000 });
+          await expect(r.page.getByRole('heading', { name: /^(The Lantern Keeper|Harbor of Glass|Northbound)$/ }).first()).toBeVisible({ timeout: 60_000 });
           await fullShot(r.page, `profile-${tag}`);
           await r.ctx.close();
 
@@ -220,7 +227,9 @@ test('625: request cards and approval cards, every state, both widths, both them
     psql(`begin; delete from requests where audiobook_id in (${bookIds.map(sqlStr).join(',')});
       delete from audiobooks where id in (${bookIds.map(sqlStr).join(',')}); commit;`);
     await admin.raw('DELETE', `/api/admin/users/${reader.id}`);
+    await admin.raw('PUT', '/api/admin/settings/registration', { enabled: false, requireAdminApproval: false });
     await setExplicitMark(admin, false);
+    for (const id of disabledJobs) await admin.raw('PUT', `/api/admin/jobs/${id}`, { enabled: true });
   }
 
   expect.soft(found['pill-375'], 'below sm the status pill has its own row under the title').toBe('below');
