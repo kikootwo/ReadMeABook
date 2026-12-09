@@ -7,6 +7,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseStopEvents, parseStopLogs, rfc3339Ns } from '../stop-flow.mjs';
+import {
+  GAP_LIMIT_SECONDS, MAX_RETRIES, PROBE_EXEC_LIMIT_SECONDS, SKEW_BACKWARD_BASE_SECONDS, SKEW_BACKWARD_RATE, SKEW_FORWARD_SECONDS,
+  FORCED_NOTE, classifyStop, clockSkew, discardSummary, forcedCycles, stopHeadline, stopWithRetries,
+} from '../stop-clock.mjs';
 
 const ID = 'a1b2c3d4e5f6';
 const FULL = `${ID}${'0'.repeat(52)}`;
@@ -145,4 +149,172 @@ test('app part: a line received exactly at the kill counts; the frozen-node watc
     logLine(7_190_000_000, '[App] node exited (status 137)'),
   ].join('\n');
   assert.equal(parseStopLogs(frozen, KILL).appSeconds, 6.19);
+});
+
+// Readings of the 2026-12-09 release-check runs (stop/stop-<n>.json): run 1 held VM clock steps, run 2 none
+const RUN1 = [
+  { cycle: 1, stopSeconds: 1.81, killToDieSeconds: 4.28 },
+  { cycle: 2, stopSeconds: 5.97, killToDieSeconds: 8.094 },
+  { cycle: 3, stopSeconds: 6.85, killToDieSeconds: 6.188 },
+  { cycle: 4, stopSeconds: 7.86, killToDieSeconds: 9.834 },
+];
+const RUN2 = [
+  { cycle: 1, stopSeconds: 2.45, killToDieSeconds: 2.117 },
+  { cycle: 2, stopSeconds: 6.17, killToDieSeconds: 5.514 },
+  { cycle: 3, stopSeconds: 6.2, killToDieSeconds: 6.067 },
+  { cycle: 4, stopSeconds: 8.12, killToDieSeconds: 7.31 },
+];
+
+test('classifyStop on the real readings: kill → die above the CLI time is a clock step; the rest are valid', () => {
+  assert.deepEqual(RUN1.map((r) => classifyStop(r).valid), [false, false, true, false]);
+  assert.deepEqual(RUN2.map((r) => classifyStop(r).valid), [true, true, true, true]);
+  assert.match(classifyStop(RUN1[1]).reasons[0], /kill → die 8\.094 s \(VM clock\) > docker CLI 5\.97 s \(host clock\)/);
+  assert.deepEqual(classifyStop(RUN2[2]).reasons, []);
+});
+
+test('classifyStop: the gap limit allows the CLI rounding only; unread values give no evidence', () => {
+  assert.equal(classifyStop({ stopSeconds: 6.2, killToDieSeconds: 6.2 + GAP_LIMIT_SECONDS }).valid, true);
+  assert.equal(classifyStop({ stopSeconds: 6.2, killToDieSeconds: 6.26 }).valid, false);
+  assert.equal(classifyStop({ stopSeconds: 6.2, killToDieSeconds: null }).valid, true);
+  assert.equal(classifyStop({ stopSeconds: 6.2, killToDieSeconds: 9, clock: null }).valid, false);
+});
+
+test('classifyStop: the clock probe catches forward and backward steps the gap misses', () => {
+  const clean = { stopSeconds: 6.2, killToDieSeconds: 5.8 };
+  // Clean window on a drifting VM: 10 % slow over 7 s reads -0.7 s
+  assert.equal(classifyStop({ ...clean, clock: { skewSeconds: -0.7, hostSeconds: 7 } }).valid, true);
+  assert.equal(classifyStop({ ...clean, clock: { skewSeconds: 0.2, hostSeconds: 7 } }).valid, true, 'VM not drifting');
+  // +2.7 s step in a 7 s window: 2.7 - 0.7
+  const fwd = classifyStop({ ...clean, clock: { skewSeconds: 2.0, hostSeconds: 7 } });
+  assert.equal(fwd.valid, false);
+  assert.match(fwd.reasons[0], /forward step/);
+  // -8.085 s step: the gap reads far below normal, the probe far below the drift floor
+  const back = classifyStop({ stopSeconds: 6.2, killToDieSeconds: 0, clock: { skewSeconds: -8.8, hostSeconds: 7 } });
+  assert.equal(back.valid, false);
+  assert.match(back.reasons[0], /backward step/);
+  const floor = -(SKEW_BACKWARD_BASE_SECONDS + SKEW_BACKWARD_RATE * 7);
+  assert.equal(classifyStop({ ...clean, clock: { skewSeconds: floor + 0.01, hostSeconds: 7 } }).valid, true);
+  assert.equal(classifyStop({ ...clean, clock: { skewSeconds: floor - 0.01, hostSeconds: 7 } }).valid, false);
+  assert.equal(classifyStop({ ...clean, clock: { skewSeconds: SKEW_FORWARD_SECONDS + 0.01, hostSeconds: 7 } }).valid, false);
+  assert.equal(classifyStop({ ...RUN1[1], clock: { skewSeconds: 2.2, hostSeconds: 6.3 } }).reasons.length, 2, 'both signals');
+});
+
+test('clockSkew: VM elapsed minus host elapsed; an unread or slow probe gives null', () => {
+  const p = (vmMs, hostS, execSeconds = 0.2) => ({ vmMs, hostNs: BigInt(Math.round(hostS * 1e9)), execSeconds });
+  assert.deepEqual(clockSkew(p(1_000_000, 100), p(1_009_700, 107)), { skewSeconds: 2.7, hostSeconds: 7 });
+  assert.deepEqual(clockSkew(p(1_000_000, 100), p(1_006_300, 107)), { skewSeconds: -0.7, hostSeconds: 7 });
+  assert.equal(clockSkew(null, p(1, 1)), null);
+  assert.equal(clockSkew(p(NaN, 100), p(1, 107)), null, 'probe output unread');
+  assert.equal(clockSkew(p(1, 100), p(2, 107, PROBE_EXEC_LIMIT_SECONDS + 0.1)), null, 'exec too slow to place');
+});
+
+test('clockSkew: a probe exec over 0.5 s is not evidence', () => {
+  const p = (vmMs, hostS, execSeconds) => ({ vmMs, hostNs: BigInt(Math.round(hostS * 1e9)), execSeconds });
+  assert.equal(PROBE_EXEC_LIMIT_SECONDS, 0.5);
+  assert.deepEqual(clockSkew(p(1_000_000, 100, 0.5), p(1_006_300, 107, 0.5)), { skewSeconds: -0.7, hostSeconds: 7 });
+  assert.equal(clockSkew(p(1_000_000, 100, 0.51), p(1_006_300, 107, 0.2)), null, 'before too slow');
+  assert.equal(clockSkew(p(1_000_000, 100, 0.2), p(1_006_300, 107, 0.6)), null, 'after too slow');
+});
+
+/** A fake stop: returns the given readings in turn; logs and rearm calls are recorded */
+function fakeFlow(readings, opts = {}) {
+  const calls = { stops: 0, rearms: [], records: [], logs: [] };
+  return {
+    calls,
+    run: () => stopWithRetries({
+      cycle: 2,
+      stopOnce: async () => readings[calls.stops++],
+      rearm: async (attempt) => { calls.rearms.push(attempt); return opts.rearmStatus ?? 0; },
+      record: (r) => calls.records.push(r),
+      log: (l) => calls.logs.push(l),
+      forceInvalid: opts.forceInvalid,
+    }),
+  };
+}
+const PASS = RUN2[1];
+const FAIL_VALID = { stopSeconds: 7.9, killToDieSeconds: 7.4, appStopSeconds: 6.9 }; // over the 6 s limit, no step
+const STEPPED = RUN1[1];
+
+test('stopWithRetries: a valid passing reading ends the cycle at once', async () => {
+  const f = fakeFlow([PASS]);
+  const r = await f.run();
+  assert.equal(r.tries, 1);
+  assert.equal(r.reading.valid, true);
+  assert.deepEqual(f.calls.rearms, []);
+  assert.deepEqual(f.calls.logs, []);
+});
+
+test('stopWithRetries: invalid then valid passing → discarded reading kept, rearmed, repeated', async () => {
+  const f = fakeFlow([STEPPED, PASS]);
+  const r = await f.run();
+  assert.equal(r.tries, 2);
+  assert.equal(r.reading.valid, true);
+  assert.equal(r.reading.attempt, 2);
+  assert.deepEqual(f.calls.rearms, [2]);
+  assert.deepEqual(f.calls.records.map((x) => [x.attempt, x.valid, x.stopSeconds, x.killToDieSeconds]), [[1, false, 5.97, 8.094], [2, true, 6.17, 5.514]]);
+  assert.equal(f.calls.logs.length, 1);
+  assert.match(f.calls.logs[0], /^\[stop-flow\] stop 2 try 1 discarded \(Docker VM clock step\): kill → die 8\.094 s .*; repeating$/);
+});
+
+test('stopWithRetries: invalid then valid failing → the failing reading is final, never retried', async () => {
+  const f = fakeFlow([STEPPED, FAIL_VALID, PASS]);
+  const r = await f.run();
+  assert.equal(r.tries, 2);
+  assert.equal(r.reading.valid, true);
+  assert.equal(r.reading.appStopSeconds, 6.9);
+  assert.equal(f.calls.stops, 2, 'no third stop');
+});
+
+test('stopWithRetries: all invalid → 1 + 3 tries, then the last (invalid) reading names the clock step', async () => {
+  const f = fakeFlow([STEPPED, STEPPED, STEPPED, STEPPED, PASS], { rearmStatus: 1 });
+  const r = await f.run();
+  assert.equal(r.tries, MAX_RETRIES + 1);
+  assert.equal(f.calls.stops, 4);
+  assert.equal(r.reading.valid, false);
+  assert.deepEqual(f.calls.rearms, [2, 3, 4]);
+  assert.equal(r.rearmStatus, 1, 'a failed rearm phase is reported');
+  assert.match(f.calls.logs.at(-1), /try 4 discarded \(Docker VM clock step\).*; no valid reading after 4 tries$/);
+});
+
+test('stopWithRetries: forceInvalid marks only the first try invalid, logged as forced by the switch, never as a clock step', async () => {
+  const f = fakeFlow([PASS, PASS], { forceInvalid: true });
+  const r = await f.run();
+  assert.equal(r.tries, 2);
+  assert.deepEqual(f.calls.records.map((x) => [x.valid, x.discardedBy]), [[false, 'test switch'], [true, undefined]]);
+  assert.deepEqual(f.calls.records[0].invalidReasons, ['forced invalid (RMAB_E2E_STOP_FORCE_INVALID)']);
+  assert.equal(f.calls.logs.length, 1);
+  assert.match(f.calls.logs[0], /^\[stop-flow\] stop 2 try 1 discarded \(forced by test switch RMAB_E2E_STOP_FORCE_INVALID\): forced invalid/);
+  assert.doesNotMatch(f.calls.logs[0], /clock step/);
+});
+
+test('stopWithRetries: a forced try that also held a clock step counts as a clock step', async () => {
+  const f = fakeFlow([STEPPED, PASS], { forceInvalid: true });
+  await f.run();
+  assert.equal(f.calls.records[0].discardedBy, 'clock step');
+  assert.match(f.calls.logs[0], /discarded \(Docker VM clock step; test switch RMAB_E2E_STOP_FORCE_INVALID also set\): kill → die 8\.094 s/);
+  assert.equal(f.calls.records[1].discardedBy, undefined);
+});
+
+test('discardSummary + stopHeadline: counts by cause, the switch recorded, and the final line says so in words', async () => {
+  const forced = fakeFlow([PASS, STEPPED, PASS], { forceInvalid: true });
+  await forced.run(); // try 1 forced, try 2 clock step, try 3 valid
+  const withSwitch = discardSummary(forced.calls.records, ' 2,4 ');
+  assert.deepEqual(withSwitch, {
+    clockStep: 1, testSwitch: 1, testSwitchSet: true, testSwitchValue: '2,4',
+    note: 'test switch RMAB_E2E_STOP_FORCE_INVALID was set: not a release reading',
+  });
+  assert.equal(stopHeadline('PASS', withSwitch), 'PASS; test switch RMAB_E2E_STOP_FORCE_INVALID was set: not a release reading');
+  assert.equal(stopHeadline('FAIL', withSwitch), 'FAIL; test switch RMAB_E2E_STOP_FORCE_INVALID was set: not a release reading');
+  // Set to cycles this run never reaches: still set, nothing discarded by it
+  assert.deepEqual(discardSummary([{ valid: true }], '9'), {
+    clockStep: 0, testSwitch: 0, testSwitchSet: true, testSwitchValue: '9', note: FORCED_NOTE,
+  });
+  const plain = fakeFlow([STEPPED, PASS]);
+  await plain.run();
+  const noSwitch = discardSummary(plain.calls.records, undefined);
+  assert.deepEqual(noSwitch, { clockStep: 1, testSwitch: 0, testSwitchSet: false });
+  assert.deepEqual(discardSummary([], ''), { clockStep: 0, testSwitch: 0, testSwitchSet: false });
+  assert.equal(stopHeadline('PASS', noSwitch), 'PASS');
+  assert.equal(stopHeadline('PASS', undefined), 'PASS', 'not a stop run');
+  assert.deepEqual([...forcedCycles(' 2, 4,x,0 ')], [2, 4]);
 });
