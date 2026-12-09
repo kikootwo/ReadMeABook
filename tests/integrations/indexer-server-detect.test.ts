@@ -130,4 +130,14 @@ describe('detectIndexerServer', () => {
     axiosMock.get.mockResolvedValueOnce(reply(CAPS)).mockResolvedValueOnce(reply(feedXml('')));
     expect(await detectIndexerServer(URL, KEY)).toEqual({ serverType: 'newznab', answered: true });
   });
+
+  it('gives the Prowlarr indexer list the time it is given (setup: 60 s), and keeps 15 s for caps and the key check', async () => {
+    clientMock.get.mockResolvedValueOnce({ data: [] });
+    expect(await detectIndexerServer(URL, KEY, { prowlarrTimeout: 60000 })).toEqual({ serverType: 'prowlarr', answered: true });
+    expect(clientMock.get).toHaveBeenCalledWith('/indexer', { maxRedirects: 0, timeout: 60000 });
+    clientMock.get.mockRejectedValueOnce(httpError(404));
+    axiosMock.get.mockResolvedValueOnce(reply(CAPS)).mockResolvedValueOnce(reply(feedXml('')));
+    expect(await detectIndexerServer(URL, KEY, { prowlarrTimeout: 60000 })).toEqual({ serverType: 'newznab', answered: true });
+    expect(axiosMock.get.mock.calls.map(([, options]) => options.timeout)).toEqual([15000, 15000]);
+  });
 });

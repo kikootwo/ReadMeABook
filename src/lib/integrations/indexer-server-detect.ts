@@ -3,10 +3,10 @@
  * Documentation: documentation/phase3/newznab.md
  *
  * Runs only at Test Connection and at save, never at runtime:
- * 1. Ask Prowlarr's indexer list, as always (Test: the Prowlarr client's usual timeout; save:
- *    ~15 s). Redirects are followed by hand and only on the configured server; a redirect to
- *    another host sends nothing more and counts as "answered, not Prowlarr". A list means
- *    Prowlarr; caps is never asked.
+ * 1. Ask Prowlarr's indexer list, as always (Test and setup complete: the Prowlarr client's
+ *    usual timeout; admin save: ~15 s). Redirects are followed by hand and only on the
+ *    configured server; a redirect to another host sends nothing more and counts as
+ *    "answered, not Prowlarr". A list means Prowlarr; caps is never asked.
  * 2. Only when that address answered, but not as Prowlarr: ask `t=caps`. A caps document
  *    makes a Newznab candidate, confirmed by a key check (one small search). A caps redirect
  *    is shown as it is.
@@ -69,10 +69,18 @@ export interface IndexerServerDetection {
   answered: boolean;
 }
 
-/** The server type at a URL and key, for a save. Never throws */
-export async function detectIndexerServer(url: string, apiKey: string): Promise<IndexerServerDetection> {
+/**
+ * The server type at a URL and key, for a save. Never throws.
+ * `prowlarrTimeout` bounds the Prowlarr indexer list (default ~15 s); caps and the key check keep ~15 s.
+ */
+export async function detectIndexerServer(
+  url: string,
+  apiKey: string,
+  options: { prowlarrTimeout?: number } = {}
+): Promise<IndexerServerDetection> {
+  const prowlarrTimeout = options.prowlarrTimeout ?? NEWZNAB_DETECT_TIMEOUT;
   try {
-    return { serverType: (await testIndexerServer(url, apiKey, { prowlarrTimeout: NEWZNAB_DETECT_TIMEOUT })).serverType, answered: true };
+    return { serverType: (await testIndexerServer(url, apiKey, { prowlarrTimeout })).serverType, answered: true };
   } catch (error) {
     logger.warn(`Could not confirm the indexer server type at ${urlForLog(url)}: ${(error as Error).message}`);
     const answered = !(error instanceof ProwlarrIndexerListError && !error.answered);

@@ -19,6 +19,7 @@ import { readJsonBody } from '@/lib/utils/request-body';
 import { indexerUrlProblem } from '@/lib/utils/prowlarr-url';
 import { saveSetupIndexerServer } from '@/lib/integrations/indexer-server-config';
 import { detectIndexerServer } from '@/lib/integrations/indexer-server-detect';
+import { DOWNLOAD_CLIENT_TIMEOUT } from '@/lib/constants/download-timeouts';
 import { resolveSetupCategories, withSetupCategory } from '@/lib/services/setup-download-categories';
 
 const logger = RMABLogger.create('API.Setup.Complete');
@@ -183,8 +184,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: categoryChoices.error }, { status: 400 });
     }
 
-    // Indexer server type, before anything is written: no answer means no save (never an untyped list)
-    const indexerServer = await detectIndexerServer(prowlarr.url, prowlarr.api_key);
+    // Indexer server type, before anything is written: no answer means no save. An answer that
+    // confirms no type saves as Prowlarr with the unconfirmed marker, so the next admin save probes
+    // again. Prowlarr's list gets the client's usual time, as the wizard's Test gave it.
+    const indexerServer = await detectIndexerServer(prowlarr.url, prowlarr.api_key, { prowlarrTimeout: DOWNLOAD_CLIENT_TIMEOUT });
     if (!indexerServer.answered) {
       return NextResponse.json(
         { success: false, error: 'The indexer server did not answer. Check that it is running, then try again.' },

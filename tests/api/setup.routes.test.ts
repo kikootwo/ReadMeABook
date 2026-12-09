@@ -41,11 +41,13 @@ vi.mock('@/lib/services/scheduler.service', () => ({
 
 /** The detected type; 'no answer' when the server does not answer at all */
 const detectMock = vi.hoisted(() =>
-  vi.fn<(url: string, key: string) => Promise<'prowlarr' | 'newznab' | null | 'no answer'>>(async () => 'prowlarr')
+  vi.fn<(url: string, key: string, options?: { prowlarrTimeout?: number }) => Promise<'prowlarr' | 'newznab' | null | 'no answer'>>(
+    async () => 'prowlarr'
+  )
 );
 vi.mock('@/lib/integrations/indexer-server-detect', () => ({
-  detectIndexerServer: async (url: string, key: string) => {
-    const found = await detectMock(url, key);
+  detectIndexerServer: async (url: string, key: string, options?: { prowlarrTimeout?: number }) => {
+    const found = await detectMock(url, key, options);
     return found === 'no answer' ? { serverType: null, answered: false } : { serverType: found, answered: true };
   },
 }));
@@ -164,15 +166,30 @@ describe('Setup routes', () => {
     it('stores the detected server type with the URL, key and indexers', async () => {
       detectMock.mockResolvedValueOnce('newznab');
       await complete('http://hydra.test:5076');
-      expect(detectMock).toHaveBeenCalledWith('http://hydra.test:5076', 'key-123');
+      expect(detectMock).toHaveBeenCalledWith('http://hydra.test:5076', 'key-123', expect.anything());
       expect(typeWrite()![0].create.value).toBe('newznab');
     });
 
-    it('leaves the type absent (Prowlarr) when the server answered but the type was not confirmed', async () => {
+    it('gives the Prowlarr indexer list the Prowlarr client\'s usual 60 s at setup complete, as Test does', async () => {
+      await complete('http://prowlarr.test:9696');
+      expect(detectMock).toHaveBeenCalledWith('http://prowlarr.test:9696', 'key-123', { prowlarrTimeout: 60000 });
+    });
+
+    const markerWrite = () => prismaMock.configuration.upsert.mock.calls.find(([arg]) => (arg as { where: { key: string } }).where.key === 'prowlarr_server_type_unconfirmed');
+
+    it('marks the type unconfirmed (no type row, so Prowlarr) when the server answered but the type was not confirmed, so the next save probes again', async () => {
       detectMock.mockResolvedValueOnce(null);
-      await complete('http://hydra.test:5076');
+      const response = await complete('http://hydra.test:5076');
+      expect((await response.json()).success).toBe(true);
       expect(typeWrite()).toBeUndefined();
+      expect(markerWrite()![0].create.value).toBe('true');
       expect(prismaMock.configuration.upsert.mock.calls.some(([arg]) => (arg as { where: { key: string } }).where.key === 'prowlarr_url')).toBe(true);
+    });
+
+    it('writes no unconfirmed marker when setup complete confirms the type', async () => {
+      detectMock.mockResolvedValueOnce('prowlarr');
+      await complete('http://prowlarr.test:9696');
+      expect(markerWrite()).toBeUndefined();
     });
 
     const savedIndexerIds = () => {
