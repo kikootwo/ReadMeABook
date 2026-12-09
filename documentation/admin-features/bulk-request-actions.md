@@ -11,7 +11,7 @@ Checkboxes on the admin Request Management table. Each action is the existing si
 | Approve | `awaiting_approval` | `POST /api/admin/requests/:id/approve {action:'approve'}` | 400 `InvalidStatus`: not waiting for approval |
 | Deny | `awaiting_approval` | same route `{action:'deny'}` | same |
 | Cancel | `CANCELLABLE_STATUSES` (`awaiting_approval` = withdraw) | `PATCH /api/requests/:id {action:'cancel'}` | 400 `ValidationError`: not cancellable now |
-| Delete | any row with `inLibrary` false | `DELETE /api/admin/requests/:id?keepLibrary=1` | 409 `InLibrary`: in your library or being imported |
+| Delete | any row with `inLibrary` false (an access request on a book in the library is `inLibrary`: skipped, removed one at a time from the row menu; `tests/app/admin/components/bulk-delete.access-request.test.ts`) | `DELETE /api/admin/requests/:id?keepLibrary=1` | 409 `InLibrary`: in your library or being imported |
 
 - Any action: 404 = skipped "no longer exists". Any other refusal = failed, with the server's message; a call with no answer (thrown fetch) = failed "no answer from RMAB" (`NO_ANSWER_REASON`), never the browser's error text.
 - Approve never sends an admin pick: a user's stored pick still downloads, as on the approval card.

@@ -168,9 +168,10 @@ test('upgrade-verify: branch image keeps requests, logins and decryptable secret
     expect(set, 'discord_cards NULL on every seeded row').toBe('0');
   }
   // #624: the startup schema sync added requests.access_request (NOT NULL, default false), false on
-  // every seeded row. Then, with requester tags on, a second user's request for the seeded book in the
-  // library is an access request (201, no download record); that user and row are removed again so
-  // run.mjs's exact row counts still compare. Required like the checks above.
+  // every seeded row. Then (Audiobookshelf only: requester tags are an Audiobookshelf setting), with
+  // requester tags on, a second user's request for the seeded book in the library is an access request
+  // (201, no download record); that user and row are removed again so run.mjs's exact row counts still
+  // compare. Under --backend plex only the column is checked. Required like the checks above.
   expect.soft(execBridgeAvailable(), `access_request: ${EXEC_BRIDGE_SKIP}`).toBe(true);
   if (execBridgeAvailable()) await verifyAccessRequestColumn(rmab);
 
@@ -190,6 +191,15 @@ async function verifyAccessRequestColumn(rmab: Rmab) {
   const column = psql("select concat_ws('|', data_type, is_nullable, column_default) from information_schema.columns where table_name = 'requests' and column_name = 'access_request'");
   const rows = psql('select count(*) from requests');
   const set = psql('select count(*) from requests where access_request');
+  const checkColumn = () => {
+    expect(column, 'requests.access_request exists, boolean, NOT NULL, default false').toBe('boolean|NO|false');
+    expect(Number(rows), 'seeded requests').toBeGreaterThanOrEqual(3);
+    expect(set, 'access_request false on every seeded row').toBe('0');
+  };
+  if (env('E2E_BACKEND') === 'plex') {
+    writeEvidence('upgrade/624-access-request.json', { backend: 'plex', column, rows, set, access: 'skipped: requester tags are Audiobookshelf only' });
+    return checkColumn();
+  }
   const books = await fakeArr.books();
   const phm = await rmab.findRequest(books.phm.asin);
   if (phm && phm.status !== 'available') {
@@ -214,9 +224,7 @@ async function verifyAccessRequestColumn(rmab: Rmab) {
     psql(`delete from requests where user_id = ${sqlStr(userId)}; delete from users where id = ${sqlStr(userId)};`);
   }
   writeEvidence('upgrade/624-access-request.json', { column, rows, set, phmStatus, historyBefore, access });
-  expect(column, 'requests.access_request exists, boolean, NOT NULL, default false').toBe('boolean|NO|false');
-  expect(Number(rows), 'seeded requests').toBeGreaterThanOrEqual(3);
-  expect(set, 'access_request false on every seeded row').toBe('0');
+  checkColumn();
   expect.soft(phmStatus, 'precondition: the seeded book is available').toBe('available');
   const req = (access.res as { request?: { accessRequest?: boolean; status?: string } }).request;
   expect.soft(req?.accessRequest, `an access request: ${JSON.stringify(access.res)}`).toBe(true);

@@ -3,8 +3,8 @@
  * Documentation: documentation/testing/e2e-harness.md
  */
 
-import { expect, type Browser, type Page } from '@playwright/test';
-import { Abs, evidencePath, fakeArr, Rmab, urls, waitFor, type Book, type Recorded } from '../../lib/harness';
+import { expect, type Browser, type Locator, type Page } from '@playwright/test';
+import { Abs, env, evidencePath, fakeArr, Rmab, urls, waitFor, type Book, type Recorded } from '../../lib/harness';
 import { psql, sqlStr } from './242-helpers';
 import { absItemFor, importGenerated, itemTags, requestStatus, runJob, waitSettled } from './232-tag-helpers';
 import { contextFor, viewer, type Viewer } from './177-library-page-helpers';
@@ -63,14 +63,14 @@ export function parseRow(row: string) {
   return { id, status, accessRequest: access === 't', bypass };
 }
 
-/** Search and download job rows of these requests (any status). */
+/** Search, download and import (organize_files) job rows of these requests (any status). */
 export const jobRows = (ids: string[]) => ids.length === 0 ? '0' : psql(
-  `select count(*) from jobs where request_id in (${ids.map(sqlStr).join(', ')}) and type in ('search_indexers', 'download_torrent', 'monitor_download', 'monitor_direct_download')`);
+  `select count(*) from jobs where request_id in (${ids.map(sqlStr).join(', ')}) and type in ('search_indexers', 'download_torrent', 'monitor_download', 'monitor_direct_download', 'organize_files')`);
 
 export const historyRows = (audiobookAsin: string) => psql(
   `select count(*) from download_history d join requests r on r.id = d.request_id join audiobooks a on a.id = r.audiobook_id where a.audible_asin = ${sqlStr(audiobookAsin)}`);
 
-/** Wait for the job queue to settle: no job row pending or active for 6 s (false, with the rows, after 90 s). */
+/** Wait (up to 90 s) for the job queue to go quiet: no job row pending or active for 6 s. Recorded, not asserted. */
 export async function settleQueue(): Promise<{ settled: boolean; busy: string }> {
   const busyRows = () => psql("select string_agg(type || ':' || status, ',') from jobs where status in ('pending', 'active')");
   let quietSince = 0;
@@ -115,32 +115,102 @@ export async function shot(page: Page, dir: string, name: string) {
   await page.screenshot({ path: evidencePath(dir, `${name}.jpg`), type: 'jpeg', quality: 75, fullPage: false });
 }
 
-/** K's card on the home page, hovered (the desktop overlay); its overlay text and the overlay element's class. */
-export async function hoverCard(page: Page, k: Book) {
+/** K's card on the home page, scrolled into view. */
+export async function homeCard(page: Page, k: Book) {
   await page.goto('/');
   const card = page.getByRole('button', { name: `View details for ${k.title} by ${k.author}` }).first();
   await expect(card).toBeVisible({ timeout: 60_000 });
   await card.scrollIntoViewIfNeeded();
+  return card;
+}
+
+/** The card's tone: emerald anywhere in it (ring, dot, overlay), else the dot's blue or red. */
+export async function cardTone(card: Locator): Promise<'emerald' | 'blue' | 'red' | 'none'> {
+  if (await card.locator('[class*="emerald"]').count()) return 'emerald';
+  if (await card.locator('.bg-blue-400').count()) return 'blue';
+  return (await card.locator('.bg-red-400').count()) ? 'red' : 'none';
+}
+
+/** K's card on the home page, hovered (the desktop overlay); its overlay text, the overlay element's class, the card's tone. */
+export async function hoverCard(page: Page, k: Book) {
+  const card = await homeCard(page, k);
+  const tone = await cardTone(card);
   await card.hover();
   const overlay = card.locator('div.absolute.inset-x-0.bottom-0 > *').first();
   await expect(overlay).toBeVisible();
-  return { card, overlay, text: (await overlay.innerText()).trim(), className: (await overlay.getAttribute('class'))?.replace(/\s+/g, ' ').trim() ?? '' };
+  return { card, overlay, tone, text: (await overlay.innerText()).trim(), className: (await overlay.getAttribute('class'))?.replace(/\s+/g, ' ').trim() ?? '' };
 }
 
-/** Open K's details modal from its card; the main action's text, disabled state and class. */
+/**
+ * Open K's details modal from its card; the main action's text, disabled state and class, and (once the
+ * download status answered) how many "In Your Library" badges and "Download files" links the window shows.
+ */
 export async function openModal(page: Page, k: Book) {
-  await page.goto('/');
-  const card = page.getByRole('button', { name: `View details for ${k.title} by ${k.author}` }).first();
-  await expect(card).toBeVisible({ timeout: 60_000 });
+  const card = await homeCard(page, k);
+  const downloadStatus = page.waitForResponse((r) => r.url().includes(`/api/audiobooks/${k.asin}/download-status`), { timeout: 30_000 }).catch(() => null);
   // The title, not the card's centre: on a hover-capable browser the centre can be the overlay's Request
   await card.getByRole('heading', { name: k.title }).click();
   const bar = page.locator('div.sticky.bottom-0').last();
   const main = bar.locator('div.flex-1 > button').first();
   await expect(main).toBeVisible({ timeout: 30_000 });
-  return { main, text: (await main.innerText()).trim(), disabled: await main.isDisabled(), className: (await main.getAttribute('class'))?.replace(/\s+/g, ' ').trim() ?? '' };
+  const answered = (await downloadStatus) !== null;
+  await page.waitForTimeout(500);
+  const sheet = page.locator('div.overflow-y-auto.overscroll-contain').last();
+  return {
+    main, text: (await main.innerText()).trim(), disabled: await main.isDisabled(), className: (await main.getAttribute('class'))?.replace(/\s+/g, ' ').trim() ?? '',
+    badge: await sheet.locator('span', { hasText: /^In Your Library$/ }).count(), download: answered ? await sheet.getByText('Download files', { exact: true }).count() : -1,
+  };
+}
+
+/** The open row's Actions menu: the items it offers (then closed again). */
+export async function rowMenu(page: Page, row: Locator) {
+  await row.getByTitle('Actions').click();
+  const menu = page.getByRole('menu').first();
+  await expect(menu).toBeVisible();
+  return { menu, items: (await menu.locator('button').allInnerTexts()).map((t) => t.trim()).filter(Boolean) };
 }
 
 /** Tags on K's ABS item, `req:` only. */
 export async function reqTags(abs: Abs, itemId: string) {
   return (await itemTags(abs, itemId)).tags.filter((t) => t.startsWith('req:'));
+}
+
+/** Card (1280 hovered, 375) and modal (1280 light, 375 dark) of k for `who`: texts, classes, tone, badge, Download files (shots). */
+export async function cardAndModal(browser: Browser, who: User, k: Book, dir: string, name: string) {
+  const out: Record<string, unknown> = {};
+  const facts = (m: Awaited<ReturnType<typeof openModal>>) => ({ text: m.text, disabled: m.disabled, className: m.className, badge: m.badge, download: m.download });
+  {
+    const { ctx, page } = await pageFor(browser, who.v, k, 1280, 900, false);
+    const card = await hoverCard(page, k);
+    out.card = { text: card.text, className: card.className, tone: card.tone };
+    await shot(page, dir, `${name}-card-1280-light`);
+    out.modal1280 = facts(await openModal(page, k));
+    await shot(page, dir, `${name}-modal-1280-light`);
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await pageFor(browser, who.v, k, 375, 812, true);
+    out.card375 = { tone: await cardTone(await homeCard(page, k)) };
+    await shot(page, dir, `${name}-card-375-dark`);
+    out.modal375 = facts(await openModal(page, k));
+    await shot(page, dir, `${name}-modal-375-dark`);
+    await ctx.close();
+  }
+  return out as { card: { text: string; className: string; tone: string }; card375: { tone: string }; modal1280: ModalFacts; modal375: ModalFacts };
+}
+export type ModalFacts = { text: string; disabled: boolean; className: string; badge: number; download: number };
+
+/** No access yet: no emerald on the card at either width, no In Your Library badge, no Download files. */
+export function expectNoAccessLook(ui: Awaited<ReturnType<typeof cardAndModal>>, state: string) {
+  expect.soft([ui.card.tone, ui.card375.tone], `${state}: card tone`).toEqual(state === 'denied' ? ['red', 'red'] : ['blue', 'blue']);
+  for (const m of [ui.modal1280, ui.modal375]) expect.soft([m.badge, m.download], `${state}: modal badge, Download files`).toEqual([0, 0]);
+}
+
+/** The admin as a browser viewer (the tokens and user the login page stores). */
+export async function adminViewer(): Promise<Viewer> {
+  const res = await fetch(`${urls.rmab()}/api/auth/admin/login`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: env('E2E_ADMIN_USER'), password: env('E2E_ADMIN_PASSWORD') }),
+  });
+  const body = await res.json();
+  return { id: body.user?.id ?? '', username: env('E2E_ADMIN_USER'), accessToken: body.accessToken, refreshToken: body.refreshToken, user: body.user };
 }
