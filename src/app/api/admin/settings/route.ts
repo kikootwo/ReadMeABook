@@ -9,6 +9,7 @@ import { prisma } from '@/lib/db';
 import { RMABLogger } from '@/lib/utils/logger';
 import { REQUESTER_TAG_SETTING_KEY } from '@/lib/constants/requester-tags';
 import { EXPLICIT_MARK_SETTING_KEY } from '@/lib/constants/explicit-mark';
+import { INDEXER_SERVER_TYPE_KEY, parseServerType } from '@/lib/utils/indexer-server-type';
 import { loadRequesterTagWarnings } from '@/lib/services/audiobookshelf/requester-tag-users';
 import { FILE_PLACEMENT_KEY, LINK_FALLBACK_KEY, METADATA_OPF_KEY, parseFilePlacement, parseLinkFallbackNote } from '@/lib/utils/library-placement';
 
@@ -92,6 +93,7 @@ export async function GET(request: NextRequest) {
       prowlarr: {
         url: configMap.get('prowlarr_url') || '',
         apiKey: maskValue('api_key', configMap.get('prowlarr_api_key')),
+        serverType: parseServerType(configMap.get(INDEXER_SERVER_TYPE_KEY)),
       },
       indexerOptions: {
         // Default ON: missing or any value other than 'false' is treated as enabled.

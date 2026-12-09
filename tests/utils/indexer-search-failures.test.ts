@@ -21,6 +21,10 @@ describe('searchErrorMessage', () => {
     expect(searchErrorMessage(new Error('x'.repeat(500)))).toHaveLength(200);
     expect(searchErrorMessage('not an error')).toBe('Unknown error');
   });
+
+  it('drops the Newznab search prefix too', () => {
+    expect(searchErrorMessage(new Error('Indexer search failed: Test Hydra: No such function'))).toBe('Test Hydra: No such function');
+  });
 });
 
 describe('noResultsMessage', () => {

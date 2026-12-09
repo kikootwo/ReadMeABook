@@ -174,10 +174,13 @@ const mockSetupModules = () => {
   }));
 
   vi.doMock(path.resolve('src/app/setup/steps/ReviewStep.tsx'), () => ({
-    ReviewStep: ({ onComplete }: { onComplete: () => void }) => (
-      <button type="button" onClick={onComplete}>
-        Complete
-      </button>
+    ReviewStep: ({ onComplete, error }: { onComplete: () => void; error: string | null }) => (
+      <div>
+        <button type="button" onClick={onComplete}>
+          Complete
+        </button>
+        {error && <p role="alert">{error}</p>}
+      </div>
     ),
   }));
 
@@ -239,6 +242,38 @@ describe('SetupWizard', () => {
     expect(requestBody.backendMode).toBe('plex');
     expect(requestBody.admin).toBeDefined();
     expect(requestBody.plex).toBeDefined();
+  });
+
+  it('shows the route error when the indexer server did not answer, stays on the last step, and a retry completes', async () => {
+    const NO_ANSWER = 'The indexer server did not answer. Check that it is running, then try again.';
+    let calls = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === '/api/setup/complete') {
+        calls += 1;
+        if (calls === 1) return { ok: false, status: 502, json: async () => ({ success: false, error: NO_ANSWER }) };
+        return makeJsonResponse({ accessToken: 'access-token', refreshToken: 'refresh-token', user: { id: 'admin-1', username: 'admin' } });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    vi.resetModules();
+    mockSetupModules();
+    const { default: SetupWizard } = await import('@/app/setup/page');
+    render(<SetupWizard />);
+    for (let i = 0; i < 8; i += 1) {
+      fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    }
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Complete' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(NO_ANSWER);
+    expect(screen.queryByTestId('finalize')).not.toBeInTheDocument();
+    expect(localStorage.getItem('accessToken')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Complete' }));
+    await waitFor(() => expect(screen.getByTestId('finalize')).toHaveTextContent('admin'));
+    expect(calls).toBe(2);
   });
 
   it('completes setup in OIDC-only mode and clears tokens', async () => {

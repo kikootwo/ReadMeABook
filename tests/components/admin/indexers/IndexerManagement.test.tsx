@@ -164,4 +164,42 @@ describe('IndexerManagement', () => {
 
     expect(screen.getByText('Configured Indexers (0)')).toBeInTheDocument();
   });
+
+  it('wizard: a fetch that finds a Newznab server after Prowlarr clears the configured list and says so', async () => {
+    const answer = (body: unknown) => ({ ok: true, json: async () => ({ success: true, ...(body as object) }) });
+    const fetchMock = vi.fn().mockResolvedValue(answer({ serverType: 'prowlarr', indexers: [{ id: 4, name: 'Tracker', protocol: 'torrent', supportsRss: true }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const onIndexersChange = vi.fn();
+    const configured = [{ id: 4, name: 'Tracker', protocol: 'torrent', priority: 10, rssEnabled: true, audiobookCategories: [3030], ebookCategories: [] }];
+
+    render(<IndexerManagement prowlarrUrl="http://p.invalid:9696" prowlarrApiKey="k" mode="wizard" initialIndexers={configured} onIndexersChange={onIndexersChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh Indexers' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText('Newznab server detected (Usenet only)')).not.toBeInTheDocument();
+    expect(onIndexersChange).not.toHaveBeenCalled();
+
+    fetchMock.mockResolvedValue(answer({ serverType: 'newznab', serverName: 'Invented Hydra', indexers: [{ id: 1, name: 'Invented Hydra', protocol: 'usenet', supportsRss: true }] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh Indexers' }));
+    expect(await screen.findByText('Newznab server detected (Usenet only)')).toBeInTheDocument();
+    expect(screen.getByText(/The server type changed, so the configured indexers were removed/)).toBeInTheDocument();
+    expect(onIndexersChange).toHaveBeenLastCalledWith([]);
+    expect(screen.getByText('Configured Indexers (0)')).toBeInTheDocument();
+  });
+
+  it('wizard: a Newznab fetch drops kept entries that are not its one indexer', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ success: true, serverType: 'newznab', indexers: [{ id: 1, name: 'Invented Hydra', protocol: 'usenet', supportsRss: true }] }),
+    }));
+    const onIndexersChange = vi.fn();
+    const configured = [
+      { id: 3, name: 'Some Prowlarr Indexer', protocol: 'torrent', priority: 10, rssEnabled: true, audiobookCategories: [3030], ebookCategories: [] },
+      { id: 1, name: 'Invented Hydra', protocol: 'usenet', priority: 10, rssEnabled: true, audiobookCategories: [3030], ebookCategories: [] },
+    ];
+
+    render(<IndexerManagement prowlarrUrl="http://h.invalid:5076" prowlarrApiKey="k" mode="wizard" initialIndexers={configured} onIndexersChange={onIndexersChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh Indexers' }));
+    await screen.findByText('Newznab server detected (Usenet only)');
+    expect(onIndexersChange).toHaveBeenLastCalledWith([configured[1]]);
+  });
 });

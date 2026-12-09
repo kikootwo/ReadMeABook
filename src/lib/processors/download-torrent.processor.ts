@@ -111,7 +111,7 @@ export async function processDownloadTorrent(payload: DownloadTorrentPayload, at
     // indexers like NZBFinder). The fetcher sends the key only to Prowlarr download hops.
     const prowlarr = await getProwlarrConnection();
     const sourceAuth = prowlarr.apiKey
-      ? { prowlarrBaseUrl: prowlarr.baseUrl, apiKey: prowlarr.apiKey }
+      ? { prowlarrBaseUrl: prowlarr.baseUrl, apiKey: prowlarr.apiKey, serverType: prowlarr.serverType }
       : undefined;
 
     // Last temporary (429/5xx) failure, so a later unusable release cannot hide it from Bull's retry
@@ -154,7 +154,7 @@ export async function processDownloadTorrent(payload: DownloadTorrentPayload, at
           ? await addUploadedTorrent(client, payload.torrentFile, addOptions)
           : await client.addDownload(
             // Prowlarr links (also ones published on a proxy's address) go to the configured base; others as-is
-            toConfiguredProwlarrUrl(candidate.downloadUrl, prowlarr.base, { withCredentials: true }) ?? candidate.downloadUrl,
+            toConfiguredProwlarrUrl(candidate.downloadUrl, prowlarr.base, { withCredentials: true, serverType: prowlarr.serverType }) ?? candidate.downloadUrl,
             addOptions
           ));
       } catch (error) {
@@ -187,14 +187,14 @@ export async function processDownloadTorrent(payload: DownloadTorrentPayload, at
         }
 
         const contextualError = new DownloadSourceError(
-          grabFailedMessage(error, candidate.indexer, candidate.title),
+          grabFailedMessage(error, candidate.indexer, candidate.title, prowlarr.serverType),
           error.status,
           error.sourceUrl,
           error,
           error.failure
         );
         // The answering host goes to the job log only, never to the request's message
-        logger.warn(grabFailureLogLine(error), { indexer: candidate.indexer, candidate: candidateIndex + 1 });
+        logger.warn(grabFailureLogLine(error, prowlarr.serverType), { indexer: candidate.indexer, candidate: candidateIndex + 1 });
 
         if (!isRetryableDownloadSourceError(error)) {
           throw contextualError;

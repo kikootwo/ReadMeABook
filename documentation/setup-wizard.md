@@ -136,6 +136,11 @@ interface SetupState {
 - Auto-selects all with default priority 10
 - Saves to database as JSON
 
+**4b. Newznab server on the Prowlarr step (#635)**
+- One hint under the URL helper text (`NEWZNAB_HINT`); labels stay Prowlarr
+- Fetch Indexers: `serverType: 'newznab'` shows "Newznab server detected (Usenet only)" and lists its one indexer (id 1); each added entry keeps the type it came from (`serverType`, dropped by `toSavedIndexerConfig` on `setup/complete`), so a fetch of the other type removes it in both directions, also after Next and Back (amber type-changed note); a Newznab fetch also drops entries that are not its indexer (id + name), with the plain note "Indexers from the previous server were removed; add indexers again from the list above." The detected line and notes show only for the URL and key the fetch used; a note goes once indexers are added again
+- `setup/complete` detects and stores the type server-side (no client field); no answer → 502 `{success:false, error}` ("The indexer server did not answer. Check that it is running, then try again."), shown on the Review step, which stays open for a retry (`page.tsx` reads `error`, then `message`)
+
 **5. Initial Job Execution**
 - Feature: Added FinalizeStep (step 9)
 - **Normal mode (with admin):** Runs jobs during setup

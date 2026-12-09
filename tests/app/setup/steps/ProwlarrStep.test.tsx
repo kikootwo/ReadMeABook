@@ -74,4 +74,19 @@ describe('ProwlarrStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(onNext).toHaveBeenCalled();
   });
+
+  it('shows the one Newznab hint under the URL and keeps the Prowlarr labels', async () => {
+    const { ProwlarrStep } = await import('@/app/setup/steps/ProwlarrStep');
+
+    render(
+      <ProwlarrStep prowlarrUrl="" prowlarrApiKey="" prowlarrIndexers={[]} onUpdate={vi.fn()} onNext={vi.fn()} onBack={vi.fn()} />
+    );
+
+    expect(screen.getAllByText('A Newznab server (one indexer, or NZBHydra2) also works here, for Usenet only.')).toHaveLength(1);
+    // Balanced lines: no single word left alone on the last line at narrow widths
+    expect(screen.getByText(/^A Newznab server/)).toHaveClass('text-balance');
+    expect(screen.getByRole('heading', { name: 'Configure Prowlarr' })).toBeInTheDocument();
+    expect(screen.getByText('Prowlarr URL')).toBeInTheDocument();
+    expect(screen.getByText('The URL where Prowlarr is running (include port)')).toBeInTheDocument();
+  });
 });

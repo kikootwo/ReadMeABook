@@ -8,7 +8,9 @@ Indexer aggregator for searching multiple torrent/usenet indexers simultaneously
 
 **Base:** `http://prowlarr:9696/api/v1`
 **Auth:** `X-Api-Key` header
-**Connection settings:** `getProwlarrConnection()` (`src/lib/integrations/prowlarr-connection.ts`): `prowlarr_url` → `PROWLARR_URL` → `http://prowlarr:9696`; `prowlarr_api_key` → `PROWLARR_API_KEY`
+**Connection settings:** `getProwlarrConnection()` (`src/lib/integrations/prowlarr-connection.ts`): `prowlarr_url` → `PROWLARR_URL` → `http://prowlarr:9696`; `prowlarr_api_key` → `PROWLARR_API_KEY`; `prowlarr_server_type` → `serverType` (absent = Prowlarr)
+**Server type:** a Newznab server (one indexer, NZBHydra2) may sit at the Prowlarr URL. Decided only at Test and save (Prowlarr list first; `t=caps` only when that address answered but not as Prowlarr); never probed at runtime, so a Prowlarr outage keeps today's errors. See [newznab.md](./newznab.md)
+**RSS parsing:** `parseFeed` in `newznab-feed.ts` (Prowlarr mode output pinned by `tests/fixtures/prowlarr-rss-golden.json`; an `<error>` reply or HTML gives no results, no throw)
 **Download links:** results carry proxy links `<prowlarr>/{indexerId}/download?apikey=…&link=…`. The key is stripped before results reach the browser and only re-sent to that path shape on the configured origin ([download-clients.md](./download-clients.md#source-fetch--prowlarr-key-scoping))
 
 **GET /search?query={q}&categories=3030&indexerIds={ids}** - Search indexers (3030 = audiobooks, ids = comma-separated indexer IDs)
@@ -65,7 +67,7 @@ interface TorrentResult {
 
 A query that throws is counted, never taken for "nothing found". Helpers: `src/lib/utils/indexer-search-failures.ts`.
 - **Stats out-param:** `SearchStats { queriesSent, queriesFailed, failures: [{ query, message }] }`, filled by `searchWithVariations`; callers pass one per indexer group and sum them (`addGroupSearch`). A group whose call throws counts as one failed search, query `(whole group)`; an ebook route whose whole indexer search throws before any group was counted, `(indexer search)` (`recordRunFailure`; a throw after the groups, in ranking say, adds nothing)
-- **Message:** error message only (`Request failed with status code 400`, `timeout of 30000ms exceeded`): the `Failed to search Prowlarr: ` prefix dropped, any `scheme://…` masked as `[url]`, 200 chars max. Never the API key, the request URL or the response body
+- **Message:** error message only (`Request failed with status code 400`, `timeout of 30000ms exceeded`): the `Failed to search Prowlarr: ` or `Indexer search failed: ` (Newznab) prefix dropped, any `scheme://…` masked as `[url]`, 200 chars max, never the request URL. A reply that is not a valid feed gives a fixed message (`<server> sent a reply that is not a valid feed`; Prowlarr RSS: `The reply is not a valid feed`) with none of the reply in it; a Newznab `<error>` reply shows the server's own description, key removed
 - **Automatic search** (audiobook `SearchIndexers`, ebook `SearchEbook` job loggers, so in System Logs): one `warn` per failed search `Indexer search failed: "<query>" (<group description>): <message>`, then `warn` `N of M indexer searches failed`. Results from the searches that answered are ranked and used as before
 - **Request `errorMessage`** (`noResultsMessage`), only when nothing usable was found:
 

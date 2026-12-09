@@ -9,6 +9,8 @@ import https from 'https';
 import FormData from 'form-data';
 import { RMABLogger } from '@/lib/utils/logger';
 import { fetchDownloadSource, type SourceAuth } from '@/lib/integrations/download-source';
+import { newznabNzbName, nzbSourceUnreachableMessage } from '@/lib/integrations/nzb-filename';
+import type { IndexerServerType } from '@/lib/utils/indexer-server-type';
 import { urlForLog } from '@/lib/utils/prowlarr-url';
 import { PathMapper, PathMappingConfig } from '@/lib/utils/path-mapper';
 import { findCategory } from '@/lib/utils/download-category';
@@ -555,7 +557,7 @@ export class SABnzbdService implements IDownloadClient {
       logger.info(`Downloaded NZB file: ${nzbBuffer.length} bytes`);
 
       // Extract filename from Content-Disposition header, URL path, or use fallback
-      filename = this.extractNZBFilename(url, source.headers['content-disposition'] as string | undefined);
+      filename = this.extractNZBFilename(url, source.headers['content-disposition'] as string | undefined, options?.releaseTitle, options?.sourceAuth?.serverType);
     } catch (error) {
       if (axios.isAxiosError(error)) {
         const status = error.response?.status;
@@ -567,12 +569,8 @@ export class SABnzbdService implements IDownloadClient {
             error
           );
         }
-        if (error.code === 'ECONNREFUSED') {
-          throw new Error('Failed to download NZB file: Connection refused. Is Prowlarr running?');
-        }
-        if (error.code === 'ETIMEDOUT' || error.code === 'ENOTFOUND') {
-          throw new Error('Failed to download NZB file: Connection timed out. Check Prowlarr URL and network.');
-        }
+        const unreachable = nzbSourceUnreachableMessage(error.code, options?.sourceAuth?.serverType);
+        if (unreachable) throw new Error(unreachable);
       }
       throw error;
     }
@@ -662,7 +660,7 @@ export class SABnzbdService implements IDownloadClient {
    * Extract a usable filename for the NZB upload.
    * Tries Content-Disposition header first, then URL path, then falls back to a default.
    */
-  private extractNZBFilename(url: string, contentDisposition?: string): string {
+  private extractNZBFilename(url: string, contentDisposition?: string, releaseTitle?: string, serverType?: IndexerServerType): string {
     // Try Content-Disposition header (e.g., 'attachment; filename="My.Audiobook.nzb"')
     if (contentDisposition) {
       const match = contentDisposition.match(/filename[*]?=(?:UTF-8''|"?)([^";]+)/i);
@@ -675,7 +673,9 @@ export class SABnzbdService implements IDownloadClient {
       }
     }
 
-    // Try extracting from URL path (before query params)
+    // A Newznab t=get link: the release title; else the URL path (before query params)
+    const newznabName = newznabNzbName(url, releaseTitle, serverType);
+    if (newznabName) return newznabName;
     try {
       const urlPath = new URL(url).pathname;
       const basename = urlPath.split('/').pop();

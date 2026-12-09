@@ -12,6 +12,7 @@ const prismaMock = createPrismaMock();
 const requireAuthMock = vi.hoisted(() => vi.fn());
 const requireAdminMock = vi.hoisted(() => vi.fn());
 const configServiceMock = vi.hoisted(() => ({
+  get: vi.fn(),
   setMany: vi.fn(),
   setManyAtomic: vi.fn(),
   clearCache: vi.fn(),
@@ -36,9 +37,8 @@ const downloadClientManagerMock = vi.hoisted(() => ({
   testConnection: vi.fn(),
 }));
 
-vi.mock('@/lib/db', () => ({
-  prisma: prismaMock,
-}));
+vi.mock('@/lib/db', () => ({ prisma: prismaMock }));
+vi.mock('@/lib/integrations/indexer-server-detect', () => ({ detectIndexerServer: vi.fn(async () => ({ serverType: 'prowlarr', answered: true })) }));
 
 vi.mock('@/lib/middleware/auth', () => ({
   requireAuth: requireAuthMock,

@@ -1,0 +1,8 @@
+# Component: E2E compose override "log-debug" (#635 key-leak scan at debug level): rmab logs at debug
+# Documentation: documentation/testing/e2e-harness.md
+# Use: npm run e2e -- ... --overrides log-debug   (untainted runs only). The end-of-run canary scan then
+# covers debug lines too (request params, error objects), not only info and above.
+services:
+  rmab:
+    environment:
+      LOG_LEVEL: debug

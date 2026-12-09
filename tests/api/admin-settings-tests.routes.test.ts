@@ -51,11 +51,8 @@ vi.mock('@/lib/integrations/plex.service', () => ({
   getPlexService: () => plexServiceMock,
 }));
 
-vi.mock('@/lib/integrations/prowlarr.service', () => ({
-  ProwlarrService: class {
-    constructor() {}
-    getIndexers = prowlarrMock.getIndexers;
-  },
+vi.mock('@/lib/integrations/indexer-server-detect', () => ({ // Prowlarr path; Newznab: indexer-server-test.routes.test.ts
+  testIndexerServer: async () => ({ serverType: 'prowlarr', indexers: await prowlarrMock.getIndexers() }),
 }));
 
 vi.mock('@/lib/integrations/qbittorrent.service', () => ({
@@ -159,7 +156,7 @@ describe('Admin settings test routes', () => {
     const response = await POST(request as any);
     const payload = await response.json();
 
-    expect(payload.success).toBe(true);
+    expect(payload).toMatchObject({ success: true, serverType: 'prowlarr' });
   });
 
   it('rejects Prowlarr test when URL or API key is missing', async () => {

@@ -28,6 +28,7 @@ const mockAdminSettingsModules = () => {
     validateAuthSettings: vi.fn(() => ({ valid: true })),
     getTabValidation: getTabValidationMock,
     getTabs: getTabsMock,
+    savedSnapshotOf: (settings: unknown) => JSON.parse(JSON.stringify(settings)),
   }));
 
   vi.doMock(path.resolve('src/app/admin/settings/tabs/LibraryTab/LibraryTab.tsx'), () => ({
@@ -176,7 +177,7 @@ describe('AdminSettings', () => {
     fetchWithAuthMock.mockResolvedValue({ ok: true, json: async () => settingsFixture });
     getTabValidationMock.mockReturnValue(true);
     getTabsMock.mockReturnValue([{ id: 'library', label: 'Library', icon: 'L' }]);
-    saveTabSettingsMock.mockResolvedValue(undefined);
+    saveTabSettingsMock.mockResolvedValue({});
 
     const { default: AdminSettings } = await import('@/app/admin/settings/page');
     const first = render(<AdminSettings />);

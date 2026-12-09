@@ -50,6 +50,7 @@ External integrations: Plex (auth + library), Prowlarr/Jackett (indexers), qBitt
 - [phase3/README.md](phase3/README.md) - Automation pipeline overview
 - [phase3/qbittorrent.md](phase3/qbittorrent.md) - Download client integration
 - [phase3/prowlarr.md](phase3/prowlarr.md) - Indexer search
+- [phase3/newznab.md](phase3/newznab.md) - Newznab server in place of Prowlarr (Usenet only)
 - [phase3/ranking-algorithm.md](phase3/ranking-algorithm.md) - Torrent selection
 - [phase3/file-organization.md](phase3/file-organization.md) - File management, seeding
 

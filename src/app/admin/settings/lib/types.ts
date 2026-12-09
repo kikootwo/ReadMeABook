@@ -5,6 +5,7 @@
 
 import type { RequesterTagWarnings } from '@/lib/services/audiobookshelf/requester-tag-users';
 import type { FilePlacement, LinkFallbackNote } from '@/lib/utils/library-placement';
+import type { IndexerServerType } from '@/lib/utils/indexer-server-type';
 
 /**
  * Main settings object structure
@@ -88,6 +89,10 @@ export interface RegistrationSettings {
 export interface ProwlarrSettings {
   url: string;
   apiKey: string;
+  /** Saved server type, from the settings GET (absent reads as Prowlarr) */
+  serverType?: IndexerServerType;
+  /** Client only: the last test found the other type, so the save asks the server to probe again */
+  redetect?: boolean;
 }
 
 /**
