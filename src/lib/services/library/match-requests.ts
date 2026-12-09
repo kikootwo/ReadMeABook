@@ -12,7 +12,7 @@
  * (full scan, recently-added checks) notify once, and only the winner writes the book's item id.
  * An ASIN match never overwrites a link made in the same run, and an item linked or ASIN-matched
  * earlier in the run is not handed to a later book. Ebook requests are never matched (they end at
- * `downloaded`). After the loop, the delivery steps (Audiobookshelf only, own try/catch) tag the
+ * `downloaded`); an access request awaiting approval is left out (its approval grants it, #624). After the loop, the delivery steps (Audiobookshelf only, own try/catch) tag the
  * requesters of the books this run completed and repair listed items (requester-tags, #232).
  */
 
@@ -56,6 +56,7 @@ function loadMatchableRequests() {
       type: 'audiobook', // Only match audiobook requests (ebooks don't go to 'available')
       status: MATCHABLE_STATUS,
       deletedAt: null,
+      NOT: [{ accessRequest: true, status: 'awaiting_approval' }],
     },
     include: {
       audiobook: true,
@@ -79,7 +80,8 @@ async function notifyAvailable(request: MatchableRequest, logger: RMABLogger): P
   });
 }
 
-const AVAILABLE_DATA = () => ({
+/** The request fields every completion writes (also the access grant, request-approval-access.ts). */
+export const AVAILABLE_DATA = () => ({
   status: 'available',
   completedAt: new Date(),
   errorMessage: null,        // Clear any error state

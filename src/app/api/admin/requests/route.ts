@@ -173,6 +173,7 @@ export async function GET(request: NextRequest) {
               },
             },
           },
+          omit: { accessRequest: false }, // #624: sent only when true
           orderBy,
           skip: (page - 1) * pageSize,
           take: pageSize,
@@ -205,6 +206,7 @@ export async function GET(request: NextRequest) {
             customSearchTerms: request.customSearchTerms || null,
             blockedCount: request._count?.blockedReleases ?? 0,
             explicit: request.explicit === true, // #542
+            ...(request.accessRequest && { accessRequest: true }), // #624
             // Bulk delete leaves these alone (#212); derived, so stored paths never leave the server
             inLibrary: deleteTouchesLibrary(request, (request.audiobook.requests?.length ?? 0) > 0),
           };

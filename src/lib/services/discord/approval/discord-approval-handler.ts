@@ -38,12 +38,15 @@ export const APPROVAL_TEXT = {
   notAdmin: 'Only RMAB admins can approve or deny requests.',
   sourceUnavailable: 'The release source could not be reached. Nothing was changed; try again in a moment.',
   denied: 'Denied.',
+  accessGranted: 'Approved. The book was already in the library, so nothing was downloaded.',
+  accessTagged: 'Access was granted in Audiobookshelf.',
 } as const;
 
 /** The fixed reply for a decision result (never a service message or error text). */
 export function approvalReplyText(result: ApprovalResult): string {
   if (result.ok && result.action === 'deny') return APPROVAL_TEXT.denied;
   if (result.ok) {
+    if (result.accessGranted) return result.accessTagged ? `${APPROVAL_TEXT.accessGranted} ${APPROVAL_TEXT.accessTagged}` : APPROVAL_TEXT.accessGranted;
     if (result.droppedPickReason) return 'Approved. The stored release could not be used, so the search has started instead.';
     if (result.status === 'downloading') return 'Approved. The download has started.';
     if (result.status === 'awaiting_release') return 'Approved. It will be searched on its release date.';

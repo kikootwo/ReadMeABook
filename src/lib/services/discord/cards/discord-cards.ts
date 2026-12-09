@@ -31,6 +31,7 @@ const CARD_SELECT = {
   status: true,
   type: true,
   deletedAt: true,
+  accessRequest: true,
   discordCards: true,
   audiobook: { select: { title: true, author: true, narrator: true, coverArtUrl: true } },
   user: { select: { plexUsername: true, discordUserId: true } },

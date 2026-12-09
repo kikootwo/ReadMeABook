@@ -34,6 +34,7 @@ export async function GET(request: NextRequest) {
               },
             },
           },
+          omit: { accessRequest: false }, // #624: sent only when true (hidePlacementRecord)
           orderBy: { createdAt: 'desc' },
         });
 

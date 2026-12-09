@@ -135,11 +135,12 @@ export function hideStoredPick<T>(record: T, role: string | undefined): T {
  * library paths and hashes), the approval record (Request.approvalBypassedBy,
  * #232) and the Discord message references (Request.discordCards) from a request
  * returned to any caller, admins included. Only the request delete reads the
- * first; only the server reads the other two.
+ * first; only the server reads the other two. `accessRequest` (#624) goes out only when true.
  */
 export function hidePlacementRecord<T>(record: T): T {
   if (!record || typeof record !== 'object') return record;
-  return { ...record, placedEbookFiles: undefined, approvalBypassedBy: undefined, discordCards: undefined };
+  const accessFlag = (record as { accessRequest?: unknown }).accessRequest === false ? { accessRequest: undefined } : {};
+  return { ...record, placedEbookFiles: undefined, approvalBypassedBy: undefined, discordCards: undefined, ...accessFlag };
 }
 
 /**

@@ -8,6 +8,8 @@
  * hidePlacementRecord, read right after the decision was written (so its status is the one the
  * decision set). Once a decision is written, the approval notification is queued and Discord is
  * told through the running-check facade, in the background: nothing here waits on Discord.
+ * An access request (#624) whose book is in the library is granted (request-approval-access.ts):
+ * no search, no download, at every entry.
  */
 
 import { prisma } from '@/lib/db';
@@ -16,6 +18,7 @@ import { syncDiscordApprovalDecision } from '@/lib/services/discord/discord-runt
 import { RMABLogger } from '@/lib/utils/logger';
 import { errorForLog } from '@/lib/utils/zod-validation';
 import { chooseApprovalPick } from './request-approval-selection';
+import { approveAccessRequest } from './request-approval-access';
 import {
   claimFromApproval,
   claimWasKept,
@@ -42,7 +45,11 @@ export type ApprovalResult =
   | {
       ok: true;
       action: 'approve';
-      status: ApprovedStatus;
+      /** `available`: an access request was granted (nothing queued). */
+      status: ApprovedStatus | 'available';
+      /** Set only when an access request was granted; `accessTagged`: the requester's tag is on the item. */
+      accessGranted?: true;
+      accessTagged?: boolean;
       isEbook: boolean;
       /** Set when a release was downloaded directly. */
       pickSource: 'admin' | 'user' | null;
@@ -88,6 +95,35 @@ async function deny(existing: ApprovalRequest, input: ApprovalInput): Promise<Ap
 }
 
 async function approve(existing: ApprovalRequest, input: ApprovalInput): Promise<ApprovalResult> {
+  if (existing.accessRequest && existing.type === 'audiobook') {
+    const access = await approveAccessRequest(existing, input.adminSelectedTorrent);
+    if (access.kind === 'lost') return claimLost(existing.id);
+    if (access.kind === 'pick_rejected') return { ok: false, code: 'pick_rejected', message: access.message };
+    if (access.kind === 'granted') {
+      logger.info(`Access request ${existing.id} granted by admin ${input.adminId}`, {
+        requestId: existing.id,
+        userId: existing.userId,
+        audiobookTitle: existing.audiobook.title,
+        adminId: input.adminId,
+        via: input.via,
+      });
+      // No request_approved notification: the grant sent request_available
+      syncDiscordApprovalDecision(existing.id, 'approved');
+      return {
+        ok: true,
+        action: 'approve',
+        status: 'available',
+        accessGranted: true,
+        accessTagged: access.tagged,
+        isEbook: false,
+        pickSource: null,
+        droppedPickReason: null,
+        releaseDate: existing.releaseDate,
+        request: access.request,
+      };
+    }
+    // normal: the book left the library; approved like any other request below
+  }
   const pick = await chooseApprovalPick(existing, input.adminSelectedTorrent);
   if (pick.kind === 'unavailable') return { ok: false, code: 'source_unavailable', error: pick.error };
   if (pick.kind === 'rejected') return { ok: false, code: 'pick_rejected', message: pick.message };
@@ -180,6 +216,7 @@ export async function decideRequestApproval(input: ApprovalInput): Promise<Appro
 
 /** The web route's success message for an approval (unchanged wording). */
 export function approvalMessage(result: Extract<ApprovalResult, { ok: true; action: 'approve' }>): string {
+  if (result.accessGranted) return 'Access granted: the book is already in the library';
   if (result.pickSource) {
     return result.pickSource === 'admin'
       ? 'Request approved and download started with admin-selected torrent'
