@@ -15,7 +15,11 @@ const fsMock = vi.hoisted(() => ({
   unlink: vi.fn(),
   writeFile: vi.fn(),
   rm: vi.fn(),
-  readdir: vi.fn(),
+  readdir: vi.fn(async () => []),
+  // This run's merge folder: created by mkdtemp, emptied (lstat/unlink) and removed (rmdir)
+  mkdtemp: vi.fn(async (prefix: string) => `${prefix}abc123`),
+  lstat: vi.fn(async () => ({ isFile: () => true, isDirectory: () => false, mtimeMs: Date.now() })),
+  rmdir: vi.fn(async () => undefined),
   constants: { R_OK: 4 },
 }));
 
@@ -81,7 +85,13 @@ vi.mock('fs/promises', () => ({
   ...fsMock,
 }));
 
-vi.mock('@/lib/utils/copy-file', () => copyFileMock);
+vi.mock('@/lib/utils/copy-file', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/utils/copy-file')>();
+  return { ...copyFileMock, PARTIAL_FILE_PATTERN: actual.PARTIAL_FILE_PATTERN, partialNameHash: actual.partialNameHash };
+});
+
+/** A tagged copy of a download file: hidden, beside its source, a name of the run's own. */
+const TAG_COPY = /^\.rmab-tag-[0-9a-f]{12}-[0-9a-f]{8}\.tmp$/;
 
 // Placement is covered on the real filesystem in organize-copy.test.ts; here it
 // keeps the organizer's previous contract: an existing target (fs.access) is
@@ -373,8 +383,8 @@ describe('file organizer', () => {
       ]);
       chapterMock.mergeChapters.mockResolvedValue({ success: true, outputPath: merged, durationVerified: true });
       metadataMock.checkFfmpegAvailable.mockResolvedValue(true);
-      metadataMock.tagMultipleFiles.mockImplementation(async (files: string[]) =>
-        opts.tagResult ? opts.tagResult(files) : files.map((f) => ({ success: true, filePath: f, taggedFilePath: `${f}.tmp` }))
+      metadataMock.tagMultipleFiles.mockImplementation(async (files: string[], _values: unknown, outputs: string[]) =>
+        opts.tagResult ? opts.tagResult(files) : files.map((f, i) => ({ success: true, filePath: f, taggedFilePath: outputs[i] }))
       );
       fsMock.access.mockImplementation(async (filePath: string) => {
         if (path.normalize(filePath).startsWith(path.normalize('/media'))) throw new Error('missing');
@@ -447,10 +457,12 @@ describe('file organizer', () => {
 
     it('no merge, tagging on: each tagged copy, with its own format', async () => {
       const { calls } = await run({ tagging: true, merge: false });
-      expect(calls.map(([file, ext]: unknown[]) => [path.basename(String(file)), ext])).toEqual([
-        ['disc1.mp3.tmp', '.mp3'],
-        ['disc2.mp3.tmp', '.mp3'],
-      ]);
+      expect(calls.map(([, ext]: unknown[]) => ext)).toEqual(['.mp3', '.mp3']);
+      for (const [file] of calls as unknown[][]) {
+        expect(path.dirname(String(file))).toBe(path.join('/downloads', 'book'));
+        expect(path.basename(String(file))).toMatch(TAG_COPY);
+      }
+      expect(new Set(calls.map(([file]: unknown[]) => file)).size).toBe(2);
     });
 
     it('a tag that cannot be written is a warning; the import succeeds', async () => {
@@ -541,8 +553,12 @@ describe('file organizer', () => {
     // Description and genres reach the tagger (they are tags only, never path parts)
     expect(metadataMock.tagMultipleFiles).toHaveBeenCalledWith(
       [sourcePath],
-      expect.objectContaining({ description: 'Summary.', genres: ['Romance'] })
+      expect.objectContaining({ description: 'Summary.', genres: ['Romance'] }),
+      [expect.any(String)]
     );
+    const [output] = metadataMock.tagMultipleFiles.mock.calls[0][2];
+    expect(path.dirname(output)).toBe(path.dirname(sourcePath));
+    expect(path.basename(output)).toMatch(TAG_COPY);
     expect(copyFileMock.copyFile).toHaveBeenCalledWith('/tmp/tagged.m4b', path.join(expectedDir, 'book.m4b'));
     expect(fsMock.unlink).toHaveBeenCalledWith('/tmp/tagged.m4b');
   });

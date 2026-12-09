@@ -110,7 +110,8 @@ export async function addMp4FreeformTags(
 export async function tagAudioFileMetadata(
   filePath: string,
   metadata: MetadataTaggingOptions,
-  position?: DiscTrackTags
+  position?: DiscTrackTags,
+  outputPath: string = `${filePath}${TAG_TEMP_SUFFIX}`
 ): Promise<TaggingResult> {
   try {
     // Check if file exists (its size scales the ffmpeg timeout)
@@ -143,8 +144,8 @@ export async function tagAudioFileMetadata(
       .join(GENRE_SEPARATOR);
     const { publisher, subtitle, language } = bookDetailValues(metadata);
 
-    // Create temporary file path
-    const tempFile = `${filePath}${TAG_TEMP_SUFFIX}`;
+    // The tagged copy (the organizer passes a name of the run's own)
+    const tempFile = outputPath;
 
     // Build ffmpeg argv. Each element is passed as-is to the OS exec syscall;
     // no shell tokenization, no embedded quoting.
@@ -367,18 +368,19 @@ export async function tagAudioFileMetadata(
 }
 
 /**
- * Tag multiple audio files with metadata (`positions`: each file's disc and track, when it has one)
+ * Tag multiple audio files with metadata, each into `outputPaths[i]`
+ * (`positions`: each file's disc and track, when it has one)
  */
 export async function tagMultipleFiles(
   filePaths: string[],
   metadata: MetadataTaggingOptions,
+  outputPaths: string[],
   positions?: Array<DiscTrackTags | undefined>
 ): Promise<TaggingResult[]> {
   const results: TaggingResult[] = [];
 
   for (const [i, filePath] of filePaths.entries()) {
-    const position = positions?.[i];
-    results.push(await (position ? tagAudioFileMetadata(filePath, metadata, position) : tagAudioFileMetadata(filePath, metadata)));
+    results.push(await tagAudioFileMetadata(filePath, metadata, positions?.[i], outputPaths[i]));
   }
 
   return results;

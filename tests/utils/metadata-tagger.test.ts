@@ -272,17 +272,36 @@ describe('metadata tagger', () => {
     expect(buildMp4FreeformTags({})).toEqual([]);
   });
 
-  it('tags multiple files in sequence', async () => {
+  it('tags multiple files in sequence, each into the output path it is given', async () => {
     fsMock.access.mockResolvedValue(undefined);
     mockExecFileSuccess('done');
+    const outputs = ['/tmp/.rmab-tag-aaaaaaaaaaaa-00000001.tmp', '/tmp/.rmab-tag-bbbbbbbbbbbb-00000002.tmp'];
 
     const results = await tagMultipleFiles(['/tmp/one.m4a', '/tmp/two.m4a'], {
       title: 'Book',
       author: 'Author',
-    });
+    }, outputs);
 
     expect(results).toHaveLength(2);
     expect(results.every((result) => result.success)).toBe(true);
+    expect(results.map((result) => result.taggedFilePath)).toEqual(outputs);
+    expect(execFileMock.mock.calls.slice(-2).map((call) => (call[1] as string[]).at(-1))).toEqual(outputs);
+  });
+
+  it('writes the tagged copy to the output path it is given, and removes only that path when ffmpeg fails', async () => {
+    fsMock.access.mockResolvedValue(undefined);
+    const output = '/downloads/book/.rmab-tag-0123456789ab-89abcdef.tmp';
+    mockExecFileSuccess('done');
+
+    const result = await tagAudioFileMetadata('/downloads/book/book.m4b', { title: 'Book', author: 'Author' }, undefined, output);
+
+    expect(result).toMatchObject({ success: true, taggedFilePath: output });
+    expect((execFileMock.mock.calls.at(-1)![1] as string[]).at(-1)).toBe(output);
+
+    mockExecFileFailure('boom');
+    fsMock.unlink.mockClear();
+    await tagAudioFileMetadata('/downloads/book/book.m4b', { title: 'Book', author: 'Author' }, undefined, output);
+    expect(fsMock.unlink.mock.calls).toEqual([[output]]);
   });
 
   it('checks ffmpeg availability', async () => {

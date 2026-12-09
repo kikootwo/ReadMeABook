@@ -21,6 +21,7 @@ import { FILE_PLACEMENT_LABELS, isLinkPlacement, type FilePlacement } from './li
 import type { LinkRefusal } from './link-file';
 import { createdFolders, placeOpf, runLinkPass, undoRefusedImport } from './organize-link-pass';
 import type { OpfOutcome } from './opf-sidecar';
+import { createMergeRunDir, removeMergeRunDir, tagCopyPaths } from './organize-run-temp';
 
 const moduleLogger = RMABLogger.create('FileOrganizer');
 import {
@@ -163,6 +164,8 @@ export class FileOrganizer {
       records: [],
     };
 
+    // This run's own merge folder under TEMP_DIR, removed in the finally below
+    let mergeRun: { dir: string; mergedName: string } | null = null;
     try {
       await logger?.info(`Organizing: ${downloadPath}`);
 
@@ -269,13 +272,14 @@ export class FileOrganizer {
                 if (chapters.length === 0) {
                   await logger?.warn(`Chapter analysis failed: No valid chapters found. Organizing files individually.`);
                 } else {
-                  // Create output path in temp directory; the tagger writes `${name}.tmp` beside it, so leave room
+                  // Output in this run's own folder (the basename can become the library name); the tagger writes `${name}.tmp` beside it, so leave room
                   const outputFilename = capFilenameBytes(
                     this.sanitizePath(audiobook.title),
                     '.m4b',
                     metadataTaggingEnabled ? MAX_COMPONENT_BYTES - TAG_TEMP_SUFFIX.length : MAX_COMPONENT_BYTES,
                   );
-                  const outputPath = path.join(this.tempDir, outputFilename);
+                  mergeRun = { dir: await createMergeRunDir(this.tempDir, loggerConfig?.jobId, this.dirMode, logger), mergedName: outputFilename };
+                  const outputPath = path.join(mergeRun.dir, outputFilename);
 
                   // Perform merge
                   const mergeResult = await mergeChapters(
@@ -362,10 +366,11 @@ export class FileOrganizer {
               subtitle: audiobook.subtitle,
               language: audiobook.language,
             };
-            // A multi-disc layout's files also get their disc and track (merged files never do)
+            // A multi-disc layout's files also get their disc and track (merged files never do); each copy gets a name of this run's own
+            const outputPaths = await tagCopyPaths(sourceFilePaths, tempMergedFile);
             const taggingResults = await (discImport
-              ? tagMultipleFiles(sourceFilePaths, tagValues, audioFiles.map((f) => discImport.tags.get(f)))
-              : tagMultipleFiles(sourceFilePaths, tagValues));
+              ? tagMultipleFiles(sourceFilePaths, tagValues, outputPaths, audioFiles.map((f) => discImport.tags.get(f)))
+              : tagMultipleFiles(sourceFilePaths, tagValues, outputPaths));
 
             const successCount = taggingResults.filter((r) => r.success).length;
             const failCount = taggingResults.filter((r) => !r.success).length;
@@ -525,16 +530,6 @@ export class FileOrganizer {
         }
       }
 
-      // Clean up temp merged file after successful copy
-      if (tempMergedFile) {
-        try {
-          await fs.unlink(tempMergedFile);
-          await logger?.info(`Cleaned up temp merged file: ${path.basename(tempMergedFile)}`);
-        } catch (cleanupError) {
-          await logger?.warn(`Failed to clean up temp merged file: ${path.basename(tempMergedFile)}`);
-        }
-      }
-
       // Handle cover art
       if (coverFile) {
         const sourcePath = path.join(baseSourcePath, coverFile);
@@ -614,6 +609,8 @@ export class FileOrganizer {
       await logger?.error(`Organization failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
       result.errors.push(error instanceof Error ? error.message : 'Unknown error');
       return result;
+    } finally {
+      if (mergeRun) await removeMergeRunDir(this.tempDir, mergeRun.dir, mergeRun.mergedName, logger);
     }
   }
 

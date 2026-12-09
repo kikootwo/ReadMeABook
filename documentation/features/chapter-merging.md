@@ -428,7 +428,7 @@ if (audioFiles.length > 1) {
           narrator: audiobook.narrator,
           year: audiobook.year,
           asin: audiobook.asin,
-          outputPath: path.join(this.tempDir, `${audiobook.title}.m4b`)
+          outputPath: path.join(runDir, `${audiobook.title}.m4b`) // runDir: this run's own merge-* folder under TEMP_DIR
         }, logger);
 
         if (mergeResult.success) {
@@ -548,6 +548,7 @@ All merged files are validated before marked successful:
 **Cleanup:**
 - Always remove temp concat lists
 - Remove temp merged file on failure
+- The organizer merges into a `merge-*` folder of the run's own under TEMP_DIR and removes it after placement ([file-organization.md](../phase3/file-organization.md#temp-names-per-run-629))
 - Keep original files if merge fails
 
 ## Performance Considerations
