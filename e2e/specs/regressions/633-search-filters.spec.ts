@@ -63,7 +63,24 @@ const summarize = (body: SearchBody) => ({
   hasMore: body.hasMore,
   books: body.results.map((b) => ({ asin: b.asin, title: b.title, author: b.author, narrator: b.narrator })),
 });
-const shot = (page: Page, name: string) => page.screenshot({ path: evidencePath(DIR, `${name}.png`), type: 'png', fullPage: false });
+/** Settled shot: pointer off the controls, finite CSS transitions done (the chevron turns), covers in view loaded */
+const shot = async (page: Page, name: string) => {
+  await page.mouse.move(1, 150);
+  await page.evaluate(async () => {
+    const finite = document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity);
+    await Promise.all(finite.map((a) => a.finished.catch(() => undefined)));
+    const inView = [...document.images].filter((img) => {
+      const r = img.getBoundingClientRect();
+      return !img.complete && r.bottom > 0 && r.top < window.innerHeight;
+    });
+    await Promise.all(inView.map((img) => new Promise((done) => {
+      img.addEventListener('load', done, { once: true });
+      img.addEventListener('error', done, { once: true });
+      setTimeout(done, 5_000);
+    })));
+  });
+  await page.screenshot({ path: evidencePath(DIR, `${name}.png`), type: 'png', fullPage: false });
+};
 const searchParam = (url: string, name: string) => new URL(url).searchParams.get(name);
 const isSearch = (url: string) => new URL(url).pathname === '/api/audiobooks/search';
 const FILTER_TOGGLE = 'button[aria-controls="search-filter-panel"]';
