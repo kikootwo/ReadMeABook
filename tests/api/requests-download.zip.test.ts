@@ -71,9 +71,7 @@ describe('GET /api/requests/[id]/download (multi-file zip)', () => {
     const { response, zip } = await downloadZip();
 
     expect(response.headers.get('content-type')).toBe('application/zip');
-    expect(response.headers.get('content-disposition')).toBe(
-      `attachment; filename="My Book.zip"; filename*=UTF-8''My%20Book.zip`
-    );
+    expect(response.headers.get('content-disposition')).toBe('attachment; filename="My Book.zip"');
     expect(entryNames(zip)).toEqual(['Part 1.mp3', 'Part 2.mp3']);
     expect(zip.getEntry('Part 1.mp3')!.getData().equals(PART_ONE)).toBe(true);
     expect(zip.getEntry('Part 2.mp3')!.getData().equals(PART_TWO)).toBe(true);

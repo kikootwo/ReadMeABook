@@ -16,15 +16,28 @@ function parse(value: string): { fallback: string; encoded: string; name: string
   return { fallback, encoded, name: decodeURIComponent(encoded) };
 }
 
+/** Like parse, but a header without filename* is accepted: its name is the fallback */
+function parseEither(value: string): { fallback: string; encoded: string | null } {
+  const match = /^attachment; filename="([^"]*)"(?:; filename\*=UTF-8''(\S+))?$/.exec(value);
+  expect(match, value).not.toBeNull();
+  return { fallback: match![1], encoded: match![2] ?? null };
+}
+
 function expectSafeFallback(fallback: string) {
   expect(fallback).toMatch(/^[\x20-\x7E]+$/);
   expect(fallback).not.toMatch(/["\\<>:/|?*]/);
 }
 
 describe('attachmentDisposition', () => {
-  it('keeps a plain title readable in both names', () => {
-    expect(attachmentDisposition('The Book', '.m4b')).toBe(
-      `attachment; filename="The Book.m4b"; filename*=UTF-8''The%20Book.m4b`
+  it("gives a plain title's header unchanged from before the fix, with no filename*", () => {
+    expect(attachmentDisposition('The Book', '.m4b')).toBe('attachment; filename="The Book.m4b"');
+    expect(attachmentDisposition("Ender's Game (Book 1)", '.zip')).toBe(`attachment; filename="Ender's Game (Book 1).zip"`);
+  });
+
+  it('drops a zero-width space from the name before either form is built', () => {
+    expect(attachmentDisposition('The Name​ of the Wind', '.m4b')).toBe('attachment; filename="The Name of the Wind.m4b"');
+    expect(attachmentDisposition('Мастер​ и Маргарита', '.m4b')).toBe(
+      `attachment; filename="download.m4b"; filename*=UTF-8''${encodeURIComponent('Мастер и Маргарита.m4b')}`
     );
   });
 
@@ -58,16 +71,12 @@ describe('attachmentDisposition', () => {
   });
 
   it('names an empty title download', () => {
-    expect(attachmentDisposition('', '.m4b')).toBe(
-      `attachment; filename="download.m4b"; filename*=UTF-8''download.m4b`
-    );
+    expect(attachmentDisposition('', '.m4b')).toBe('attachment; filename="download.m4b"');
   });
 
   it('keeps a 200-character title whole and drops a surrogate half left by a cut', () => {
     const long = `${'A Very Long Saga of Many Volumes and Chapters '.repeat(5)}`.slice(0, 199) + '\uD83D';
-    const { fallback, name } = parse(attachmentDisposition(long, '.m4b'));
-    expect(name).toBe(`${long.slice(0, 199).trim()}.m4b`);
-    expect(fallback).toBe(`${long.slice(0, 199).trim()}.m4b`);
+    expect(attachmentDisposition(long, '.m4b')).toBe(`attachment; filename="${long.slice(0, 199).trim()}.m4b"`);
   });
 
   it('gives a valid header and a safe fallback whatever the title holds', () => {
@@ -100,8 +109,12 @@ describe('attachmentDisposition', () => {
 
       const value = attachmentDisposition(title, '.m4b');
       expect(() => new Headers({ 'Content-Disposition': value }), JSON.stringify(title)).not.toThrow();
-      const { fallback, encoded } = parse(value);
-      expect(encoded).toMatch(ATTR_CHAR_OR_PCT);
+      const { fallback, encoded } = parseEither(value);
+      if (encoded !== null) {
+        expect(encoded).toMatch(ATTR_CHAR_OR_PCT);
+        expect(decodeURIComponent(encoded)).not.toBe(fallback);
+        expect(decodeURIComponent(encoded)).not.toMatch(/[\p{Cc}\p{Cf}]/u);
+      }
       expectSafeFallback(fallback);
       expect(fallback.endsWith('.m4b')).toBe(true);
       expect(fallback.length).toBeGreaterThan('.m4b'.length);

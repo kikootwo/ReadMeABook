@@ -80,9 +80,7 @@ describe('GET /api/requests/[id]/download', () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('application/octet-stream');
-    expect(response.headers.get('content-disposition')).toBe(
-      `attachment; filename="The Book.m4b"; filename*=UTF-8''The%20Book.m4b`
-    );
+    expect(response.headers.get('content-disposition')).toBe('attachment; filename="The Book.m4b"');
     expect(response.headers.get('content-length')).toBe(String(FILE_BYTES.length));
     expect(Buffer.from(await response.arrayBuffer()).equals(FILE_BYTES)).toBe(true);
     expect(prismaMock.user.findUnique).toHaveBeenCalledTimes(1);
@@ -116,9 +114,9 @@ describe('GET /api/requests/[id]/download', () => {
       ['an en dash', 'Dune – Part One'],
       ['Cyrillic', 'Мастер и Маргарита'],
       ['Japanese', '吾輩は猫である'],
-      ['a very long title', 'The Long Voyage of the Northern Star, Being an Account of '.repeat(5)],
       ['only characters the ASCII name drops', '「」『』・…'],
     ];
+    const longTitle = 'The Long Voyage of the Northern Star, Being an Account of '.repeat(5);
 
     /** The name in filename*, decoded; fails the test if either name is missing */
     function namesIn(response: Response): { fallback: string; name: string } {
@@ -129,6 +127,22 @@ describe('GET /api/requests/[id]/download', () => {
     }
 
     const expectedBase = (title: string) => title.replace(/\s+/g, ' ').trim().slice(0, 200).trim();
+
+    it.each([
+      ['a single file', () => bookDir, '.m4b'],
+      ['a zip', () => zipDir, '.zip'],
+    ])('serves %s whose title is a very long ASCII title with filename only, cut to 200 characters', async (_label, dirOf, ext) => {
+      prismaMock.request.findFirst.mockResolvedValue({
+        id: 'req-1', userId: 'user-1', status: 'available', type: 'audiobook',
+        audiobook: { title: longTitle, filePath: dirOf() },
+      });
+
+      const response = await callDownload(await linkFor());
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-disposition')).toBe(`attachment; filename="${expectedBase(longTitle)}${ext}"`);
+      await response.arrayBuffer();
+    });
 
     it.each(titles)('serves a single file whose title has %s, with filename and filename*', async (_label, title) => {
       prismaMock.request.findFirst.mockResolvedValue({

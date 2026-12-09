@@ -9,7 +9,7 @@ import { verifyDownloadToken } from '@/lib/utils/jwt';
 import { getSessionRefusal } from '@/lib/services/auth/local-account-status';
 import { resolveDownloadAccess } from '@/lib/utils/permissions';
 import { RMABLogger } from '@/lib/utils/logger';
-import { attachmentDisposition } from '@/lib/utils/content-disposition';
+import { attachmentDisposition, RESERVED_FILENAME_CHARS } from '@/lib/utils/content-disposition';
 import { AUDIO_EXTENSIONS, EBOOK_EXTENSIONS } from '@/lib/constants/audio-formats';
 import { COMPLETED_STATUSES } from '@/lib/constants/request-statuses';
 import fs from 'fs';
@@ -21,7 +21,7 @@ const logger = RMABLogger.create('API.Download');
 
 function sanitizeFilename(name: string): string {
   return name
-    .replace(/[<>:"/\\|?*]/g, '')
+    .replace(RESERVED_FILENAME_CHARS, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 200);

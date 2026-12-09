@@ -31,6 +31,7 @@ const { brokenDisposition } = vi.hoisted(() => ({ brokenDisposition: { value: nu
 vi.mock('@/lib/utils/content-disposition', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/utils/content-disposition')>();
   return {
+    ...actual,
     attachmentDisposition: (baseName: string, extension: string) =>
       brokenDisposition.value ?? actual.attachmentDisposition(baseName, extension),
   };
@@ -116,9 +117,7 @@ async function startDownload(expectedLength: number): Promise<ReadableStreamDefa
   const response = await callRoute('GET');
   expect(response.status).toBe(200);
   expect(response.headers.get('content-type')).toBe('application/octet-stream');
-  expect(response.headers.get('content-disposition')).toBe(
-    `attachment; filename="My Book.m4b"; filename*=UTF-8''My%20Book.m4b`
-  );
+  expect(response.headers.get('content-disposition')).toBe('attachment; filename="My Book.m4b"');
   expect(response.headers.get('content-length')).toBe(String(expectedLength));
   return response.body!.getReader() as ReadableStreamDefaultReader<Uint8Array>;
 }
