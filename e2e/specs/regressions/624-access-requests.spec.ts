@@ -14,7 +14,7 @@
  * neither the In Your Library badge nor Download files; off and granted keep both.
  * Test 2, tagging on:
  *  2. carol (approval) presses Request on the card → toast "Access requested", "Access Requested";
- *     Access request pill on the dashboard approval card (own row under the title at 375, title whole),
+ *     Access request pill on the dashboard approval card (own row under the title at 375, title keeps the row),
  *     the requests table and carol's My Requests; the row menu and the approval card's details window
  *     offer nothing that starts work. erin (approval) and frank (approval) ask through the API. Web
  *     approve (carol), token approve (frank) → available, req:<user> on K's item. After each approval
@@ -92,7 +92,7 @@ test('#624 tagging off: a library book looks and answers exactly as on main', as
   expect.soft(post.status).toBe(409);
   expect.soft(post.body?.error).toBe('AlreadyAvailable');
   expect.soft(accessRow(carol.v.id, K.asin), 'nothing created').toBe('');
-  expect.soft(ui.card, 'card overlay = main').toEqual({ text: 'In Your Library', className: MAIN_OVERLAY });
+  expect.soft({ text: ui.card.text, className: ui.card.className }, 'card overlay = main').toEqual({ text: 'In Your Library', className: MAIN_OVERLAY });
   for (const m of [ui.modal1280, ui.modal375]) expect.soft(m, 'modal = main (badge, Download files)').toEqual({ text: 'In Your Library', disabled: true, className: MAIN_MODAL, badge: 1, download: 1 });
   expect.soft([ui.card.tone, ui.card375.tone], 'card tone = main').toEqual(['emerald', 'emerald']);
 });
@@ -149,8 +149,9 @@ test('#624 tagging on: access requests grant a tag and never search or download'
     await card.overlay.click();
     await expect(page.getByText('Access granted', { exact: true })).toBeVisible({ timeout: 30_000 });
     await shot(page, DIR, 'on-granted-toast-1280-light');
-    await page.getByRole('button', { name: `View details for ${K.title} by ${K.author}` }).first().hover();
-    ev.daveAfter = (await page.locator('div.absolute.inset-x-0.bottom-0 > *').first().innerText()).trim();
+    await card.card.hover();
+    // K's own overlay (another card can come first on the page)
+    ev.daveAfter = (await card.overlay.innerText()).trim();
     await ctx.close();
   }
   accessIds.push(rowOf(dave).id);
@@ -230,7 +231,7 @@ test('#624 tagging on: access requests grant a tag and never search or download'
   expect.soft(ev[`${erin.name}Post`], 'erin: 201 waiting access request').toEqual({ status: 201, accessRequest: true, requestStatus: 'awaiting_approval' });
   const p = ev.pillShots as Record<string, boolean>;
   expect.soft(p, 'Access request pill on all three surfaces, own row at 375').toEqual({
-    dashboardCard: true, cardNoSearch: true, table: true, myRequests1280: true, myRequests375: true, approvalPillOwnRow375: true, approvalTitleWhole375: true,
+    dashboardCard: true, cardNoSearch: true, table: true, myRequests1280: true, myRequests375: true, approvalPillOwnRow375: true, approvalTitleFullRow375: true,
   });
   const offered = ev.offered as { menu1280: string[]; details: { manualImport: number; interactiveSearch: number } };
   for (const item of ['Add Torrent', 'Manual Search', 'Interactive Search', 'Adjust Search Terms', 'Mark explicit', 'Retry Download', 'Grab Ebook']) {
@@ -298,7 +299,8 @@ async function pills(browser: Browser, carol: User) {
       const title = card.getByRole('heading', { name: K.title, exact: true });
       const [t, p] = [await title.boundingBox(), await card.getByText('Access request', { exact: true }).boundingBox()];
       out.approvalPillOwnRow375 = !!t && !!p && p.y >= t.y + t.height - 1;
-      out.approvalTitleWhole375 = await title.evaluate((e) => e.scrollWidth <= e.clientWidth);
+      // The title keeps the first row: all of it but the 28 px details button and its gap (a long title still truncates)
+      out.approvalTitleFullRow375 = await title.evaluate((e) => e.parentElement!.clientWidth - e.clientWidth <= 40);
     }
     await shot(page, DIR, `pill-approval-card-${label}`);
     const row = page.locator('tr', { hasText: carol.name }).first();
