@@ -31,6 +31,7 @@ export interface RequestActionsDropdownProps {
     downloadAttempts?: number;
     customSearchTerms?: string | null;
     explicit?: boolean; // #542
+    accessRequest?: boolean; // book already in the library: no search, no release pick (both answer 409)
   };
   /** Audiobookshelf mode: Mark explicit / Remove explicit mark (#542) */
   showExplicit?: boolean;
@@ -78,8 +79,8 @@ export function RequestActionsDropdown({
   const canViewDetails = !isEbook && !!request.asin && !!onViewDetails;
 
   // Determine available actions based on status
-  const canSearch = (SEARCHABLE_STATUSES as readonly string[]).includes(request.status);
-  const canAdjustSearchTerms = ['pending', 'failed', 'awaiting_search', 'awaiting_release', 'searching'].includes(request.status);
+  const canSearch = !request.accessRequest && (SEARCHABLE_STATUSES as readonly string[]).includes(request.status);
+  const canAdjustSearchTerms = !request.accessRequest && ['pending', 'failed', 'awaiting_search', 'awaiting_release', 'searching'].includes(request.status);
   const canRetryDownload = request.status === 'failed' && (request.downloadAttempts ?? 0) > 0 && !!onRetryDownload;
   const canCancel = (CANCELLABLE_STATUSES as readonly string[]).includes(request.status);
   const canDelete = true; // Admins can always delete

@@ -827,6 +827,7 @@ export function RecentRequestsTable({ ebookSidecarEnabled = false, annasArchiveB
                           status: request.status,
                           type: request.type,
                           asin: request.asin,
+                          accessRequest: request.accessRequest,
                           torrentUrl: request.torrentUrl,
                           downloadAttempts: request.downloadAttempts,
                           customSearchTerms: request.customSearchTerms,
@@ -986,6 +987,7 @@ export function RecentRequestsTable({ ebookSidecarEnabled = false, annasArchiveB
           requestId={viewDetailsRequestId}
           requestedByUserId={viewDetailsUserId}
           requestExplicit={requests.find((r) => r.requestId === viewDetailsRequestId)?.explicit === true}
+          accessRequest={requests.find((r) => r.requestId === viewDetailsRequestId)?.accessRequest === true}
         />
       )}
     </div>

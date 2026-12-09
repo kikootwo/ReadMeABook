@@ -311,6 +311,7 @@ export function RequestCard({ request, showActions = true, onChanged }: RequestC
           requestedByUserId={request.userId ?? null}
           requestType={requestType}
           requestExplicit={request.explicit === true}
+          accessRequest={request.accessRequest === true}
         />
       )}
 

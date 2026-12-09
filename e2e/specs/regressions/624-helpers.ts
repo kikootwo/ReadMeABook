@@ -132,7 +132,8 @@ export async function openModal(page: Page, k: Book) {
   await page.goto('/');
   const card = page.getByRole('button', { name: `View details for ${k.title} by ${k.author}` }).first();
   await expect(card).toBeVisible({ timeout: 60_000 });
-  await card.click();
+  // The title, not the card's centre: on a hover-capable browser the centre can be the overlay's Request
+  await card.getByRole('heading', { name: k.title }).click();
   const bar = page.locator('div.sticky.bottom-0').last();
   const main = bar.locator('div.flex-1 > button').first();
   await expect(main).toBeVisible({ timeout: 30_000 });

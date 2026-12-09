@@ -243,7 +243,7 @@ test('#624 tagging on: access requests grant a tag and never search or download'
   expect.soft([requested.modal1280.text, requested.modal375.text]).toEqual(['Access Requested', 'Access Requested']);
   expect.soft(ev[`${erin.name}Post`], 'erin: 201 waiting access request').toEqual({ status: 201, accessRequest: true, requestStatus: 'awaiting_approval' });
   const p = ev.pillShots as Record<string, boolean>;
-  expect.soft(p, 'Access request pill on all three surfaces').toEqual({ dashboardCard: true, table: true, myRequests1280: true, myRequests375: true });
+  expect.soft(p, 'Access request pill on all three surfaces').toEqual({ dashboardCard: true, cardNoSearch: true, table: true, myRequests1280: true, myRequests375: true });
   expect.soft((ev.webApprove as { status: number; body: { accessGranted?: boolean } }).status).toBe(200);
   expect.soft((ev.webApprove as { body: { accessGranted?: boolean } }).body?.accessGranted, 'web approve: accessGranted').toBe(true);
   expect.soft((ev.tokenApprove as { status: number }).status, 'token approve 200').toBe(200);
@@ -289,7 +289,10 @@ async function pills(browser: Browser, carol: User) {
     const card = page.locator('div.relative', { has: page.getByRole('heading', { name: K.title, exact: true }) }).first();
     await expect(card).toBeVisible({ timeout: 30_000 });
     await card.scrollIntoViewIfNeeded();
-    if (label === '1280-light') out.dashboardCard = (await card.getByText('Access request', { exact: true }).count()) === 1;
+    if (label === '1280-light') {
+      out.dashboardCard = (await card.getByText('Access request', { exact: true }).count()) === 1;
+      out.cardNoSearch = (await card.getByRole('button', { name: 'Search', exact: true }).count()) === 0;
+    }
     await shot(page, DIR, `pill-approval-card-${label}`);
     const row = page.locator('tr', { hasText: carol.name }).first();
     await row.scrollIntoViewIfNeeded().catch(() => undefined);

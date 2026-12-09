@@ -38,6 +38,7 @@ interface PendingApprovalRequest {
   createdAt: string;
   type: 'audiobook' | 'ebook';
   explicit?: boolean;
+  accessRequest?: boolean; // book already in the library: no Search (no release to pick)
   selectedTorrent: SelectedTorrentData | null;
   audiobook: {
     title: string;
@@ -72,7 +73,8 @@ function LoadingSpinner() {
 interface ApprovalActionButtonsProps {
   isLoading: boolean;
   onApprove: () => void;
-  onSearch: () => void;
+  /** Absent for an access request: there is no release to pick */
+  onSearch?: () => void;
   onDeny: () => void;
 }
 
@@ -91,16 +93,18 @@ function ApprovalActionButtons({ isLoading, onApprove, onSearch, onDeny }: Appro
         )}
         <span>Approve</span>
       </button>
-      <button
-        onClick={onSearch}
-        disabled={isLoading}
-        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg transition-colors"
-      >
-        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-        </svg>
-        <span>Search</span>
-      </button>
+      {onSearch && (
+        <button
+          onClick={onSearch}
+          disabled={isLoading}
+          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg transition-colors"
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </svg>
+          <span>Search</span>
+        </button>
+      )}
       <button
         onClick={onDeny}
         disabled={isLoading}
@@ -317,7 +321,7 @@ function PendingApprovalSection({ requests }: { requests: PendingApprovalRequest
                 <ApprovalActionButtons
                   isLoading={isLoading}
                   onApprove={() => handleApproveRequest(request.id)}
-                  onSearch={() => setSearchModalRequestId(request.id)}
+                  onSearch={request.accessRequest ? undefined : () => setSearchModalRequestId(request.id)}
                   onDeny={() => handleDenyRequest(request.id)}
                 />
               </div>
@@ -356,6 +360,7 @@ function PendingApprovalSection({ requests }: { requests: PendingApprovalRequest
           requestedByUsername={detailsRequest?.user.plexUsername ?? null}
           requestId={detailsRequestId}
           requestedByUserId={detailsRequest?.user.id ?? null}
+          accessRequest={detailsRequest?.accessRequest === true}
           adminActions={
             <ApprovalActionButtons
               isLoading={loadingStates[detailsRequestId] || false}
@@ -364,7 +369,7 @@ function PendingApprovalSection({ requests }: { requests: PendingApprovalRequest
                 setDetailsAsin(null);
                 setDetailsRequestId(null);
               }}
-              onSearch={() => {
+              onSearch={detailsRequest?.accessRequest ? undefined : () => {
                 setSearchModalRequestId(detailsRequestId);
                 setDetailsAsin(null);
                 setDetailsRequestId(null);

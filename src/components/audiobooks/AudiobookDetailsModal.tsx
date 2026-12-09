@@ -64,6 +64,8 @@ interface AudiobookDetailsModalProps {
   /** Search cards, book in the library, requester tags on: the caller's access state (LibraryAccessButton) */
   libraryAccess?: LibraryAccess | null;
   onLibraryAccessChange?: (access: LibraryAccess | null) => void;
+  /** The request behind requestId is an access request: no Interactive Search (select-torrent answers 409) */
+  accessRequest?: boolean;
 }
 
 // Status helper
@@ -118,6 +120,7 @@ export function AudiobookDetailsModal({
   adminActions,
   libraryAccess = null,
   onLibraryAccessChange,
+  accessRequest = false,
 }: AudiobookDetailsModalProps) {
   const { user } = useAuth();
   const { squareCovers } = usePreferences();
@@ -758,7 +761,7 @@ export function AudiobookDetailsModal({
               </div>
 
               {/* Interactive Search - only if not available (or a My Requests card's downloaded request) and user has permission */}
-              {!isAvailable && status.type !== 'available' && (user?.role === 'admin' || user?.permissions?.interactiveSearch !== false) && (
+              {!isAvailable && status.type !== 'available' && !accessRequest && (user?.role === 'admin' || user?.permissions?.interactiveSearch !== false) && (
                 <button
                   onClick={handleInteractiveSearch}
                   disabled={!user}
