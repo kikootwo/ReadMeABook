@@ -76,6 +76,17 @@ export async function readClaimed(existing: ApprovalRequest, claimed: Partial<Ap
   return hidePlacementRecord({ ...existing, ...claimed });
 }
 
+/** True when the request is missing or soft-deleted (false when that cannot be read). */
+async function wasRemoved(id: string): Promise<boolean> {
+  try {
+    const row = await prisma.request.findUnique({ where: { id }, select: { deletedAt: true } });
+    return !row || Boolean(row.deletedAt);
+  } catch (error) {
+    logger.warn(`Could not read request ${id} after a failed rollback`, { error: errorForLog(error) });
+    return false;
+  }
+}
+
 /**
  * Runs `enqueue`; on failure puts the claimed row back to awaiting_approval, then rethrows.
  * A failure after the job was queued is not rolled back: the job runs, so the request stays started.
@@ -92,6 +103,7 @@ async function enqueueOrRollBack(existing: ApprovalRequest, claimed: ApprovedSta
       return;
     }
     let restored = false;
+    let removed = false;
     try {
       const result = await prisma.request.updateMany({
         where: { id: existing.id, status: claimed, deletedAt: null },
@@ -102,15 +114,18 @@ async function enqueueOrRollBack(existing: ApprovalRequest, claimed: ApprovedSta
         },
       });
       restored = result.count === 1;
+      if (!restored) removed = await wasRemoved(existing.id);
     } catch (rollbackError) {
       logger.error(`Could not put request ${existing.id} back to awaiting approval`, { error: errorForLog(rollbackError) });
     }
     logger.error(`Could not start approved request ${existing.id}`, {
       requestId: existing.id,
       restoredToAwaitingApproval: restored,
+      ...(removed ? { removed: true } : {}),
       error: errorForLog(error),
     });
-    if (!restored && typeof error === 'object' && error !== null) claimKept.add(error);
+    // A request deleted meanwhile is gone, not approved: no approval notice for it
+    if (!restored && !removed && typeof error === 'object' && error !== null) claimKept.add(error);
     throw error;
   }
 }

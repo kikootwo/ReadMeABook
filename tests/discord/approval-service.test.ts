@@ -104,6 +104,9 @@ describe('decideRequestApproval', () => {
 
     await expect(decide('approve')).rejects.toThrow('late failure');
     expect(db.rows.get(ID)!.status).toBe('failed');
+    // The request left awaiting_approval through this approval: it is notified
+    expect(jobQueueMock.addNotificationJob).toHaveBeenCalledTimes(1);
+    expect(facadeMock.decision).toHaveBeenCalledWith(ID, 'approved');
   });
 
   it('deleted between the read and the claim: not_found, nothing queued', async () => {
@@ -183,7 +186,7 @@ describe('decideRequestApproval', () => {
     expect(facadeMock.decision).toHaveBeenCalledWith(ID, 'approved');
   });
 
-  it('no rollback of a request deleted while the work was being queued', async () => {
+  it('a request deleted while the work was being queued: no rollback, no approval notification, no Discord decision', async () => {
     seedRequest(db);
     jobQueueMock.addSearchJob.mockImplementation(async () => {
       db.rows.get(ID)!.deletedAt = new Date();
@@ -192,6 +195,20 @@ describe('decideRequestApproval', () => {
 
     await expect(decide('approve')).rejects.toThrow('redis down');
     expect(db.rows.get(ID)!.status).toBe('pending');
+    expect(jobQueueMock.addNotificationJob).not.toHaveBeenCalled();
+    expect(facadeMock.decision).not.toHaveBeenCalled();
+  });
+
+  it('a request hard-deleted while the work was being queued: no approval notification, no Discord decision', async () => {
+    seedRequest(db);
+    jobQueueMock.addSearchJob.mockImplementation(async () => {
+      db.rows.delete(ID);
+      throw new Error('redis down');
+    });
+
+    await expect(decide('approve')).rejects.toThrow('redis down');
+    expect(jobQueueMock.addNotificationJob).not.toHaveBeenCalled();
+    expect(facadeMock.decision).not.toHaveBeenCalled();
   });
 
   it('the queue failed and the row could not be put back: the error is thrown, the approval is still notified', async () => {

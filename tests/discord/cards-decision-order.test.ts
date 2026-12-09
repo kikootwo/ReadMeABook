@@ -3,8 +3,8 @@
  * Documentation: documentation/integrations/discord-bot.md
  *
  * A decision made while the cards are still being posted found no cards to update: the
- * announcement applies it (the approval message shows it, the requester gets the decision DM).
- * A refresh without the decision (the approval notification's) that runs before the decision
+ * announcement applies it (the approval message shows it, the requester gets the decision DM),
+ * unless the decision's own sync already did it after the IDs were stored (one DM). A refresh without the decision (the approval notification's) that runs before the decision
  * sync reads the decision from the row, so the approval message never loses it. A card Discord
  * reports as deleted is dropped instead of being edited on every refresh.
  */
@@ -103,6 +103,32 @@ describe('a decision made while the cards are being posted', () => {
       if (route === `/channels/${ADMIN_CHANNEL}/messages`) db.rows.get(ID)!.status = 'denied';
     } }), ID);
     expect(decisionDm(denied)?.body.content).toContain('was denied');
+  });
+
+  it("the decision's own sync runs after the IDs are stored: one approval edit, one decision DM", async () => {
+    const { prisma } = await import('@/lib/db');
+    const { announceRequest } = await import('@/lib/services/discord/cards/discord-cards');
+    const { syncApprovalDecision } = await import('@/lib/services/discord/cards/discord-decision-sync');
+    seedRequest(db);
+    const calls: Call[] = [];
+    const bot = fakeBot(calls, { onPost: (route) => {
+      if (route === `/channels/${ADMIN_CHANNEL}/messages`) db.rows.get(ID)!.status = 'pending';
+    } });
+    // The approval's background sync lands right after the announcement stores the card IDs
+    const write = vi.mocked(prisma.request.update).getMockImplementation()!;
+    vi.mocked(prisma.request.update).mockImplementationOnce(async (args: any) => {
+      const written = await write(args);
+      await syncApprovalDecision(bot, ID, 'approved');
+      return written;
+    });
+    await announceRequest(bot, ID);
+
+    const approvalEdits = calls.filter((c) => c.method === 'patch' && c.route.startsWith(`/channels/${ADMIN_CHANNEL}/`));
+    expect(approvalEdits.map((c) => c.body.content)).toEqual(['Approved.']);
+    const dms = calls.filter((c) => c.route === `/channels/${DM_CHANNEL}/messages` && c.body.content.startsWith('Your '));
+    expect(dms).toHaveLength(1);
+    expect(dms[0].body.content).toContain('was approved');
+    expect(storedCards().map((c) => c.kind)).toEqual(['dm']);
   });
 });
 
