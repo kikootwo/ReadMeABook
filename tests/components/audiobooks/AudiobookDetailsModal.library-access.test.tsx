@@ -132,6 +132,19 @@ describe('AudiobookDetailsModal library access', () => {
     expect(screen.queryByTitle('Search Ebook Sources')).toBeNull();
   });
 
+  it.each(['request', 'requested', 'denied'] as const)('%s (no access yet): no Issue Reported badge for a book with an open issue', async (access) => {
+    await open({ libraryAccess: access, hasReportedIssue: true });
+
+    expect(screen.queryByText('Issue Reported')).toBeNull();
+  });
+
+  it('no libraryAccess (tagging off, or access granted): the Issue Reported badge for a book with an open issue, as before', async () => {
+    await open({ hasReportedIssue: true });
+
+    expect(screen.getByText('Issue Reported')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Report Issue/ })).toBeNull();
+  });
+
   it('no libraryAccess (tagging off, or access granted): the In Your Library badge, Download files, the emerald ring, Report Issue and the ebook buttons as before', async () => {
     download.available = true;
     ebook.status = { ebookSourcesEnabled: true, hasActiveEbookRequest: false };
