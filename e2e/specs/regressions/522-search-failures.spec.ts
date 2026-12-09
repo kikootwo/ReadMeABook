@@ -2,6 +2,8 @@
  * Component: E2E regression #522 (a failed indexer search is reported, not shown as "nothing found")
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures --overrides abs-fake-metadata`.
+ *
  * Fake Prowlarr answers HTTP 400 to every search (all failed), then only to the "title author"
  * query (one failed, "title" answers with the release), then the same with no releases (one failed,
  * the rest found nothing). Automatic search: the request message says

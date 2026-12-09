@@ -2,6 +2,8 @@
  * Component: E2E regression #244 (an admin can delete Plex and OIDC users)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures --backend plex`.
+ *
  * Seeds a Plex user with two requests and an OIDC user with one, then deletes each from the
  * admin Users page (`--backend plex`, fake Plex):
  *   1  1280 px, light: the Plex user's row with Delete, the confirmation, the list after

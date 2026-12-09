@@ -2,7 +2,7 @@
  * Component: E2E regression #557 (System / Light / Dark theme switch in the user menu)
  * Documentation: documentation/frontend/components.md
  *
- * No flags needed. Admin session from bootstrap's storage state; device setting via Chromium's
+ * Run with `--offline-fixtures`. Admin session from bootstrap's storage state; device setting via Chromium's
  * prefers-color-scheme emulation:
  *   1  dark device + Light chosen: light at once, after a reload (data-theme already set when <body>
  *      is parsed, no dark frame), after a client-side navigation, and on /login (no menu)

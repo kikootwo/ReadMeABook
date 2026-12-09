@@ -2,7 +2,8 @@
  * Component: E2E regression #550 (an ebook import scans its own Audiobookshelf library)
  * Documentation: documentation/testing/e2e-harness.md
  *
- * Audiobookshelf backend (default flags), real Audiobookshelf with its filesystem watcher off.
+ * Run with `--offline-fixtures --overrides abs-fake-metadata`. Audiobookshelf backend, real
+ * Audiobookshelf with its filesystem watcher off.
  * Layout as a user with separate libraries has it: media_dir /media, audiobook template
  * audiobooks/{author}/{title} (ABS library "Audiobooks" at /media/audiobooks), ebook template
  * ebooks/{author}/{title} (a second ABS library "Ebooks" at /media/ebooks). Scan after import on.

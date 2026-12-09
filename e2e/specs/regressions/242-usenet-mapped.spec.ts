@@ -2,6 +2,8 @@
  * Component: E2E regression #242 case 3B (usenet download with remote path mapping on)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures --overrides sab-remote,abs-fake-metadata`.
+ *
  * Stack override: fake SABnzbd runs with DOWNLOADS_DIR=/sab-remote, the shared downloads volume
  * mounted there, so it reports storage /sab-remote/<name>. RMAB maps /sab-remote -> /downloads.
  * No-regression control: source removed, library copy kept, before and after.

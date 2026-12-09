@@ -2,7 +2,8 @@
  * Component: E2E regression #298 (Prowlarr download links published on a proxy's address)
  * Documentation: documentation/testing/e2e-harness.md
  *
- * Run with `--overrides prowlarr-proxy-host`: fake Prowlarr builds its result links on
+ * Run with `--offline-fixtures --overrides prowlarr-proxy-host,abs-fake-metadata`:
+ * fake Prowlarr builds its result links on
  * http://127.0.0.1:9696 (as a Prowlarr behind a Host-rewriting reverse proxy does), while RMAB is
  * configured with http://fake-arr:9696. Inside the RMAB container 127.0.0.1:9696 is nothing.
  * A: interactive pick from the admin requests table (martian). On main the pick is refused with

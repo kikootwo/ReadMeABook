@@ -2,6 +2,8 @@
  * Component: E2E regression #514 (Goodreads shelf RSS feeds are gone)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures`.
+ *
  * UI only: a saved Goodreads shelf on the profile page carries the feeds-ended notice, in a
  * full-width row that stays readable at phone width (375 px), and the Add Shelf modal's
  * Goodreads tab says the feeds are gone before anything is submitted.

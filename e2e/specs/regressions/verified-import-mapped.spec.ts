@@ -2,6 +2,8 @@
  * Component: E2E verified-import cleanup case 7 (broad mapped client path never bounds the parent sweep)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures --overrides sab-remote,abs-fake-metadata`.
+ *
  * Stack override sab-remote: fake SABnzbd sees the shared downloads volume at /sab-remote. RMAB maps
  * /sab-remote -> /downloads (a broad mapped path) while its own download_dir is /downloads/rmab. The
  * release is stored by SABnzbd under <complete_dir>/x/y (sabStorageDir, like SABnzbd sorting), i.e.

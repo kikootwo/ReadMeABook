@@ -2,6 +2,8 @@
  * Component: E2E regression #556 (approving an unreleased book waits for its release date)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures`.
+ *
  * Seeds requests awaiting approval for a book released on 2099-05-05, then approves each from the
  * admin dashboard's approval card (1280 px light, 375 px dark). With "Skip unreleased books in
  * automatic searches" at its default (on), the toast names the release date, the Recent Requests

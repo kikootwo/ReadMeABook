@@ -2,6 +2,8 @@
  * Component: E2E regression: request size limits on API route bodies
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures`.
+ *
  * Against the built image: request bodies over the sign-in (64 KB) and default (1 MB) limits get
  * a 413, sent chunked or with a declared Content-Length; a POST to a page path logs Next's
  * "Request body exceeded 64KB" (experimental.proxyClientMaxBodySize); health and sign-in still work.

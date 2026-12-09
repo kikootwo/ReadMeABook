@@ -2,6 +2,8 @@
  * Component: E2E regression #275 (transient grab failure must fall through to the next ranked release)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures --overrides abs-fake-metadata`.
+ *
  * Scenario transient-grab-503: release A (ranked first) always answers HTTP 503 on its Prowlarr
  * grab URL; release B is healthy. Pre-fix code (a013e21) fails on A and never fetches B, so this
  * spec must fail at the "B fetched after A's 503" assertion and nowhere earlier.

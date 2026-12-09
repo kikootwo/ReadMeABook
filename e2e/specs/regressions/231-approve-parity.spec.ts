@@ -2,6 +2,8 @@
  * Component: E2E regression #231 PR 4 (web approve and deny answer as before, with the bot off)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures --overrides abs-fake-metadata`.
+ *
  * Run against the main image and the branch image; the answers are saved for comparison. A local
  * user whose requests need approval requests two fixture books: the admin approves one on the
  * dashboard (the search runs and the download starts) and denies the other there. A seeded request

@@ -2,6 +2,8 @@
  * Component: E2E library delete guard (an admin request delete removes only what that request put there)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures`.
+ *
  * Audiobookshelf backend (default). Books are imported for real (manual import; ebooks through an
  * ebook request + organize job) and linked to the ABS item ABS reports for their folder. Each case
  * deletes a request through DELETE /api/admin/requests/<id> (or the admin table, E-h) and checks

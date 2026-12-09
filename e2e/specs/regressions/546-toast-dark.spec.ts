@@ -2,6 +2,8 @@
  * Component: E2E regression #546 (toasts are solid in dark mode, so the page doesn't show through)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures`.
+ *
  * Deletes seeded failed requests from the admin Recent Requests table:
  *   1  375 px, dark: the DELETE reply is fulfilled with a filesKeptReason, so the table raises its
  *      real two-line warning toast over the admin page header

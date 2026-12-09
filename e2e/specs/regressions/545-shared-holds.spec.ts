@@ -2,6 +2,8 @@
  * Component: E2E regression #545 (shared torrents: who keeps a torrent and until when)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures --overrides abs-fake-metadata`.
+ *
  * Inline scenario: three torrent releases on indexer 1 "E2E Torrents" (seeds 1 min); indexer 3 "Slow"
  * seeds 600 min. The admin requests all three books for real (grab, download, organize, available).
  * A second (local) user's requests on the same books are written into the DB with a selected row on the

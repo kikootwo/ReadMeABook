@@ -2,6 +2,8 @@
  * Component: E2E regression #423 (RMAB never removes a torrent it did not add)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures --overrides abs-fake-metadata`.
+ *
  * Inline scenario, three torrent releases on indexer 1 (seeding rule: 1 minute, no ratio):
  *   B martian  grabbed normally: RMAB adds it, so the seeding cleanup removes it once seeded.
  *   A artemis  already in qBittorrent (seeded 2 days before the grab, category "manual"): request kept.

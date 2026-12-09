@@ -2,6 +2,8 @@
  * Component: E2E regression #228 (cancelling a request stops its download and removes what it fetched)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures --overrides abs-fake-metadata`.
+ *
  * Inline scenario: slow releases (indexer 1 torrents seed 1 minute; indexer 2 usenet). A local reader
  * (non-admin, own API token) is registered over the API.
  *   card  the request card's confirm text on the admin's usenet request (1280 light, 375 dark), kept.

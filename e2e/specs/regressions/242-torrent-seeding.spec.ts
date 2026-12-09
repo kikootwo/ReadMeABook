@@ -2,6 +2,8 @@
  * Component: E2E regression #242 case 2 (torrent keeps seeding: source untouched, library copy present)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures --overrides abs-fake-metadata`.
+ *
  * Inline scenario: one torrent release for book martian (fixture martian-mp3, generated tones) on
  * indexer 1 via fake qBittorrent, path mapping off. A no-regression control: passes before and after.
  * Uses martian so the smoke spec (book phm) can run on the same stack afterwards.

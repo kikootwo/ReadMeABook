@@ -2,6 +2,8 @@
  * Component: E2E regression #583 (the Library Scan is scheduled as soon as setup completes)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures`.
+ *
  * Run first on a fresh stack, right after the harness bootstrap ran setup (no restart). The Library
  * Scan and Audible Data Refresh rows are created disabled at startup and enabled by setup; each must
  * then have exactly one Bull repeatable (`<type>:scheduled-<id>:::<cron>` in

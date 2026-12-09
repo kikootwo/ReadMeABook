@@ -2,7 +2,7 @@
  * Component: E2E upgrade spec (last release seeded on fresh volumes → branch image on the same volumes)
  * Documentation: documentation/testing/e2e-harness.md
  *
- * run.mjs --upgrade-from <tag> runs this file twice: E2E_PHASE=upgrade-seed on the release image,
+ * run.mjs --upgrade-from <tag> --offline-fixtures runs this file twice: E2E_PHASE=upgrade-seed on the release image,
  * then E2E_PHASE=upgrade-verify on the branch image. Both phases use image-generated secrets that
  * persist in the config volume (the real upgrade path). Exact per-table row counts are taken by
  * run.mjs on the host (docker exec psql) after each phase; this spec covers the app-level checks.

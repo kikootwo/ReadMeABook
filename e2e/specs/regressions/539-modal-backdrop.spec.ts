@@ -2,6 +2,8 @@
  * Component: E2E regression #539 (modals dim the page instead of covering it in black)
  * Documentation: documentation/testing/e2e-harness.md
  *
+ * Run with `--offline-fixtures`.
+ *
  * Tailwind v4 dropped `bg-opacity-*`, so `bg-black bg-opacity-50` drew a solid black backdrop.
  *   1  Shared Modal (Profile > Add Shelf, Hardcover tab) at 1280 px, light: backdrop alpha 0.5
  *   2  Admin Users Edit User Role dialog at 375 px, dark: backdrop alpha 0.5

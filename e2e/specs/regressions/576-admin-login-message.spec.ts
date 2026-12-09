@@ -2,6 +2,8 @@
  * Component: E2E regression #576 (a wrong admin password shows the readable message on /login)
  * Documentation: documentation/frontend/pages/login.md
  *
+ * Run with `--offline-fixtures`.
+ *
  * Either backend mode (Plex mode: Admin Login toggle, POST /api/auth/admin/login; Audiobookshelf
  * mode: the local form, POST /api/auth/local/login). A fresh browser (1280 light) submits the
  * admin username with a wrong password and stays on /login; the error box shows
