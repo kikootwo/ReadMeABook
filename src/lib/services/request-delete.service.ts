@@ -20,6 +20,7 @@ import { clearRemovedEbookFolder, findChildRequests, keepDeliveredChildren, type
 import type { KeptFile } from '../utils/book-folder-delete';
 import { BEING_IMPORTED_WHERE, deleteTouchesLibrary } from '../utils/delete-touches-library';
 import { refreshDiscordRequestCards } from './discord/discord-runtime';
+import { deleteAccessRequestRow, isRowOnlyDelete } from './request-delete-access';
 
 const logger = RMABLogger.create('RequestDelete');
 
@@ -90,7 +91,8 @@ export interface DeleteRequestResult {
  *
  * With `refuseInLibrary` (bulk delete): right after step 1, a request whose book is in the
  * library or being imported (deleteTouchesLibrary) is refused with error 'InLibrary', nothing changed;
- * one that passes leaves the plex_library rows (deleteLibraryRecords) as they are
+ * one that passes leaves the plex_library rows (deleteLibraryRecords) as they are.
+ * An audiobook access request with no download record (#624): after that check, its row only (request-delete-access)
  */
 export async function deleteRequest(
   requestId: string,
@@ -128,7 +130,9 @@ export async function deleteRequest(
           },
           take: 1,
         },
+        _count: { select: { downloadHistory: true } },
       },
+      omit: { accessRequest: false },
     });
 
     // Determine request type (default to audiobook for backward compatibility)
@@ -168,6 +172,9 @@ export async function deleteRequest(
         };
       }
     }
+
+    // An access request that never downloaded owns no file: its row only (#624)
+    if (isRowOnlyDelete(request, isEbook)) return await deleteAccessRequestRow(requestId, adminUserId);
 
     // 2. Handle downloads & seeding (skip for ebooks - they use direct HTTP downloads)
     const downloadHistory = request.downloadHistory[0];

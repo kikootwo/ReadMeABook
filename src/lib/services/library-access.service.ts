@@ -121,15 +121,3 @@ export async function applyLibraryAccess(results: Array<{ asin: string }>, userI
     if (state) (result as { libraryAccess?: LibraryAccessState }).libraryAccess = state;
   }
 }
-
-/** The answer of select-torrent and interactive search for an access request (any status, any role). */
-export const ACCESS_REQUEST_NO_RELEASE = {
-  error: 'AccessRequest',
-  message: 'This request asks for access to a book already in the library: there is nothing to download.',
-} as const;
-
-/** True when the request is an access request (the flag is left out of default reads). */
-export async function isAccessRequest(requestId: string): Promise<boolean> {
-  const row = await prisma.request.findUnique({ where: { id: requestId }, select: { accessRequest: true } });
-  return row?.accessRequest === true;
-}
