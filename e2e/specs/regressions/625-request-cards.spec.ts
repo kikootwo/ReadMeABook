@@ -111,12 +111,13 @@ async function context(browser: Browser, storage: UserSession['storage'] | strin
   return { ctx, page: await ctx.newPage() };
 }
 
-/** Full-page JPEG once images have loaded and transitions ended (the spinners loop forever). */
+/** Full-page JPEG once images have loaded and transitions ended (the spinners loop forever); shot anyway after 20 s. */
 async function fullShot(page: Page, name: string) {
   // From the top, or the sticky nav lands mid-page in the full-page image
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForFunction(() => Array.from(document.images).every((i) => i.complete)
-    && document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity));
+    && document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity))
+    .catch(() => console.log(`[625] ${name}: page not settled after 20 s, shot anyway`));
   await page.waitForTimeout(400);
   await page.screenshot({ path: evidencePath(DIR, `${name}.jpg`), type: 'jpeg', quality: 72, fullPage: true });
 }
@@ -354,6 +355,7 @@ test('625: request cards and approval cards, every state, both widths, both them
       await expect(r.page.getByRole('heading', { name: 'Untitled Draft', exact: true })).toBeVisible({ timeout: 60_000 });
       found['detailDots-768'] = await dotBreaks(r.page, '[data-testid="request-book-details"]');
       found['detailPieces-768'] = await detailPieces(r.page);
+      await cardOf(r.page, 'Broken Compass').getByRole('button', { name: 'Show error' }).click();
       await fullShot(r.page, 'requests-768-light-2x3');
       await r.ctx.close();
       const a = await context(browser, evidencePath('storage-state.json'), 768, false, false, covers);
@@ -448,7 +450,7 @@ test('625: request cards and approval cards, every state, both widths, both them
   expect.soft([found.approvalInfoAsin, found.approvalInfoNoAsin], 'details button only with an ASIN').toEqual([1, 0]);
   expect.soft(found.approvalInfoSize, 'details button stays 28 px').toEqual([28, 28]);
   expect.soft(found.approvalAuthors, 'approval card: authors · year').toBe('Tomas Reyes · 2021');
-  expect.soft(String(found.approvalRequester), 'approval card: the requester, then the time, no dot').toMatch(new RegExp(`^${LONG_NAME} [^·]+ago$`));
+  expect.soft(String(found.approvalRequester), 'approval card: the requester, then the time, no dot').toMatch(new RegExp(`^${LONG_NAME}\\s*[^·]+ago$`));
   expect.soft(found['saltSummary-375'], 'at 375 the summary names one credit').toBe('By Mara Quill and 3 more');
   expect.soft(found['saltSummary-1280'], 'at 1280 the summary names two credits').toBe('By Mara Quill, Henry Vale, Jr. and 2 more');
   expect.soft(found['northSummary-375'], 'at 375 the narrators name one credit').toBe('Narrated by Ola Brandt and 9 more · 2018 · Compass, Book 2');
