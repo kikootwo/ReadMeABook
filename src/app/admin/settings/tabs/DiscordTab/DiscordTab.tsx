@@ -78,8 +78,9 @@ export function DiscordTab({ onSuccess, onError }: DiscordTabProps) {
           </span>
         </div>
         <p className="text-gray-600 dark:text-gray-400">
-          Connect a Discord bot to this RMAB server. It adds a /request command for requesting books from Discord,
-          live status cards for those requests, and Approve / Deny buttons for admins. Users act in Discord as the
+          Connect a Discord bot to this RMAB server. Users request books with /request and admins approve or deny
+          them with buttons, live cards follow each request, users see and cancel their requests with /status
+          and the cards&apos; Cancel button, and admins delete requests with /delete. Users act in Discord as the
           RMAB account an admin links to their Discord ID on the Users page. Use one bot token for one RMAB server
           only.
         </p>
