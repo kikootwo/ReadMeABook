@@ -11,7 +11,7 @@
  */
 
 import { getAudibleService, AudibleAudiobook, AuthorBooksResult, AUDIBLE_PAGE_SIZE } from '@/lib/integrations/audible.service';
-import { deduplicateAndCollectGroups } from '@/lib/utils/deduplicate-audiobooks';
+import { deduplicateAndCollectGroups, type DedupGroup } from '@/lib/utils/deduplicate-audiobooks';
 import { persistDedupGroups } from '@/lib/services/works.service';
 import { detachVetoedAsins } from '@/lib/services/works-heal';
 import { toReleaseDay } from '@/lib/utils/release-date';
@@ -28,18 +28,25 @@ interface Watch {
   newReleasesSince?: Date | null;
 }
 
-/** Dedupe a scraped list; its dedup groups are persisted in the background (`persisted` never rejects) */
-export function dedupeAndPersist(books: AudibleAudiobook[]): { books: AudibleAudiobook[]; persisted: Promise<void> } {
+/** A deduped list, its groups (for the owned check) and their background persist (never rejects) */
+export interface DedupedList {
+  books: AudibleAudiobook[];
+  groups: DedupGroup[];
+  persisted: Promise<void>;
+}
+
+/** Dedupe a scraped list; its dedup groups are persisted in the background */
+export function dedupeAndPersist(books: AudibleAudiobook[]): DedupedList {
   const { books: deduped, groups } = books.length > 0 ? deduplicateAndCollectGroups(books) : { books: [], groups: [] };
   const persisted = groups.length > 0 ? persistDedupGroups(groups).catch(() => {}) : Promise.resolve();
-  return { books: deduped, persisted };
+  return { books: deduped, groups, persisted };
 }
 
 /** Both watched paths: fill positions (series), heal wrongly linked volumes (#599) before the owned check, dedupe */
 export async function healDedupeAndPersist(
   books: AudibleAudiobook[],
   { seriesAsin }: { seriesAsin?: string } = {}
-): Promise<{ books: AudibleAudiobook[]; persisted: Promise<void> }> {
+): Promise<DedupedList> {
   return dedupeAndPersist(await detachVetoedAsins(books, seriesAsin));
 }
 
@@ -129,7 +136,7 @@ export async function scanAuthorLegs(
   authorAsin: string,
   watches: Watch[],
   log: RMABLogger
-): Promise<{ found: number; booksFor: (watch: Watch) => AudibleAudiobook[] }> {
+): Promise<{ found: number; booksFor: (watch: Watch) => AudibleAudiobook[]; groupsFor: (watch: Watch) => DedupGroup[] }> {
   const cutoffs = watches.map((w) => w.newReleasesSince).filter((d): d is Date => d != null);
   const needEntire = cutoffs.length < watches.length;
   const earliest = cutoffs.length > 0 ? new Date(Math.min(...cutoffs.map((d) => d.getTime()))) : null;
@@ -148,7 +155,8 @@ export async function scanAuthorLegs(
   const entire = await healDedupeAndPersist(entireRaw);
   // The second heal writes too: it starts once the first list's groups are written
   const newOnly = entireScan.complete ? entire : await entire.persisted.then(() => healDedupeAndPersist(newRaw));
-  return { found, booksFor: (watch) => (watch.newReleasesSince != null ? newOnly.books : entire.books) };
+  const listFor = (watch: Watch) => (watch.newReleasesSince != null ? newOnly : entire);
+  return { found, booksFor: (watch) => listFor(watch).books, groupsFor: (watch) => listFor(watch).groups };
 }
 
 /** Wait between Audible requests */
