@@ -47,7 +47,15 @@ async function loadDefinition(definition: Record<string, unknown>) {
   expect(res.ok, await res.clone().text()).toBe(true);
 }
 
-const fullShot = (page: Page, name: string) => page.screenshot({ path: evidencePath(DIR, `${name}.jpg`), type: 'jpeg', quality: 75, fullPage: true });
+/** The whole page in one viewport (a full-page capture repeats the sticky header mid-page), then the size back */
+async function fullShot(page: Page, name: string) {
+  const size = page.viewportSize()!;
+  const height = await page.evaluate(() => document.documentElement.scrollHeight);
+  await page.setViewportSize({ width: size.width, height: Math.min(Math.max(height, size.height), 4000) });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: evidencePath(DIR, `${name}.jpg`), type: 'jpeg', quality: 75 });
+  await page.setViewportSize(size);
+}
 
 async function settledIndexersTab(page: Page) {
   await page.goto('/admin/settings?tab=prowlarr');
@@ -141,12 +149,13 @@ test('grab: phm is searched and fetched on the Newznab server only, with the lin
   const records = await since(seq);
   const gets = records.filter((r) => r.service === 'newznab' && r.query.t === 'get');
   const addfile = records.find((r) => r.service === 'sab' && (r.added?.length ?? 0) > 0);
-  const link = psql(`select coalesce(torrent_url,'') from download_history where request_id = ${sqlStr(requestId)} order by created_at desc limit 1`);
+  // download_history.torrent_url holds the indexer page (the item's <comments>), as for Prowlarr's infoUrl
+  const indexerPage = psql(`select coalesce(torrent_url,'') from download_history where request_id = ${sqlStr(requestId)} order by created_at desc limit 1`);
   const title = `${book.author} - ${book.title} (Unabridged) [M4B]`;
   const result = {
-    requestId, status, link,
+    requestId, status, indexerPage,
     searches: records.filter((r) => r.service === 'newznab' && r.query.t === 'search').map(brief),
-    gets: gets.map((g) => ({ ...brief(g), keyed: g.query.apikey === key() })),
+    gets: gets.map((g) => ({ ...brief(g), keyed: g.query.apikey === key(), params: Object.keys(g.query).sort() })),
     prowlarrApi: records.filter((r) => r.service === 'prowlarr' && /^\/(api\/v1\/|\d+\/(api|download))/.test(r.path)).map(brief),
     trackerApi: records.filter((r) => r.service === 'tracker' && r.path === '/api').map(brief),
     addfile: addfile ? { body: addfile.body, added: addfile.added } : null,
@@ -157,7 +166,10 @@ test('grab: phm is searched and fetched on the Newznab server only, with the lin
   expect(result.searches.length).toBeGreaterThan(0);
   expect(result.prowlarrApi).toEqual([]);
   expect(result.gets.map((g) => [g.host, g.listener, g.query.id, g.keyed])).toEqual([['fake-arr:9595', 9595, 'nz-good', true]]);
-  expect(link).toBe('http://fake-arr:9595/api?t=get&id=nz-good');
+  // The link fetched is the one RMAB builds (http://fake-arr:9595/api?t=get&id=nz-good) plus the key, nothing from the feed's link
+  expect(result.gets.map((g) => g.params)).toEqual([['apikey', 'id', 't']]);
+  expect(gets[0]?.path).toBe('/api');
+  expect(indexerPage).toBe('http://fake-arr:9595/details/nz-good#comments');
   expect(result.trackerApi).toEqual([]);
   expect(addfile?.body?.filename).toBe(`${title}.nzb`);
   expect(addfile?.added?.map((a) => a.releaseId)).toEqual(['nz-good']);
