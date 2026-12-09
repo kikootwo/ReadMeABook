@@ -9,6 +9,7 @@ import { RMABLogger } from '@/lib/utils/logger';
 import { scrapeSeriesPage } from '@/lib/integrations/audible-series';
 import { enrichAudiobooksWithMatches } from '@/lib/utils/audiobook-matcher';
 import { deduplicateAndCollectGroups } from '@/lib/utils/deduplicate-audiobooks';
+import { editionsByCard } from '@/lib/utils/collapsed-card-editions';
 import { persistDedupGroups, collapseByExistingWorks } from '@/lib/services/works.service';
 import { detachVetoedAsins } from '@/lib/services/works-heal';
 import { annotateWithIgnoreStatus } from '@/lib/utils/ignored-audiobooks';
@@ -63,7 +64,7 @@ export async function GET(
 
       // Enrich books with library availability and request status
       const userId = req.user!.id;
-      const enrichedBooks = await enrichAudiobooksWithMatches(collapsedBooks, userId);
+      const enrichedBooks = await enrichAudiobooksWithMatches(collapsedBooks, userId, editionsByCard(groups));
 
       // Annotate with per-user ignore status
       const annotatedBooks = await annotateWithIgnoreStatus(enrichedBooks, userId);
