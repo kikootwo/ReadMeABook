@@ -318,8 +318,9 @@ export default function SetupWizard() {
       });
 
       if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.message || 'Failed to complete setup');
+        // The route's own text (e.g. 502 when the indexer server did not answer); setup stays on this step
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || data.message || 'Failed to complete setup');
       }
 
       const data = await response.json();

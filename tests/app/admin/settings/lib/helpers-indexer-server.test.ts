@@ -51,6 +51,20 @@ describe('indexer server save', () => {
     expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
   });
 
+  it('shows the indexer list refusal (409) as the route returned it', async () => {
+    const REFUSED = 'Add the indexer of this Newznab server (id 1) before saving';
+    fetchWithAuthMock
+      .mockResolvedValueOnce(json({ success: true, serverType: 'newznab', indexersCleared: false, serverTypeConfirmed: true }))
+      .mockResolvedValueOnce(json({ success: false, error: REFUSED }, false, 409));
+    const { saveTabSettings } = await import('@/app/admin/settings/lib/helpers');
+
+    await expect(
+      saveTabSettings('prowlarr', settingsWith({ serverType: 'newznab' }), [{ id: 4, name: 'Old', protocol: 'torrent', priority: 10 } as never], [], {
+        indexerPlan: { saveIndexers: true, allowEmpty: false, saveFlags: false },
+      })
+    ).rejects.toThrow(REFUSED);
+  });
+
   it('keeps redetect after a save only while the type is unconfirmed, and stores the saved type', async () => {
     const { withSavedServerType } = await import('@/app/admin/settings/lib/helpers');
     const settings = settingsWith({ redetect: true });
