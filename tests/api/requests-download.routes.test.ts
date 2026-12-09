@@ -96,6 +96,89 @@ describe('GET /api/requests/[id]/download', () => {
     });
   });
 
+  describe('file name in Content-Disposition', () => {
+    let zipDir: string;
+
+    beforeAll(() => {
+      zipDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rmab-download-zip-'));
+      fs.writeFileSync(path.join(zipDir, '01.mp3'), FILE_BYTES);
+      fs.writeFileSync(path.join(zipDir, '02.mp3'), FILE_BYTES);
+    });
+
+    afterAll(() => {
+      fs.rmSync(zipDir, { recursive: true, force: true });
+    });
+
+    const titles: Array<[string, string]> = [
+      ['a typographic apostrophe', 'The Hitchhiker’s Guide'],
+      ['an en dash', 'Dune – Part One'],
+      ['Cyrillic', 'Мастер и Маргарита'],
+      ['Japanese', '吾輩は猫である'],
+      ['only characters the ASCII name drops', '「」『』・…'],
+    ];
+    const longTitle = 'The Long Voyage of the Northern Star, Being an Account of '.repeat(5);
+
+    /** The name in filename*, decoded; fails the test if either name is missing */
+    function namesIn(response: Response): { fallback: string; name: string } {
+      const value = response.headers.get('content-disposition') ?? '';
+      const match = /^attachment; filename="([\x20-\x7E]+)"; filename\*=UTF-8''(\S+)$/.exec(value);
+      expect(match, value).not.toBeNull();
+      return { fallback: match![1], name: decodeURIComponent(match![2]) };
+    }
+
+    const expectedBase = (title: string) => title.replace(/\s+/g, ' ').trim().slice(0, 200).trim();
+
+    it.each([
+      ['a single file', () => bookDir, '.m4b'],
+      ['a zip', () => zipDir, '.zip'],
+    ])('serves %s whose title is a very long ASCII title with filename only, cut to 200 characters', async (_label, dirOf, ext) => {
+      prismaMock.request.findFirst.mockResolvedValue({
+        id: 'req-1', userId: 'user-1', status: 'available', type: 'audiobook',
+        audiobook: { title: longTitle, filePath: dirOf() },
+      });
+
+      const response = await callDownload(await linkFor());
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-disposition')).toBe(`attachment; filename="${expectedBase(longTitle)}${ext}"`);
+      await response.arrayBuffer();
+    });
+
+    it.each(titles)('serves a single file whose title has %s, with filename and filename*', async (_label, title) => {
+      prismaMock.request.findFirst.mockResolvedValue({
+        id: 'req-1', userId: 'user-1', status: 'available', type: 'audiobook',
+        audiobook: { title, filePath: bookDir },
+      });
+
+      const response = await callDownload(await linkFor());
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toBe('application/octet-stream');
+      expect(response.headers.get('content-length')).toBe(String(FILE_BYTES.length));
+      const { fallback, name } = namesIn(response);
+      expect(name).toBe(`${expectedBase(title)}.m4b`);
+      expect(fallback).toMatch(/^[^"\\]+\.m4b$/);
+      expect(Buffer.from(await response.arrayBuffer()).equals(FILE_BYTES)).toBe(true);
+    });
+
+    it.each(titles)('serves a zip whose title has %s, with filename and filename*', async (_label, title) => {
+      prismaMock.request.findFirst.mockResolvedValue({
+        id: 'req-1', userId: 'user-1', status: 'available', type: 'audiobook',
+        audiobook: { title, filePath: zipDir },
+      });
+
+      const response = await callDownload(await linkFor());
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toBe('application/zip');
+      expect(response.headers.get('content-length')).toBeNull();
+      const { fallback, name } = namesIn(response);
+      expect(name).toBe(`${expectedBase(title)}.zip`);
+      expect(fallback).toMatch(/^[^"\\]+\.zip$/);
+      expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);
+    });
+  });
+
   it('keeps working when sessions were revoked before the link was made', async () => {
     prismaMock.user.findUnique.mockResolvedValue(
       liveAccount({ sessionsInvalidatedAt: new Date(Date.now() - 60_000) })

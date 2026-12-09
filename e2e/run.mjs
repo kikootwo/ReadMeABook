@@ -30,6 +30,7 @@ import {
 import { fetchAndLoad } from './lib/fetch-image.mjs';
 import { startExecBridge } from './lib/exec-bridge.mjs';
 import { stopFlow } from './lib/stop-flow.mjs';
+import { stopHeadline } from './lib/stop-clock.mjs';
 import { downgradeFlow } from './lib/downgrade-flow.mjs';
 import { phaseResult, readReport } from './lib/phase-result.mjs';
 
@@ -284,7 +285,7 @@ async function stackOrPreview(opts) {
     fs.writeFileSync(path.join(evidence, 'summary.json'), `${JSON.stringify(ctx.summary, null, 2)}\n`);
     const skipped = ctx.summary.skippedSpecs ?? [];
     const headline = status !== 0 ? 'FAIL' : skipped.length ? `SKIPPED (did not run: ${skipped.join(', ')})` : 'PASS';
-    log(`${headline} (exit ${status}) — evidence: ${evidence}`);
+    log(`${stopHeadline(headline, ctx.summary.stopDiscards)} (exit ${status}) — evidence: ${evidence}`);
     untrap();
   }
   return status;

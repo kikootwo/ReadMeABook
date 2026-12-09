@@ -23,6 +23,8 @@
  *           frozen (SIGSTOP)                                             → stop 4 (E5: node frozen)
  *   stop-4  E5: the wrapper SIGKILLs node at 6 s by wall clock; the container exits before Docker's
  *           kill, PostgreSQL shuts down cleanly, no recovery on the next start
+ * A stop reading spoiled by a Docker VM clock step (e2e/lib/stop-clock.mjs) is never asserted: the harness
+ * runs phase stop-<k-1>-rearm-<a> (set stop k up again) and repeats the stop, at most 3 times.
  * Values are read first and checked with expect.soft, so a run on main records every difference.
  * Exec bridge required.
  */
@@ -32,19 +34,27 @@ import { execBridgeAvailable, EXEC_BRIDGE_SKIP, fakeArr, Rmab, stackLogsSync, wr
 import { psql, setConfig, sh, sqlStr } from './library-delete-helpers';
 
 const phase = process.env.E2E_PHASE ?? '';
+/** stop-<k-1>-rearm-<a>: the harness discarded stop k's reading (VM clock step) and sets stop k up again */
+const rearm = Number(process.env.E2E_STOP_REARM || 0);
 /**
  * From the SIGTERM kill event (daemon clock): appStopSeconds to `[App] node exited`, containerStopSeconds to
- * the exit, both asserted; pgCheckpointSeconds, killToDieSeconds, stopSeconds (CLI): logged only
+ * the exit, both asserted; pgCheckpointSeconds, killToDieSeconds, stopSeconds (CLI): logged only. A reading
+ * with `valid: false` held a VM clock step (stop-clock.mjs) and is never asserted; `stopIndex` is its place
+ * among all stops (= its log segment).
  */
-const stops: Array<{
-  cycle: number; stopTime: number; appStopSeconds: number | null; containerStopSeconds: number | null;
+type Stop = {
+  cycle: number; stopIndex?: number; attempt?: number; valid?: boolean; invalidReasons?: string[];
+  stopTime: number; appStopSeconds: number | null; containerStopSeconds: number | null;
   pgCheckpointSeconds: number | null; killToDieSeconds: number | null; stopSeconds: number;
   exitCode: number | null; health: string[]; healthySeconds: number | null;
-}> =
-  JSON.parse(process.env.E2E_STOP_RESULTS || '[]');
+};
+const allStops: Stop[] = JSON.parse(process.env.E2E_STOP_RESULTS || '[]');
+const stops = allStops.filter((s) => s.valid !== false);
+/** Stop k was repeated after a discarded reading (its scenario was set up again by a rearm phase) */
+const retried = (k: number) => allStops.some((s) => s.cycle === k && s.valid === false);
 
 test.skip(!execBridgeAvailable(), EXEC_BRIDGE_SKIP);
-test.skip(!/^stop-\d$/.test(phase), '540-stop only runs via run.mjs --stop-specs');
+test.skip(!/^stop-\d(-rearm-\d)?$/.test(phase), '540-stop only runs via run.mjs --stop-specs');
 test.setTimeout(15 * 60_000);
 
 const BANNER = 'ReadMeABook Unified Container Starting';
@@ -70,14 +80,19 @@ const lines = (text: string, re: RegExp) => text.split('\n').filter((l) => re.te
 
 /** What stop k left in the logs, and what the following start reported. */
 function stopReport(k: number) {
+  const timing = stops.find((s) => s.cycle === k) ?? null;
+  const discarded = allStops.filter((s) => s.cycle === k && s.valid === false);
   const seg = segments();
-  const stop = seg[k] ?? '';
-  const next = seg[k + 1] ?? '';
+  // No valid reading: the lines are the last try's (evidence only, never asserted)
+  const at = timing?.stopIndex ?? discarded.at(-1)?.stopIndex ?? k;
+  const stop = seg[at] ?? '';
+  const next = seg[at + 1] ?? '';
   // PostgreSQL also stops at container start (entrypoint init) and a crash restarts node: look after the last stop request
   const from = Math.max(0, stop.lastIndexOf('[App] Stop requested'));
   const atAfter = (needle: string) => stop.indexOf(needle, from);
   return {
-    timing: stops.find((s) => s.cycle === k) ?? null,
+    timing,
+    discarded,
     shutdown: lines(stop, /\[Shutdown\]|\[App\] (Stop requested|node did not stop|node exited|Ending leftover)/),
     order: {
       sigterm: atAfter('[Shutdown] SIGTERM received'), done: atAfter('[Shutdown] Done in'), nodeExited: atAfter('[App] node exited'),
@@ -120,6 +135,31 @@ setsid bash /tmp/e2e-hold.sh '${skip}' >/dev/null 2>&1 </dev/null &`);
 }
 const heldPid = () => poll(() => sh('cat /tmp/e2e-ffpid 2>/dev/null || true').trim(), 240_000, 1000);
 
+/**
+ * Rearm after a discarded stop: hold the next merge of a request whose job that stop cut. Cut once, Bull
+ * reruns it (held here); cut twice, the request is reset to awaiting_import and retry_failed_imports
+ * queues a new job (held here). `reset` says whether the reset was seen.
+ */
+async function holdRerun(rmab: Rmab, id: string) {
+  holdNextMerge();
+  let reset = false;
+  const pid = await poll(async () => {
+    const held = sh('cat /tmp/e2e-ffpid 2>/dev/null || true').trim();
+    if (held) return held;
+    if (!reset && status(id) === 'awaiting_import') {
+      reset = true;
+      await rmab.triggerScheduledJob('retry_failed_imports');
+    }
+    return null;
+  }, 240_000, 1000);
+  return { pid, reset };
+}
+
+const requestByAsin = (asin: string) =>
+  psql(`select r.id from requests r join audiobooks a on a.id = r.audiobook_id where a.audible_asin = ${sqlStr(asin)} and r.deleted_at is null`);
+const MARTIAN = 'B082BHJMFF';
+const ARTEMIS = 'B072R1CY4P';
+
 async function requestHeld(rmab: Rmab, scenario: string, key: 'martian' | 'artemis' | 'phm') {
   await fakeArr.scenario(scenario);
   const book: Book = (await fakeArr.books())[key];
@@ -133,6 +173,29 @@ test('#540 stop phases', async () => {
   const rmab = await Rmab.loginAdmin();
   const out: Record<string, unknown> = { phase };
   const save = () => writeEvidence(`540/${phase}.json`, out); // after each step, so a failure keeps what was read
+
+  if (rearm) {
+    // Stop <rearm> again with the same scenario: idle (1), a job held (2: martian, 3: artemis), node frozen (4)
+    out.rearm = { stop: rearm, discarded: allStops.filter((s) => s.cycle === rearm && s.valid === false) };
+    if (rearm === 2 || rearm === 3) {
+      const id = requestByAsin(rearm === 2 ? MARTIAN : ARTEMIS);
+      const held = await holdRerun(rmab, id);
+      out.rearm = { ...(out.rearm as object), id, ...held, status: status(id), jobs: organizeJobs(id) };
+      save();
+      // E4 (the request cut twice is reset) is seen here when stop 3's first reading was discarded
+      if (rearm === 3 && phase.endsWith('-rearm-2')) expect.soft(held.reset, 'request cut twice is reset').toBe(true);
+      expect(held.pid, `stop ${rearm} rearmed: merge held`).toBeTruthy();
+    }
+    if (rearm === 4) {
+      const frozen = pids(NODE);
+      sh(`for p in ${frozen.join(' ')}; do kill -STOP "$p"; done`);
+      out.rearm = { ...(out.rearm as object), node: frozen };
+      save();
+      expect(frozen.length, 'node found to freeze').toBeGreaterThan(0);
+    }
+    save();
+    return;
+  }
 
   if (phase === 'stop-0') {
     setConfig('chapter_merging_enabled', 'true');
@@ -151,8 +214,17 @@ test('#540 stop phases', async () => {
   if (phase === 'stop-2') {
     out.e2 = stopReport(2);
     save();
-    const martian = psql(`select r.id from requests r join audiobooks a on a.id = r.audiobook_id where a.audible_asin = 'B082BHJMFF' and r.deleted_at is null`);
-    const done = await poll(() => (['downloaded', 'available'].includes(status(martian)) ? status(martian) : null), 240_000);
+    const martian = requestByAsin(MARTIAN);
+    // A repeated stop 2 can cut the job twice (reset to awaiting_import): its import is then retried
+    let retriedImport = false;
+    const done = await poll(async () => {
+      const now = status(martian);
+      if (retried(2) && !retriedImport && now === 'awaiting_import') {
+        retriedImport = true;
+        await rmab.triggerScheduledJob('retry_failed_imports');
+      }
+      return ['downloaded', 'available'].includes(now) ? now : null;
+    }, 240_000);
     out.e2Recovery = {
       status: status(martian), done, jobs: organizeJobs(martian),
       stalledLog: count(stackLogsSync('rmab'), 'stalled'),
@@ -190,14 +262,16 @@ test('#540 stop phases', async () => {
   if (phase === 'stop-3') {
     out.e2b = stopReport(3);
     save();
-    const artemis = psql(`select r.id from requests r join audiobooks a on a.id = r.audiobook_id where a.audible_asin = 'B072R1CY4P' and r.deleted_at is null`);
+    const artemis = requestByAsin(ARTEMIS);
     const reset = await poll(() => (status(artemis) !== 'processing' ? status(artemis) : null), 150_000);
     const resetMessage = psql(`select coalesce(error_message, '') from requests where id = ${sqlStr(artemis)}`);
     if (reset === 'awaiting_import') await rmab.triggerScheduledJob('retry_failed_imports');
     const imported = await poll(() => (['downloaded', 'available'].includes(status(artemis)) ? status(artemis) : null), 180_000);
     out.e4 = { statusAfterSecondCut: reset ?? 'processing (unchanged after 150 s)', resetMessage, imported, final: status(artemis), jobs: organizeJobs(artemis) };
     save();
-    expect.soft(reset, 'request cut twice is reset').toBe('awaiting_import');
+    // Stop 3 repeated: the reset after the second cut was checked in phase stop-2-rearm-2, and the job the
+    // repeat cut is a new one (Bull reruns it, or resets it if cut twice)
+    if (!retried(3)) expect.soft(reset, 'request cut twice is reset').toBe('awaiting_import');
     expect.soft(imported, 'retried import completes').toBeTruthy();
 
     // E3: app restart with PostgreSQL and Redis still up. SIGTERM goes straight to app-start.sh (what
@@ -266,8 +340,19 @@ test('#540 stop phases', async () => {
     test.info().annotations.push({ type: `stop ${timing.cycle} seconds`, description: note });
     console.log(`[540-stop] stop ${timing.cycle}: ${note}`);
   }
+  // No valid reading after the last try: the phase fails on the clock message alone; nothing read from that
+  // stop (timings, log segment) is asserted
+  const noValid = (r: ReturnType<typeof stopReport> | undefined) => !!r && !r.timing && r.discarded.length > 0;
   for (const r of [e, f]) {
     if (!r) continue;
+    for (const d of r.discarded) {
+      console.log(`[540-stop] stop ${d.cycle} try ${d.attempt} discarded: ${(d.invalidReasons ?? []).join('; ')}`);
+    }
+    if (noValid(r)) {
+      expect.soft(r.discarded.length, `stop ${r.discarded[0].cycle}: no valid reading in ${r.discarded.length} tries, the Docker VM clock `
+        + `stepped inside every stop window (${r.discarded.at(-1)?.invalidReasons?.join('; ')})`).toBe(0);
+      continue;
+    }
     expect.soft(r.timing?.containerStopSeconds ?? 99, "container exited inside the stop time, before Docker's kill (kill → exit)")
       .toBeLessThan(r.timing?.stopTime ?? 10);
     expect.soft(r.timing?.exitCode, "exit 0, not 137 from Docker's SIGKILL").toBe(0);
@@ -275,7 +360,7 @@ test('#540 stop phases', async () => {
     expect.soft(r.order.pgDown, 'PostgreSQL shut down cleanly').toBeGreaterThan(r.order.pgFastShutdown);
     expect.soft(r.recoveryNextStart, 'no crash recovery on the next start').toBe(0);
   }
-  if (e) {
+  if (e && !noValid(e)) {
     const appLimit = phase === 'stop-1' ? 2 : 6;
     expect.soft(e.timing?.appStopSeconds ?? 99, `app's own stop seconds (kill → node exited), ${phase === 'stop-1' ? 'idle' : 'job running'}`)
       .toBeLessThanOrEqual(appLimit);
@@ -286,7 +371,7 @@ test('#540 stop phases', async () => {
     expect.soft(e.terminatingConnections, 'no sessions left for PostgreSQL to end').toBe(0);
     if (phase !== 'stop-1') expect.soft(e.shutdown.join('\n'), 'job left for retry').toContain('left for retry on next start');
   }
-  if (f) {
+  if (f && !noValid(f)) {
     // Frozen node: the wrapper's wall-clock watchdog ends it (its 6 s is the app's part here, logged), so
     // PostgreSQL and Redis still stop cleanly; container, exit code and recovery are checked above
     expect.soft(f.order.sigterm, 'frozen node ran no shutdown').toBe(-1);
