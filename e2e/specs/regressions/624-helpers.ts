@@ -200,9 +200,10 @@ export async function cardAndModal(browser: Browser, who: User, k: Book, dir: st
 }
 export type ModalFacts = { text: string; disabled: boolean; className: string; badge: number; download: number };
 
-/** No access yet: no emerald on the card at either width, no In Your Library badge, no Download files. */
+/** No access yet: main's card tone for the same request state at both widths (request none, requested blue, denied red), no In Your Library badge, no Download files. */
 export function expectNoAccessLook(ui: Awaited<ReturnType<typeof cardAndModal>>, state: string) {
-  expect.soft([ui.card.tone, ui.card375.tone], `${state}: card tone`).toEqual(state === 'denied' ? ['red', 'red'] : ['blue', 'blue']);
+  const tone = ({ request: 'none', requested: 'blue', denied: 'red' } as Record<string, string>)[state];
+  expect.soft([ui.card.tone, ui.card375.tone], `${state}: card tone`).toEqual([tone, tone]);
   for (const m of [ui.modal1280, ui.modal375]) expect.soft([m.badge, m.download], `${state}: modal badge, Download files`).toEqual([0, 0]);
 }
 

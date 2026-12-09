@@ -10,11 +10,12 @@
  * Test 1, tagging off: K's card overlay and modal show main's "In Your Library" (class checked), the
  * Popular JSON has no libraryAccess key, carol's POST → 409 AlreadyAvailable. Shots 1280 light, 375 dark.
  * Every card and modal state (off, request, requested, granted, denied) is shot at 1280 light and 375
- * dark: while the user has no access the card has no emerald (blue or red dot) and the modal shows
- * neither the In Your Library badge nor Download files; off and granted keep both.
+ * dark: while the user has no access the card has main's tone for the same request state (request none,
+ * requested blue, denied red) and the modal shows neither the In Your Library badge nor Download files;
+ * off and granted keep both.
  * Test 2, tagging on:
  *  2. carol (approval) presses Request on the card → toast "Access requested", "Access Requested";
- *     Access request pill on the dashboard approval card (own row under the title at 375, title keeps the row),
+ *     Access request pill on the dashboard approval card (own row under the title at 1280, 1024 and 375; the title keeps the row),
  *     the requests table and carol's My Requests; the row menu and the approval card's details window
  *     offer nothing that starts work. erin (approval) and frank (approval) ask through the API. Web
  *     approve (carol), token approve (frank) → available, req:<user> on K's item. After each approval
@@ -24,8 +25,8 @@
  *  4. erin denied → "Access Denied" (card, modal); a second POST → 409 DuplicateRequest.
  *  5. hank (approval) waits; a full library scan and a recently-added check leave it waiting, unmarked,
  *     untagged.
- *  6. carol's granted access request deleted from the requests table (dialog shot): success toast in the
- *     server's words, K's files (sha list), ABS item and alice's request unchanged. Bulk delete of
+ *  6. carol's granted access request deleted from the requests table (dialog shot): success toast "Access
+ *     request deleted. The book stays in the library.", K's files (sha list), ABS item and alice's request unchanged. Bulk delete of
  *     frank's → refused.
  *  8. An admin pick on hank's waiting access request → 400, unchanged; select-torrent on erin's denied
  *     one → 409.
@@ -230,8 +231,10 @@ test('#624 tagging on: access requests grant a tag and never search or download'
   expectNoAccessLook(requested, 'requested');
   expect.soft(ev[`${erin.name}Post`], 'erin: 201 waiting access request').toEqual({ status: 201, accessRequest: true, requestStatus: 'awaiting_approval' });
   const p = ev.pillShots as Record<string, boolean>;
-  expect.soft(p, 'Access request pill on all three surfaces, own row at 375').toEqual({
-    dashboardCard: true, cardNoSearch: true, table: true, myRequests1280: true, myRequests375: true, approvalPillOwnRow375: true, approvalTitleFullRow375: true,
+  expect.soft(p, 'Access request pill on all three surfaces; on the approval card its own row at 1280, 1024 and 375, the title keeps the row').toEqual({
+    dashboardCard: true, cardNoSearch: true, table: true, myRequests1280: true, myRequests375: true,
+    approvalPillOwnRow1280: true, approvalTitleFullRow1280: true, approvalPillOwnRow1024: true, approvalTitleFullRow1024: true,
+    approvalPillOwnRow375: true, approvalTitleFullRow375: true,
   });
   const offered = ev.offered as { menu1280: string[]; details: { manualImport: number; interactiveSearch: number } };
   for (const item of ['Add Torrent', 'Manual Search', 'Interactive Search', 'Adjust Search Terms', 'Mark explicit', 'Retry Download', 'Grab Ebook']) {
@@ -264,7 +267,7 @@ test('#624 tagging on: access requests grant a tag and never search or download'
   const del = ev.delete as { dialog: string; toast: string; filesKeptReason: string | null };
   expect.soft(del.dialog, 'dialog').toContain('This removes the access request only. The book stays in the library.');
   expect.soft(del.dialog, 'dialog promises no file deletion').not.toContain('Delete files');
-  expect.soft(del.toast, 'success toast in the server\'s words').toBe('Request deleted; files kept: it is an access request: the book stays in the library');
+  expect.soft(del.toast, 'access request success toast').toBe('Access request deleted. The book stays in the library.');
   expect.soft(del.filesKeptReason, 'server: row only').toBe('it is an access request: the book stays in the library');
   const ad = ev.afterDelete as Record<string, unknown>;
   expect.soft(ad, 'K untouched by the delete').toMatchObject({ filesSame: true, carolDeleted: 't', alice: 'available', itemListed: true, itemId: k.itemId });
@@ -286,7 +289,7 @@ async function pills(browser: Browser, carol: User) {
   const out: Record<string, boolean> = {};
   const offered: Record<string, unknown> = {};
   const asAdmin = await adminViewer();
-  for (const [w, h, dark, label] of [[1280, 900, false, '1280-light'], [375, 812, true, '375-dark']] as const) {
+  for (const [w, h, dark, label] of [[1280, 900, false, '1280-light'], [1024, 900, false, '1024-light'], [375, 812, true, '375-dark']] as const) {
     const { ctx, page } = await pageFor(browser, asAdmin, K, w, h, dark);
     await page.goto('/admin');
     const card = page.locator('div.relative', { has: page.getByRole('heading', { name: K.title, exact: true }) }).first();
@@ -295,14 +298,14 @@ async function pills(browser: Browser, carol: User) {
     if (label === '1280-light') {
       out.dashboardCard = (await card.getByText('Access request', { exact: true }).count()) === 1;
       out.cardNoSearch = (await card.getByRole('button', { name: 'Search', exact: true }).count()) === 0;
-    } else {
-      const title = card.getByRole('heading', { name: K.title, exact: true });
-      const [t, p] = [await title.boundingBox(), await card.getByText('Access request', { exact: true }).boundingBox()];
-      out.approvalPillOwnRow375 = !!t && !!p && p.y >= t.y + t.height - 1;
-      // The title keeps the first row: all of it but the 28 px details button and its gap (a long title still truncates)
-      out.approvalTitleFullRow375 = await title.evaluate((e) => e.parentElement!.clientWidth - e.clientWidth <= 40);
     }
+    const title = card.getByRole('heading', { name: K.title, exact: true });
+    const [t, p] = [await title.boundingBox(), await card.getByText('Access request', { exact: true }).boundingBox()];
+    out[`approvalPillOwnRow${w}`] = !!t && !!p && p.y >= t.y + t.height - 1;
+    // The title keeps the first row: all of it but the 28 px details button and its gap (a long title still truncates)
+    out[`approvalTitleFullRow${w}`] = await title.evaluate((e) => e.parentElement!.clientWidth - e.clientWidth <= 40);
     await shot(page, DIR, `pill-approval-card-${label}`);
+    if (label === '1024-light') { await ctx.close(); continue; } // the 3 column grid: the approval card only
     const row = page.locator('tr', { hasText: carol.name }).first();
     await row.scrollIntoViewIfNeeded().catch(() => undefined);
     if (label === '1280-light') out.table = (await row.getByText('Access request', { exact: true }).count()) === 1;
