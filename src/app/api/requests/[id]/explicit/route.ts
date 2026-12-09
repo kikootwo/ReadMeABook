@@ -8,6 +8,7 @@
  * 200: the scan repair retries). Clearing writes nothing to Audiobookshelf. Not on the API token
  * allowlist (UI only). 403 FeatureDisabled while the admin setting
  * (audiobookshelf.explicit_mark_enabled, off by default, Audiobookshelf mode only) is off.
+ * An access request (#624) never carries the mark: 403 for it, as for a request the caller may not change.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -64,13 +65,14 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       const record = await prisma.request.findFirst({
         where: { id, deletedAt: null },
         select: {
-          id: true, userId: true, type: true, status: true, explicit: true, audiobookId: true,
+          id: true, userId: true, type: true, status: true, explicit: true, audiobookId: true, accessRequest: true,
           audiobook: { select: { title: true, absItemId: true } },
         },
       });
       if (!record) return json(404, 'NotFound', 'Request not found');
       const isAdmin = req.user.role === 'admin';
       if (record.userId !== req.user.id && !isAdmin) return json(403, 'Forbidden', 'You do not have access to this request');
+      if (record.accessRequest) return json(403, 'Forbidden', 'An access request to a book already in the library cannot be marked explicit');
       if (record.type !== 'audiobook') return json(400, 'InvalidRequest', 'Only audiobook requests can be marked explicit');
       if (!explicit && !isAdmin) return json(403, 'Forbidden', 'Only an admin can remove the explicit mark');
 

@@ -20,7 +20,8 @@ import { clearRemovedEbookFolder, findChildRequests, keepDeliveredChildren, type
 import type { KeptFile } from '../utils/book-folder-delete';
 import { BEING_IMPORTED_WHERE, deleteTouchesLibrary } from '../utils/delete-touches-library';
 import { refreshDiscordRequestCards } from './discord/discord-runtime';
-import { deleteAccessRequestRow, isRowOnlyDelete } from './request-delete-access';
+import { audioGoneAfterDelete, deleteAccessRequestRow, isRowOnlyDelete } from './request-delete-access';
+import { afterLibraryRemovalData } from '../processors/library-removal';
 
 const logger = RMABLogger.create('RequestDelete');
 
@@ -92,7 +93,7 @@ export interface DeleteRequestResult {
  * With `refuseInLibrary` (bulk delete): right after step 1, a request whose book is in the
  * library or being imported (deleteTouchesLibrary) is refused with error 'InLibrary', nothing changed;
  * one that passes leaves the plex_library rows (deleteLibraryRecords) as they are.
- * An audiobook access request with no download record (#624): after that check, its row only (request-delete-access)
+ * An audiobook access request (#624), whatever its history: after that check, its row only (request-delete-access)
  */
 export async function deleteRequest(
   requestId: string,
@@ -130,7 +131,6 @@ export async function deleteRequest(
           },
           take: 1,
         },
-        _count: { select: { downloadHistory: true } },
       },
       omit: { accessRequest: false },
     });
@@ -173,7 +173,7 @@ export async function deleteRequest(
       }
     }
 
-    // An access request that never downloaded owns no file: its row only (#624)
+    // An access request owns no file, whatever its history: its row only (#624)
     if (isRowOnlyDelete(request, isEbook)) return await deleteAccessRequestRow(requestId, adminUserId);
 
     // 2. Handle downloads & seeding (skip for ebooks - they use direct HTTP downloads)
@@ -240,7 +240,7 @@ export async function deleteRequest(
         if (!options.refuseInLibrary) await deleteLibraryRecords(book);
 
         // Reset to requested, clear the library linkage and the (now removed) stored folder
-        await prisma.audiobook.update({
+        const reset = prisma.audiobook.update({
           where: { id: book.id },
           data: {
             status: 'requested',
@@ -249,6 +249,19 @@ export async function deleteRequest(
             ...storedPath,
           },
         });
+        if (options.refuseInLibrary) {
+          await reset;
+        } else {
+          // The library copy is gone: the book's granted access requests (#624) move on in the same
+          // transaction, as the scan's removal sweep moves a request whose library item vanished
+          await prisma.$transaction([
+            reset,
+            prisma.request.updateMany({
+              where: { audiobookId: book.id, type: 'audiobook', status: 'available', accessRequest: true, deletedAt: null },
+              data: afterLibraryRemovalData(audioGoneAfterDelete(outcome)),
+            }),
+          ]);
+        }
         logger.info(`Cleared availability status for audiobook ${book.id}`);
       } catch (error) {
         logger.error(`Error clearing audiobook status`, {

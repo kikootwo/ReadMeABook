@@ -28,6 +28,8 @@ export interface AudiobookMatchResult {
   plexRatingKey: string | null;
   title: string;
   author: string;
+  /** The library item's own ASIN (null for an item matched through its GUID) */
+  asin?: string | null;
 }
 
 /**

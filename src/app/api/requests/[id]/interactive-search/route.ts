@@ -16,7 +16,7 @@ import { RMABLogger } from '@/lib/utils/logger';
 import { denyWithoutInteractiveSearchAccess } from '@/lib/middleware/interactive-search-access';
 import { stripProwlarrKeyFromResults } from '@/lib/services/download-selection-guard';
 import { readJsonBody } from '@/lib/utils/request-body';
-import { ACCESS_REQUEST_NO_RELEASE } from '@/lib/constants/access-request';
+import { refuseAccessRequest } from '@/lib/services/access-request-guard';
 
 const logger = RMABLogger.create('API.InteractiveSearch');
 const MAX_RANKED_RESULTS = 100;
@@ -58,7 +58,6 @@ export async function POST(
         include: {
           audiobook: true,
         },
-        omit: { accessRequest: false },
       });
 
       if (!requestRecord) {
@@ -76,10 +75,9 @@ export async function POST(
         );
       }
 
-      // An access request (#624) never downloads, in any status, for any role
-      if (requestRecord.accessRequest === true) {
-        return NextResponse.json(ACCESS_REQUEST_NO_RELEASE, { status: 409 });
-      }
+      // An access request (#624) is never searched, downloaded or imported, in any status, for any role
+      const accessRefusal = await refuseAccessRequest(id);
+      if (accessRefusal) return accessRefusal;
 
       // Check if request is awaiting approval (admins can still search to override the user's selection)
       if (requestRecord.status === 'awaiting_approval' && req.user.role !== 'admin') {

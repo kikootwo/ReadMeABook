@@ -8,6 +8,7 @@ import { requireAuth, requireAdmin, AuthenticatedRequest } from '@/lib/middlewar
 import { prisma } from '@/lib/db';
 import { RMABLogger } from '@/lib/utils/logger';
 import { readJsonBody } from '@/lib/utils/request-body';
+import { refuseAccessRequest } from '@/lib/services/access-request-guard';
 
 const logger = RMABLogger.create('API.Admin.SearchTerms');
 
@@ -73,6 +74,12 @@ export async function PATCH(
             { error: 'NotFound', message: 'Request not found' },
             { status: 404 }
           );
+        }
+
+        if (triggerSearch) {
+          // An access request (#624) is never searched, downloaded or imported, in any status, for any role
+          const accessRefusal = await refuseAccessRequest(id);
+          if (accessRefusal) return accessRefusal;
         }
 
         // Update custom search terms

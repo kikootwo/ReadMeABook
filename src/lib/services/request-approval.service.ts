@@ -9,7 +9,8 @@
  * decision set). Once a decision is written, the approval notification is queued and Discord is
  * told through the running-check facade, in the background: nothing here waits on Discord.
  * An access request (#624) whose book is in the library is granted (request-approval-access.ts):
- * no search, no download, at every entry.
+ * no search, no download, at every entry. Every write states the flag the branch expects (the
+ * grant's and each start's compare-and-set), so a row read without its flag is never searched.
  */
 
 import { prisma } from '@/lib/db';
@@ -95,7 +96,8 @@ async function deny(existing: ApprovalRequest, input: ApprovalInput): Promise<Ap
 }
 
 async function approve(existing: ApprovalRequest, input: ApprovalInput): Promise<ApprovalResult> {
-  if (existing.accessRequest && existing.type === 'audiobook') {
+  const fromAccess = existing.accessRequest === true && existing.type === 'audiobook';
+  if (fromAccess) {
     const access = await approveAccessRequest(existing, input.adminSelectedTorrent);
     if (access.kind === 'lost') return claimLost(existing.id);
     if (access.kind === 'pick_rejected') return { ok: false, code: 'pick_rejected', message: access.message };
@@ -122,7 +124,7 @@ async function approve(existing: ApprovalRequest, input: ApprovalInput): Promise
         request: access.request,
       };
     }
-    // normal: the book left the library; approved like any other request below
+    // normal: the book left the library; approved like any other request below (its claim clears the flag)
   }
   const pick = await chooseApprovalPick(existing, input.adminSelectedTorrent);
   if (pick.kind === 'unavailable') return { ok: false, code: 'source_unavailable', error: pick.error };
@@ -142,7 +144,7 @@ async function approve(existing: ApprovalRequest, input: ApprovalInput): Promise
   const pickSource = pick.kind === 'download' ? pick.source : null;
   let started: Awaited<ReturnType<typeof startApprovedRequest>>;
   try {
-    started = await startApprovedRequest(existing, pick, input.adminId);
+    started = await startApprovedRequest(existing, pick, input.adminId, fromAccess);
   } catch (error) {
     // The work could not be queued and the row could not be put back: it is approved all the same
     if (claimWasKept(error)) await afterApproval(existing, existing, input, pickSource);

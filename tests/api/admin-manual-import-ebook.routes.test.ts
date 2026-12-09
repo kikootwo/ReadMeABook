@@ -38,6 +38,7 @@ interface Row {
   deletedAt: Date | null;
   createdAt: Date;
   parentRequestId?: string | null;
+  accessRequest?: boolean;
 }
 
 let root: string;
@@ -55,7 +56,8 @@ function mkfile(rel: string, content: string) {
 /** Enough of Prisma's `where` for the route's request lookups (id, audiobookId, type, deletedAt, status in). */
 function matches(row: Row, where: Record<string, unknown> = {}): boolean {
   return Object.entries(where).every(([key, want]) => {
-    const have = (row as unknown as Record<string, unknown>)[key];
+    // accessRequest is NOT NULL DEFAULT false in the database (#624)
+    const have = key === 'accessRequest' ? (row as unknown as Record<string, unknown>)[key] ?? false : (row as unknown as Record<string, unknown>)[key];
     const list = (want as { in?: unknown[] } | null)?.in;
     if (Array.isArray(list)) return list.includes(have);
     return have === want;
@@ -142,7 +144,7 @@ describe('manual import from an ebook request', () => {
     expect(payload.requestId).toBe('req-eb');
     expect(updatedIds()).toEqual(['req-eb']);
     expect(prismaMock.request.updateMany).toHaveBeenCalledWith({
-      where: { id: 'req-eb', status: 'failed' },
+      where: { id: 'req-eb', status: 'failed', accessRequest: false },
       data: expect.objectContaining({ status: 'processing', errorMessage: null }),
     });
     expect(jobQueueMock.addOrganizeJob).toHaveBeenCalledWith('req-eb', 'ab-1', fwd(book), undefined, false, ['Book.epub']);
@@ -241,5 +243,25 @@ describe('manual import for an audiobook (the reverse)', () => {
     expect(status).toBe(200);
     expect(updatedIds()).toEqual(['req-ab']);
     expect(jobQueueMock.addOrganizeJob).toHaveBeenCalledWith('req-ab', 'ab-1', fwd(book), undefined, false, ['Book.mp3']);
+  });
+
+  it("without a request id never recycles an access request (#624): the book's newest ordinary request is used", async () => {
+    rows[0].status = 'failed';
+    rows.push({ id: 'req-access', audiobookId: 'ab-1', type: 'audiobook', status: 'awaiting_approval', deletedAt: null, createdAt: new Date(3000), accessRequest: true });
+    const { status } = await postImport({ selectedFiles: ['Book.mp3'] });
+    expect(status).toBe(200);
+    expect(updatedIds()).toEqual(['req-ab']);
+    expect(prismaMock.request.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'req-ab', status: 'failed', accessRequest: false } }));
+  });
+
+  it('naming an access request (#624): 409 AccessRequest, nothing recycled, created or queued', async () => {
+    rows.push({ id: 'req-access', audiobookId: 'ab-1', type: 'audiobook', status: 'awaiting_approval', deletedAt: null, createdAt: new Date(3000), accessRequest: true });
+    prismaMock.request.count.mockImplementation(async ({ where }: { where: { id: string; accessRequest?: boolean } }) =>
+      rows.filter((r) => r.id === where.id && (r.accessRequest ?? false) === where.accessRequest).length);
+    const { status, payload } = await postImport({ requestId: 'req-access', selectedFiles: ['Book.mp3'] });
+    expect({ status, payload }).toEqual({ status: 409, payload: { error: 'AccessRequest', message: 'This request asks for access to a book already in the library: there is nothing to download.' } });
+    expect(prismaMock.request.updateMany).not.toHaveBeenCalled();
+    expect(prismaMock.request.create).not.toHaveBeenCalled();
+    expect(jobQueueMock.addOrganizeJob).not.toHaveBeenCalled();
   });
 });

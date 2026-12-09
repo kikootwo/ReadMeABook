@@ -26,6 +26,7 @@ import {
 } from '@/lib/services/ebook-scraper';
 import { readJsonBody } from '@/lib/utils/request-body';
 import { trimTrailingSlashes } from '@/lib/utils/url';
+import { refuseAccessRequest } from '@/lib/services/access-request-guard';
 
 const logger = RMABLogger.create('API.InteractiveSearchEbook');
 
@@ -113,6 +114,9 @@ export async function POST(
             { status: 403 }
           );
         }
+        // An access request (#624) is never searched, downloaded or imported, in any status, for any role
+        const accessRefusal = await refuseAccessRequest(parentRequestId);
+        if (accessRefusal) return accessRefusal;
 
         // Support two flows:
         // Flow A (sidecar): Audiobook request in downloaded/available state

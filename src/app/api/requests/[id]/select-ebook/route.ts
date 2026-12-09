@@ -18,6 +18,7 @@ import { guardEbookSelection, selectionFailureResponse } from '@/lib/services/do
 import { denyWithoutInteractiveSearchAccess } from '@/lib/middleware/interactive-search-access';
 import { resolveAutoApprove } from '@/lib/utils/permissions';
 import { readJsonBody } from '@/lib/utils/request-body';
+import { refuseAccessRequest } from '@/lib/services/access-request-guard';
 
 const logger = RMABLogger.create('API.SelectEbook');
 
@@ -77,6 +78,9 @@ export async function POST(
           { status: 403 }
         );
       }
+      // An access request (#624) is never searched, downloaded or imported, in any status, for any role
+      const accessRefusal = await refuseAccessRequest(requestId);
+      if (accessRefusal) return accessRefusal;
 
       // Indexer picks must be Prowlarr/magnet links; Anna's Archive links are rebuilt from the md5
       const ebookCheck = await guardEbookSelection(selectedEbook);

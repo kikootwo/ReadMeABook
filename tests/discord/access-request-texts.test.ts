@@ -23,7 +23,7 @@ const granted = (accessTagged: boolean) => ({
 
 describe('Discord texts for access requests (#624)', () => {
   it('the approval message marks an access request; a normal one is unchanged', () => {
-    expect(approvalBody(card({ accessRequest: true }), '').content).toBe('An access request needs approval: the book is already in the library, so approving it downloads nothing.');
+    expect(approvalBody(card({ accessRequest: true }), '').content).toBe('An access request needs approval: the book is already in the library; nothing is downloaded while it is there.');
     expect(approvalBody(card(), '').content).toBe('A request needs approval.');
     expect(approvalBody(card({ accessRequest: false }), '').content).toBe('A request needs approval.');
   });
@@ -36,7 +36,7 @@ describe('Discord texts for access requests (#624)', () => {
   it('/request: access requested, access granted (with and without the tag) and access_unavailable', () => {
     const access = (status: string) => ({ id: 'r', status, accessRequest: true });
     expect(audiobookResultText({ success: true, request: access('awaiting_approval') }))
-      .toBe('Access requested. The book is already in the library; an admin needs to approve it. Nothing will be downloaded.');
+      .toBe('Access requested. The book is already in the library; an admin needs to approve it. Nothing is downloaded while it is there.');
     expect(audiobookResultText({ success: true, request: access('available'), accessTagged: true }))
       .toBe('Access granted. The book was already in the library, so nothing was downloaded. Access was granted in Audiobookshelf.');
     expect(audiobookResultText({ success: true, request: access('available'), accessTagged: false }))

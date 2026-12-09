@@ -6,6 +6,8 @@
  * writes honour plain `where` field equality (id, status, deletedAt), and `updateMany` applies
  * synchronously, so two callers racing for the same claim behave as one conditional UPDATE.
  * `hooks.beforeClaim` runs just before each conditional write (to change the row in between).
+ * Reads honour src/lib/db.ts's global omit: `accessRequest` comes back only when the read opts in
+ * (`omit: { accessRequest: false }` or `select.accessRequest`), as from the real client (#624).
  * Use from a vi.mock factory: `vi.mock('@/lib/db', async () => (await import('./approval-db-fake')).fakePrisma(db))`.
  */
 
@@ -32,7 +34,9 @@ export function resetFakeDb(db: FakeDb): void {
 }
 
 function matches(row: Record<string, unknown>, where: Record<string, unknown>): boolean {
-  return Object.entries(where).every(([key, value]) => (value === null ? row[key] == null : row[key] === value));
+  // `accessRequest` is NOT NULL DEFAULT false in the database (#624): a row seeded without it is false
+  const field = (key: string) => (key === 'accessRequest' ? row[key] ?? false : row[key]);
+  return Object.entries(where).every(([key, value]) => (value === null ? field(key) == null : field(key) === value));
 }
 
 function apply(row: Record<string, unknown>, data: Record<string, unknown>) {
@@ -41,17 +45,21 @@ function apply(row: Record<string, unknown>, data: Record<string, unknown>) {
   }
 }
 
-/** Shapes a row like Prisma: `include` adds the relations, `select` keeps only the named fields. */
-function shaped(row: Record<string, unknown>, args: { include?: unknown; select?: Record<string, unknown> }) {
+type ReadArgs = { include?: unknown; select?: Record<string, unknown>; omit?: Record<string, unknown> };
+
+/** Shapes a row like Prisma: `include` adds the relations, `select` keeps only the named fields, the global omit drops the access flag. */
+function shaped(row: Record<string, unknown>, args: ReadArgs) {
   const full: Record<string, unknown> = { ...row, audiobook: { ...AUDIOBOOK }, user: { ...REQUESTER } };
   if (args.select) {
     return Object.fromEntries(Object.keys(args.select).map((key) => [key, full[key]]));
   }
-  return args.include ? full : { ...row };
+  const shapedRow = args.include ? full : { ...row };
+  if (args.omit?.accessRequest !== false) delete shapedRow.accessRequest;
+  return shapedRow;
 }
 
 export function fakePrisma(db: FakeDb) {
-  const find = async (args: { where: Record<string, unknown>; include?: unknown; select?: Record<string, unknown> }) => {
+  const find = async (args: { where: Record<string, unknown> } & ReadArgs) => {
     for (const row of db.rows.values()) if (matches(row, args.where)) return shaped(row, args);
     return null;
   };
@@ -60,7 +68,7 @@ export function fakePrisma(db: FakeDb) {
       request: {
         findFirst: vi.fn(find),
         findUnique: vi.fn(find),
-        update: vi.fn(async (args: { where: Record<string, unknown>; data: Record<string, unknown>; include?: unknown }) => {
+        update: vi.fn(async (args: { where: Record<string, unknown>; data: Record<string, unknown> } & ReadArgs) => {
           const row = [...db.rows.values()].find((r) => matches(r, args.where));
           if (!row) throw Object.assign(new Error('Record not found'), { code: 'P2025' });
           apply(row, args.data);

@@ -41,21 +41,36 @@ const ACCESS_UNAVAILABLE: AccessRefusal = {
   message: "This audiobook is already in the library, but your username can't be turned into a tag of its own, so access can't be requested here. Ask an admin for access.",
 };
 
-/** Why a book counts as in the library: another live available request for it (a book owned through its request row, #284/#325a), or a library match. */
-export type LibraryHolding = { via: 'request' } | { via: 'library'; plexGuid: string };
+/**
+ * Why a book counts as in the library: another live available request for it (a book owned through
+ * its request row, #284/#325a), or a library item whose ASIN equals the requested one. `loose`: only
+ * a looser library match (e.g. the ASIN appears inside an item id): in the library for main's
+ * `already_available` answer, never for an access request or a grant.
+ */
+export type LibraryHolding = { via: 'request' } | { via: 'library'; plexGuid: string } | { via: 'loose' };
+
+/** The request rows that hold a book: live, available, and not access requests (an access request never owns the book). */
+export const HOLDING_REQUEST_WHERE = { type: 'audiobook', status: 'available', deletedAt: null, accessRequest: false } as const;
 
 /**
  * The one "in the library" test (creator, grant, approval): a live `available` audiobook request
- * for the ASIN (any user), else findPlexMatch. `availableRequest`: the creator already looked that
- * request up (true: found, false: none), so it is not read twice.
+ * for the ASIN (any user, not an access request), else findPlexMatch. `availableRequest`: the
+ * creator already looked that request up (true: found, false: none), so it is not read twice.
  */
 export async function libraryHolding(book: AudiobookMatchInput, availableRequest?: boolean): Promise<LibraryHolding | null> {
   const viaRequest = availableRequest ?? (Boolean(book.asin) && (await prisma.request.count({
-    where: { audiobook: { audibleAsin: book.asin }, type: 'audiobook', status: 'available', deletedAt: null },
+    where: { audiobook: { audibleAsin: book.asin }, ...HOLDING_REQUEST_WHERE },
   })) > 0);
   if (viaRequest) return { via: 'request' };
   const match = await findPlexMatch(book);
-  return match ? { via: 'library', plexGuid: match.plexGuid } : null;
+  if (!match) return null;
+  const exact = Boolean(match.asin) && match.asin!.toLowerCase() === book.asin.toLowerCase();
+  return exact ? { via: 'library', plexGuid: match.plexGuid } : { via: 'loose' };
+}
+
+/** True when the holding lets an access request be created or granted (an exact ASIN match, or a request row). */
+export function grantable(holding: LibraryHolding | null): holding is Exclude<LibraryHolding, { via: 'loose' }> {
+  return holding !== null && holding.via !== 'loose';
 }
 
 /** off: no access requests for this user (Plex, tagging off, unknown user); no_tag: the user's name gives no tag of its own */

@@ -8,7 +8,8 @@
  *     is gone, or none is on record: 'failed' with REMOVED_FROM_LIBRARY_MESSAGE,
  *     so it can be requested again
  *   - audio still there: 'downloaded', matched again by the next scan
- * A failed request is still matched by the next scan if the book comes back.
+ * A failed request is still matched by the next scan if the book comes back. Either move clears
+ * the access-request flag (#624): the request is then an ordinary request in every respect.
  */
 
 import fs from 'fs/promises';
@@ -60,6 +61,16 @@ export async function organizedAudioGone(filePath: string | null): Promise<boole
   }
 }
 
+/**
+ * The update an 'available' request gets when its library item disappeared (`gone`: no audio left).
+ * An access request (#624) becomes an ordinary request in the same write: the flag is cleared.
+ */
+export function afterLibraryRemovalData(gone: boolean) {
+  return gone
+    ? { status: 'failed', errorMessage: REMOVED_FROM_LIBRARY_MESSAGE, accessRequest: false, updatedAt: new Date() }
+    : { status: 'downloaded', accessRequest: false, updatedAt: new Date() }; // audio still there: the next scan can match it
+}
+
 /** Move the book's 'available' requests on after its library item disappeared; returns how many moved. */
 export async function resetRequestsAfterLibraryRemoval(book: RemovedBook, logger: RMABLogger): Promise<number> {
   const available = book.requests.filter((request) => request.status === 'available');
@@ -67,12 +78,7 @@ export async function resetRequestsAfterLibraryRemoval(book: RemovedBook, logger
 
   const gone = await organizedAudioGone(book.filePath);
   for (const request of available) {
-    await prisma.request.update({
-      where: { id: request.id },
-      data: gone
-        ? { status: 'failed', errorMessage: REMOVED_FROM_LIBRARY_MESSAGE, updatedAt: new Date() }
-        : { status: 'downloaded', updatedAt: new Date() }, // audio still there: the next scan can match it
-    });
+    await prisma.request.update({ where: { id: request.id }, data: afterLibraryRemovalData(gone) });
   }
   logger.info(
     gone

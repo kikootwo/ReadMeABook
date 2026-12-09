@@ -230,7 +230,8 @@ describe('deleteRequest (audiobook, #526): what leaves the book folder', () => {
 
     await deleteRequest('req-1', 'admin-1');
 
-    expect(prismaMock.request.updateMany).toHaveBeenCalledTimes(1);
+    // the children write, beside the move of the book's granted access requests (#624)
+    expect(prismaMock.request.updateMany.mock.calls.filter(([args]) => !args.where.accessRequest)).toHaveLength(1);
     expect(prismaMock.request.updateMany).toHaveBeenCalledWith({
       where: { id: { in: ['ebook-2'] } },
       data: expect.objectContaining({ deletedBy: 'admin-1' }),

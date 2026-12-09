@@ -14,7 +14,7 @@ import { AUDIOBOOK, createFakeDb, resetFakeDb, seedRequest } from './approval-db
 import { fakeStep, lastText } from './discord-request-fakes';
 
 const db = vi.hoisted(() => ({ rows: new Map(), histories: [], hooks: {} }) as ReturnType<typeof createFakeDb>);
-const state = vi.hoisted(() => ({ availableCount: 0, tagging: true, tagFails: false }));
+const state = vi.hoisted(() => ({ availableCount: 0, tagging: true, tagFails: false, configFails: false }));
 const jobQueueMock = vi.hoisted(() => ({
   addDownloadJob: vi.fn(),
   addStartDirectDownloadJob: vi.fn(),
@@ -46,7 +46,12 @@ vi.mock('@/lib/services/discord/discord-runtime', () => ({
 }));
 vi.mock('@/lib/utils/audiobook-matcher', () => ({ findPlexMatch: findPlexMatchMock }));
 vi.mock('@/lib/services/config.service', () => ({
-  getConfigService: () => ({ get: async (key: string) => (key === 'system.backend_mode' ? 'audiobookshelf' : null) }),
+  getConfigService: () => ({
+    get: async (key: string) => {
+      if (state.configFails) throw new Error('settings unavailable');
+      return key === 'system.backend_mode' ? 'audiobookshelf' : null;
+    },
+  }),
 }));
 vi.mock('@/lib/services/audiobookshelf/requester-tags', () => ({
   isRequesterTaggingOn: async () => state.tagging,
@@ -86,8 +91,9 @@ describe('approving an access request (#624)', () => {
     state.availableCount = 0;
     state.tagging = true;
     state.tagFails = false;
+    state.configFails = false;
     jobQueueMock.addNotificationJob.mockResolvedValue(undefined);
-    findPlexMatchMock.mockResolvedValue({ plexGuid: 'abs-item-1' });
+    findPlexMatchMock.mockResolvedValue({ plexGuid: 'abs-item-1', asin: AUDIOBOOK.audibleAsin });
     applyItemMarksMock.mockImplementation(async () => {
       if (state.tagFails) throw new Error('ABS down');
       return { tagged: 1, alreadyTagged: 0, failed: 0 };
@@ -103,7 +109,8 @@ describe('approving an access request (#624)', () => {
     expect(result).toMatchObject({ ok: true, action: 'approve', status: 'available', accessGranted: true, accessTagged: true, pickSource: null });
     expectNothingQueued();
     expect(db.rows.get(ID)).toMatchObject({ status: 'available', approvalBypassedBy: null, accessRequest: true });
-    expect(applyItemMarksMock).toHaveBeenCalledWith(expect.objectContaining({ deliveredBookIds: [AUDIOBOOK.id], listedItems: [], tagging: true }));
+    // the tag only: an access request never sets the Explicit flag
+    expect(applyItemMarksMock).toHaveBeenCalledWith(expect.objectContaining({ deliveredBookIds: [AUDIOBOOK.id], listedItems: [], tagging: true, explicit: false }));
     // request_available from the grant; never request_approved
     expect(jobQueueMock.addNotificationJob.mock.calls.map((c) => c[0])).toEqual(['request_available']);
     expect(facadeMock.decision).toHaveBeenCalledWith(ID, 'approved');
@@ -212,6 +219,63 @@ describe('approving an access request (#624)', () => {
     const { grantAccessRequest } = await import('@/lib/services/request-approval-access');
     expect(await grantAccessRequest(ID)).toEqual({ kind: 'lost' });
     expect(db.rows.get(ID)).toEqual(before);
+  });
+
+  it('the grant does not tag on a looser library match, and copies no item id from it', async () => {
+    seedAccess();
+    findPlexMatchMock.mockResolvedValue({ plexGuid: 'abs-item-other', asin: 'B0SOMEOTHER' });
+    const { grantAccessRequest } = await import('@/lib/services/request-approval-access');
+    expect(await grantAccessRequest(ID)).toEqual({ kind: 'not_in_library' });
+    expect(applyItemMarksMock).not.toHaveBeenCalled();
+    expect(audiobookUpdate).not.toHaveBeenCalled();
+    expect(db.rows.get(ID)).toMatchObject({ status: 'awaiting_approval', accessRequest: true });
+  });
+
+  it('book left the library and the admin pick is rejected: nothing changed, the flag stays', async () => {
+    seedAccess();
+    findPlexMatchMock.mockResolvedValue(null);
+    guardMock.mockResolvedValue({ ok: false, retryable: false, error: 'not a release' });
+    const result = await decide('approve', 'web', PICK);
+    expect(result).toMatchObject({ ok: false, code: 'pick_rejected' });
+    expect(db.rows.get(ID)).toMatchObject({ status: 'awaiting_approval', accessRequest: true });
+  });
+
+  it('book left the library and the release source is unreachable: nothing changed, the flag stays', async () => {
+    seedAccess();
+    findPlexMatchMock.mockResolvedValue(null);
+    guardMock.mockResolvedValue({ ok: false, retryable: true, error: 'indexer down' });
+    const result = await decide('approve', 'web', PICK);
+    expect(result).toMatchObject({ ok: false, code: 'source_unavailable' });
+    expect(db.rows.get(ID)).toMatchObject({ status: 'awaiting_approval', accessRequest: true });
+  });
+
+  it('book left the library and the search cannot be queued: back to waiting with the flag set again', async () => {
+    seedAccess();
+    findPlexMatchMock.mockResolvedValue(null);
+    jobQueueMock.addSearchJob.mockRejectedValueOnce(new Error('queue down'));
+    await expect(decide('approve')).rejects.toThrow('queue down');
+    expect(db.rows.get(ID)).toMatchObject({ status: 'awaiting_approval', accessRequest: true });
+  });
+
+  it('settings cannot be read during the grant: the approval fails with nothing changed', async () => {
+    seedAccess();
+    state.configFails = true;
+    await expect(decide('approve')).rejects.toThrow('settings unavailable');
+    expect(db.rows.get(ID)).toMatchObject({ status: 'awaiting_approval', accessRequest: true, approvalBypassedBy: null });
+    expectNothingQueued();
+    expect(applyItemMarksMock).not.toHaveBeenCalled();
+  });
+
+  it('a read that misses the flag never starts a search: the approval claim states the flag it expects', async () => {
+    seedAccess();
+    const { prisma } = await import('@/lib/db');
+    const findFirst = prisma.request.findFirst as unknown as ReturnType<typeof vi.fn>;
+    const real = findFirst.getMockImplementation()!;
+    findFirst.mockImplementationOnce(async (args: { omit?: unknown }) => real({ ...args, omit: undefined }));
+    const result = await decide('approve');
+    expect(result).toEqual({ ok: false, code: 'invalid_status', currentStatus: 'awaiting_approval' });
+    expectNothingQueued();
+    expect(db.rows.get(ID)).toMatchObject({ status: 'awaiting_approval', accessRequest: true });
   });
 
   it('a normal request never reaches the access branch', async () => {

@@ -100,7 +100,7 @@ describe('Admin bulk-import execute route: request size limit (32 MB)', () => {
     expect((await response.json()).results[0]).toMatchObject({ success: true, requestId: 'req-old' });
     expect(prismaMock.request.create).not.toHaveBeenCalled();
     expect(prismaMock.request.updateMany).toHaveBeenCalledWith({
-      where: { id: 'req-old', status: 'failed' },
+      where: { id: 'req-old', status: 'failed', accessRequest: false },
       data: expect.objectContaining({ status: 'processing', autoRerequestCount: 0 }),
     });
   });

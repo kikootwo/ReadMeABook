@@ -32,7 +32,9 @@ const AUDIOBOOK = { id: 'ab-1', title: 'The Book', author: 'An Author', audibleA
 const USER = { id: 'user-2', plexUsername: 'reader' };
 
 function matches(row: Record<string, unknown>, where: Record<string, unknown>): boolean {
-  return Object.entries(where).every(([key, value]) => (value === null ? row[key] == null : row[key] === value));
+  // `accessRequest` is NOT NULL DEFAULT false in the database (#624): a row seeded without it is false
+  const field = (key: string) => (key === 'accessRequest' ? row[key] ?? false : row[key]);
+  return Object.entries(where).every(([key, value]) => (value === null ? field(key) == null : field(key) === value));
 }
 
 function shaped(row: Record<string, unknown>, include: unknown) {
