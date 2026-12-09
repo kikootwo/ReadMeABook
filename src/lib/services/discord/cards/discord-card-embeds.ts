@@ -8,8 +8,9 @@
  * every body says which mentions may ping (none, or only the configured admin role).
  */
 
+import { isCancellableStatus } from '@/lib/constants/request-statuses';
 import { coverUrl, mediaTypeLabel } from '../discord-book-embed';
-import { encodeApprovalCustomId } from '../discord-custom-id';
+import { encodeApprovalCustomId, encodeRequestActionCustomId } from '../discord-custom-id';
 import { ButtonStyle, ComponentType, DISCORD_LIMITS, safeText } from '../discord-format';
 
 /** The request fields a card reads (a narrow select; see discord-cards.ts). */
@@ -100,12 +101,30 @@ function bookEmbedBase(request: CardRequest, extraFields: { name: string; value:
   };
 }
 
-/** The live card (request channel and/or the requester's DMs): book and status, no buttons. */
+/** What a cancel is called, as on the web: a request awaiting approval is withdrawn. */
+export function cancelLabel(status: string): 'Withdraw request' | 'Cancel request' {
+  return status === 'awaiting_approval' ? 'Withdraw request' : 'Cancel request';
+}
+
+/**
+ * The Cancel button. It only opens a confirmation; only the requester or an RMAB admin may
+ * confirm (the handler checks the clicking user's account on every click).
+ */
+function cancelButton(request: Pick<CardRequest, 'id' | 'status'>) {
+  return { type: ComponentType.Button, style: ButtonStyle.Secondary, label: cancelLabel(request.status), custom_id: encodeRequestActionCustomId('status', request.id) };
+}
+
+/** True while the request can still be cancelled (not deleted, a cancellable status). */
+export function canStillCancel(request: Pick<CardRequest, 'status' | 'deletedAt'>): boolean {
+  return !request.deletedAt && isCancellableStatus(request.status);
+}
+
+/** The live card (request channel and/or the requester's DMs): book and status, Cancel while it can be. */
 export function requestCardBody(request: CardRequest): MessageBody {
   return {
     content: '',
     embeds: [bookEmbedBase(request, [])],
-    components: [],
+    components: canStillCancel(request) ? [{ type: ComponentType.ActionRow, components: [cancelButton(request)] }] : [],
     allowed_mentions: NO_MENTIONS_RAW,
   };
 }
@@ -122,6 +141,7 @@ export function approvalBody(request: CardRequest, adminRoleId: string): Message
         components: [
           { type: ComponentType.Button, style: ButtonStyle.Success, label: 'Approve', custom_id: encodeApprovalCustomId('approve', request.id) },
           { type: ComponentType.Button, style: ButtonStyle.Danger, label: 'Deny', custom_id: encodeApprovalCustomId('deny', request.id) },
+          cancelButton(request),
         ],
       },
     ],
@@ -133,6 +153,7 @@ export function approvalBody(request: CardRequest, adminRoleId: string): Message
 export function decidedApprovalBody(request: CardRequest, decision?: 'approved' | 'denied'): MessageBody {
   let content = 'No longer waiting for approval.';
   if (request.deletedAt) content = 'This request was removed.';
+  else if (request.status === 'cancelled') content = 'Cancelled.';
   else if (decision === 'approved') content = 'Approved.';
   else if (decision === 'denied' || request.status === 'denied') content = 'Denied.';
   return {

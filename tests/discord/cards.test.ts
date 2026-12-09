@@ -169,6 +169,24 @@ describe('announceRequest', () => {
     expect(storedCards().map((c) => c.kind)).toEqual(['dm']);
   });
 
+  it('a request deleted while its cards were being posted: they are refreshed once to Removed, buttons gone', async () => {
+    seedRequest(db);
+    const calls: Call[] = [];
+    // The delete lands during the approval post (its own refresh found no cards yet)
+    const deleteDuringPost = (route: string) => {
+      if (route === `/channels/${ADMIN_CHANNEL}/messages`) db.rows.get(ID)!.deletedAt = new Date();
+      return false;
+    };
+    const { announceRequest } = await import('@/lib/services/discord/cards/discord-cards');
+    await announceRequest(fakeBot(calls, deleteDuringPost), ID);
+
+    const edits = calls.filter((c) => c.method === 'patch');
+    expect(edits).toHaveLength(2);
+    for (const edit of edits) expect(edit.body.components).toEqual([]);
+    expect(edits.map((e) => e.body.content)).toContain('This request was removed.');
+    expect(calls.filter((c) => c.route === '/users/@me/channels')).toHaveLength(1);
+  });
+
   it('bot client not ready: nothing posted, nothing written', async () => {
     seedRequest(db);
     const { announceRequest } = await import('@/lib/services/discord/cards/discord-cards');
@@ -235,5 +253,74 @@ describe('refreshRequestCards', () => {
     const { refreshRequestCards } = await import('@/lib/services/discord/cards/discord-cards');
     await refreshRequestCards(fakeBot(calls), ID);
     expect(calls).toEqual([]);
+  });
+});
+
+describe('Cancel buttons and the final state after a cancel or delete', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetFakeDb(db);
+    configMock.mockResolvedValue(config());
+  });
+
+  const CARDS = [
+    { kind: 'dm', channelId: DM_CHANNEL, messageId: '900000000000000001' },
+    { kind: 'approval', channelId: ADMIN_CHANNEL, messageId: '900000000000000002' },
+  ];
+  const buttonsOf = (body: Record<string, any>) => (body.components as any[]).flatMap((row) => row.components);
+
+  it('while it awaits approval, the card offers Withdraw request (as on the web) and the approval message Approve, Deny and Withdraw request', async () => {
+    const { decodeManageCustomId } = await import('@/lib/services/discord/discord-custom-id');
+    seedRequest(db);
+    const calls: Call[] = [];
+    const { announceRequest } = await import('@/lib/services/discord/cards/discord-cards');
+    await announceRequest(fakeBot(calls), ID);
+
+    const [card, approval] = messageSends(calls);
+    expect(buttonsOf(card.body).map((b) => b.label)).toEqual(['Withdraw request']);
+    expect(decodeManageCustomId(buttonsOf(card.body)[0].custom_id)).toMatchObject({ area: 'status', action: 'cancel', requestId: ID });
+    expect(buttonsOf(approval.body).map((b) => b.label)).toEqual(['Approve', 'Deny', 'Withdraw request']);
+  });
+
+  it.each(['available', 'processing', 'denied', 'failed'])('a request that moves on to %s loses its Cancel button', async (status) => {
+    const { requestCardBody } = await import('@/lib/services/discord/cards/discord-card-embeds');
+    const { readCardRequest } = await import('@/lib/services/discord/cards/discord-cards');
+    seedRequest(db, { status: 'downloading' });
+    expect(buttonsOf(requestCardBody((await readCardRequest(ID))!)).map((b) => b.label)).toEqual(['Cancel request']);
+    seedRequest(db, { status });
+    expect(requestCardBody((await readCardRequest(ID))!).components).toEqual([]);
+  });
+
+  it('cancelled: the approval message shows it with no buttons, the card loses Cancel, one edit each and no DM', async () => {
+    seedRequest(db, { status: 'cancelled', discordCards: CARDS });
+    const calls: Call[] = [];
+    const { refreshRequestCards } = await import('@/lib/services/discord/cards/discord-cards');
+    await refreshRequestCards(fakeBot(calls), ID);
+
+    expect(calls.map((c) => c.method)).toEqual(['patch', 'patch']);
+    const [card, approval] = calls;
+    expect(card.body.components).toEqual([]);
+    expect(card.body.embeds[0].fields).toContainEqual({ name: 'Status', value: 'Cancelled', inline: true });
+    expect(approval.body.content).toBe('Cancelled.');
+    expect(approval.body.components).toEqual([]);
+    expect(storedCards()).toEqual([CARDS[0]]);
+  });
+
+  it('deleted: the approval message says it was removed, the card shows Removed with no Cancel, no DM', async () => {
+    const { requestCardBody } = await import('@/lib/services/discord/cards/discord-card-embeds');
+    const { readCardRequest } = await import('@/lib/services/discord/cards/discord-cards');
+    seedRequest(db, { status: 'awaiting_approval', discordCards: CARDS });
+    expect(buttonsOf(requestCardBody((await readCardRequest(ID))!)).map((b) => b.label)).toEqual(['Withdraw request']);
+    seedRequest(db, { status: 'awaiting_approval', deletedAt: new Date(), discordCards: CARDS });
+    const calls: Call[] = [];
+    const { refreshRequestCards } = await import('@/lib/services/discord/cards/discord-cards');
+    await refreshRequestCards(fakeBot(calls), ID);
+
+    expect(calls.map((c) => c.method)).toEqual(['patch', 'patch']);
+    const [card, approval] = calls;
+    expect(card.body.components).toEqual([]);
+    expect(card.body.embeds[0].fields).toContainEqual({ name: 'Status', value: 'Removed', inline: true });
+    expect(approval.body.content).toBe('This request was removed.');
+    expect(approval.body.components).toEqual([]);
   });
 });
