@@ -201,6 +201,18 @@ describe('Cancel asks once', () => {
     expect(lastText(done)).toBe('Request cancelled.');
   });
 
+  it('a cancel that throws partway frees the request: the same confirm pressed again cancels', async () => {
+    cancelMock.mockRejectedValueOnce(new Error('cancel failed partway'));
+
+    const failed = await confirmClick();
+    expect(payloads(failed)[0]).toMatchObject({ content: 'Cancelling…', components: [] });
+    expect(lastText(failed)).toBe('Something went wrong. Try again in a moment.');
+
+    const retried = await confirmClick();
+    expect(cancelMock).toHaveBeenCalledTimes(2);
+    expect(lastText(retried)).toBe('Request cancelled.');
+  });
+
   it('defers before any database work, and a cancel that takes 10 s still answers', async () => {
     vi.useFakeTimers();
     const order: string[] = [];
