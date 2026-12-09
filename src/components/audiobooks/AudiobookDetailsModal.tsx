@@ -30,7 +30,7 @@ import { ExplicitCheckbox } from '@/components/requests/ExplicitCheckbox';
 import { useExplicitMarkEnabled, useSetExplicit } from '@/lib/hooks/useExplicitMark';
 import { useLibraryEdition } from '@/lib/hooks/useLibraryEdition';
 import { RequestedEditionLine } from '@/components/audiobooks/RequestedEditionLine';
-import { LibraryAccessButton, type LibraryAccess } from '@/components/audiobooks/LibraryAccessButton';
+import { LibraryAccessButton, libraryAccessRing, type AccessOutcome, type LibraryAccess } from '@/components/audiobooks/LibraryAccessButton';
 import { seriesLine } from '@/lib/utils/series-part';
 
 interface AudiobookDetailsModalProps {
@@ -63,8 +63,8 @@ interface AudiobookDetailsModalProps {
   adminActions?: React.ReactNode;
   /** Search cards, book in the library, requester tags on: the caller's access state (LibraryAccessButton) */
   libraryAccess?: LibraryAccess | null;
-  onLibraryAccessChange?: (access: LibraryAccess | null) => void;
-  /** The request behind requestId is an access request: no Interactive Search (select-torrent answers 409) */
+  onLibraryAccessChange?: (outcome: AccessOutcome) => void;
+  /** The request behind requestId is an access request: no Interactive Search, no Manual Import (both answer 409) */
   accessRequest?: boolean;
 }
 
@@ -403,7 +403,7 @@ export function AudiobookDetailsModal({
                   <div className={`
                     relative overflow-hidden rounded-2xl shadow-xl shadow-black/20 dark:shadow-black/40
                     ${squareCovers ? 'w-40 sm:w-44 lg:w-52 aspect-square' : 'w-32 sm:w-40 lg:w-48 aspect-[2/3]'}
-                    ${status.type === 'available' ? 'ring-2 ring-emerald-400/60' : ''}
+                    ${status.type === 'available' ? libraryAccessRing(libraryAccess) : ''}
                   `}>
                     {shown.coverArtUrl && !coverError ? (
                       <Image
@@ -483,8 +483,8 @@ export function AudiobookDetailsModal({
                   )}
                   <RequestedEditionLine requested={audiobook} requestedAsin={asin} libraryAsin={library.libraryAsin} libraryShown={!!library.libraryBook} />
 
-                  {/* Status Badge */}
-                  {status.type !== 'none' && (
+                  {/* Status Badge: no In Your Library while the caller has no access (libraryAccess set) */}
+                  {status.type !== 'none' && !(status.type === 'available' && libraryAccess) && (
                     <div className="mt-4 inline-flex">
                       <span className={`
                         inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium
@@ -649,8 +649,8 @@ export function AudiobookDetailsModal({
                     </div>
                   )}
 
-                  {/* Download Link - subtle utility, visible from any context */}
-                  {isAvailable && downloadAvailable && downloadRequestId && user?.permissions?.download !== false && (
+                  {/* Download Link - subtle utility, visible from any context but to a caller with no access yet */}
+                  {isAvailable && !libraryAccess && downloadAvailable && downloadRequestId && user?.permissions?.download !== false && (
                     <div>
                       <p className="text-gray-500 dark:text-gray-400">Download</p>
                       <button
@@ -774,8 +774,8 @@ export function AudiobookDetailsModal({
                 </button>
               )}
 
-              {/* Manual Import - admin only, hidden during active processing and completed states */}
-              {user?.role === 'admin' && !isAvailable && !['downloading', 'processing', 'searching', 'downloaded', 'completed', 'available'].includes(effectiveStatus || '') && (
+              {/* Manual Import - admin only, hidden during active processing and completed states, never on an access request */}
+              {user?.role === 'admin' && !isAvailable && !accessRequest && !['downloading', 'processing', 'searching', 'downloaded', 'completed', 'available'].includes(effectiveStatus || '') && (
                 <button
                   onClick={() => setShowManualImport(true)}
                   className="p-3 rounded-xl bg-teal-100 dark:bg-teal-900/30 text-teal-600 dark:text-teal-400 hover:bg-teal-200 dark:hover:bg-teal-900/50 transition-colors"

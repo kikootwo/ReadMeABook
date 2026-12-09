@@ -83,11 +83,16 @@ describe('RequestCard (My Requests)', () => {
 });
 
 describe('ApprovalCardBook (dashboard approval card)', () => {
-  it('an access request shows the pill in the title row', () => {
+  it('an access request: the pill takes its own row under the title below sm, beside it from sm', () => {
     render(<ApprovalCardBook request={{ ...approval, accessRequest: true }} onShowDetails={vi.fn()} />);
     const pill = screen.getByText('Access request');
+    const slot = pill.parentElement!;
+    const row = slot.parentElement!;
 
-    expect(pill.parentElement?.querySelector('h3')?.textContent).toBe('Harbor of Glass');
+    expect(row.querySelector('h3')?.textContent).toBe('Harbor of Glass');
+    expect(row.className.split(/\s+/)).toEqual(expect.arrayContaining(['flex-wrap', 'sm:flex-nowrap']));
+    expect(slot.className.split(/\s+/)).toEqual(expect.arrayContaining(['order-last', 'basis-full', 'sm:order-none', 'sm:basis-auto']));
+    expect(row.querySelector('button[aria-label="View book details"]')).not.toBeNull();
   });
 
   it.each([[undefined], [false]])('accessRequest %s: no pill, the same markup as without the field', (accessRequest) => {

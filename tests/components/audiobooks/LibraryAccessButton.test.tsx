@@ -16,7 +16,7 @@ vi.mock('@/lib/hooks/useRequests', () => ({
   useCreateRequest: () => ({ createRequest: createRequestMock, isLoading: hookState.isLoading }),
 }));
 
-const { LibraryAccessButton, libraryAccessOverlay, accessAfterRequest } = await import('@/components/audiobooks/LibraryAccessButton');
+const { LibraryAccessButton, libraryAccessOverlay, accessAfterRequest, libraryAccessTone, libraryAccessRing } = await import('@/components/audiobooks/LibraryAccessButton');
 
 const book = { asin: 'ASIN1', title: 'Book', author: 'Author' };
 // main's exact markup for a book in the library (AudiobookDetailsModal before access requests)
@@ -91,6 +91,19 @@ describe('LibraryAccessButton', () => {
     expect(onNotify).toHaveBeenCalledWith('Access granted');
   });
 
+  it('the server made an ordinary request instead (the book left the library): reports ordinary, toast "Request created!"', async () => {
+    createRequestMock.mockResolvedValue({ id: 'r1', status: 'pending', accessRequest: false });
+    const onAccessChange = vi.fn();
+    const onNotify = vi.fn();
+    render(<LibraryAccessButton audiobook={book} access="request" onAccessChange={onAccessChange} onNotify={onNotify} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Request Audiobook' }));
+    await act(async () => {});
+
+    expect(onAccessChange).toHaveBeenCalledWith('ordinary');
+    expect(onNotify).toHaveBeenCalledWith('Request created!');
+  });
+
   it('a refused request shows the server message as an error and changes no state', async () => {
     createRequestMock.mockRejectedValue(new Error("This audiobook is already in the library, but access can't be requested for your account."));
     const onAccessChange = vi.fn();
@@ -119,9 +132,27 @@ describe('libraryAccessOverlay (card hover overlay)', () => {
     expect(libraryAccessOverlay('denied').className).toContain('bg-red-500');
   });
 
-  it('accessAfterRequest: available means granted, anything else waits', () => {
-    expect(accessAfterRequest({ status: 'available' })).toBeNull();
-    expect(accessAfterRequest({ status: 'awaiting_approval' })).toBe('requested');
-    expect(accessAfterRequest(undefined)).toBe('requested');
+  it('accessAfterRequest: an access request available is granted, waiting is requested; anything else is an ordinary request', () => {
+    expect(accessAfterRequest({ status: 'available', accessRequest: true })).toBeNull();
+    expect(accessAfterRequest({ status: 'awaiting_approval', accessRequest: true })).toBe('requested');
+    expect(accessAfterRequest({ status: 'pending', accessRequest: false })).toBe('ordinary');
+    expect(accessAfterRequest({ status: 'awaiting_approval' })).toBe('ordinary');
+    expect(accessAfterRequest({ status: 'available' })).toBe('ordinary');
+    expect(accessAfterRequest(undefined)).toBe('ordinary');
+  });
+});
+
+describe('the tone of a library book the caller has no access to', () => {
+  it('card tone: blue for request and requested, red for denied, none without a state', () => {
+    expect([libraryAccessTone('request'), libraryAccessTone('requested'), libraryAccessTone('denied')]).toEqual(['blue', 'blue', 'red']);
+    expect([libraryAccessTone(null), libraryAccessTone(undefined)]).toEqual([null, null]);
+  });
+
+  it('details window cover ring: main\'s emerald without a state, else the access tone', () => {
+    expect(libraryAccessRing(null)).toBe('ring-2 ring-emerald-400/60');
+    expect(libraryAccessRing(undefined)).toBe('ring-2 ring-emerald-400/60');
+    expect(libraryAccessRing('request')).toBe('ring-2 ring-blue-400/60');
+    expect(libraryAccessRing('requested')).toBe('ring-2 ring-blue-400/60');
+    expect(libraryAccessRing('denied')).toBe('ring-2 ring-red-400/60');
   });
 });

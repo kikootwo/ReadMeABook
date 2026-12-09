@@ -20,7 +20,7 @@ vi.mock('@/lib/hooks/useRequests', () => ({
   useCreateRequest: () => ({ createRequest: createRequestMock, isLoading: false }),
 }));
 vi.mock('@/components/audiobooks/AudiobookDetailsModal', () => ({
-  AudiobookDetailsModal: (props: { libraryAccess?: string | null }) => {
+  AudiobookDetailsModal: (props: { libraryAccess?: string | null; isAvailable?: boolean; requestStatus?: string }) => {
     modalProps(props);
     return <div data-testid="details-modal" data-access={String(props.libraryAccess)} />;
   },
@@ -98,6 +98,47 @@ describe('AudiobookCard library access', () => {
 
     expect(screen.getByText('Request created!')).toBeTruthy();
     expect(screen.getByText('Requested')).toBeTruthy();
+  });
+
+  it.each([
+    ['request', 'bg-blue-400'],
+    ['requested', 'bg-blue-400'],
+    ['denied', 'bg-red-400'],
+  ] as const)('%s: the cover takes the access tone (%s dot), nothing emerald', (access, dot) => {
+    const { container } = render(<AudiobookCard audiobook={{ ...inLibrary, libraryAccess: access }} />);
+
+    expect(container.querySelector('[class*="emerald"]')).toBeNull();
+    expect(container.querySelector(`.${dot}`)).not.toBeNull();
+  });
+
+  it('no libraryAccess: main\'s emerald ring and dot', () => {
+    const { container } = render(<AudiobookCard audiobook={inLibrary} />);
+
+    expect(container.querySelector('[class*="ring-emerald"]')).not.toBeNull();
+    expect(container.querySelector('.bg-emerald-400')).not.toBeNull();
+  });
+
+  it('the server made an ordinary request instead (the book left the library): Requested, toast "Request created!"', async () => {
+    createRequestMock.mockResolvedValue({ id: 'r1', status: 'pending', accessRequest: false });
+    render(<AudiobookCard audiobook={{ ...inLibrary, libraryAccess: 'request' }} />);
+
+    await pressRequest();
+
+    expect(screen.getByText('Request created!')).toBeTruthy();
+    expect(screen.getByText('Requested').className).toContain('bg-blue-500');
+    expect(screen.queryByText('Access Requested')).toBeNull();
+    expect(screen.queryByText('Access requested')).toBeNull();
+    expect(modalProps.mock.calls.at(-1)![0]).toMatchObject({ isAvailable: false, requestStatus: 'pending' });
+  });
+
+  it('the modal reports an ordinary request back to the card: Requested', () => {
+    render(<AudiobookCard audiobook={{ ...inLibrary, libraryAccess: 'request' }} />);
+    const { onLibraryAccessChange } = modalProps.mock.calls.at(-1)![0] as { onLibraryAccessChange: (a: string | null) => void };
+
+    act(() => onLibraryAccessChange('ordinary'));
+
+    expect(screen.getByText('Requested')).toBeTruthy();
+    expect(modalProps.mock.calls.at(-1)![0]).toMatchObject({ isAvailable: false, requestStatus: 'pending' });
   });
 
   it('the modal reports a state change back to the card', async () => {

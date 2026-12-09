@@ -16,10 +16,11 @@ import { isDelivered, keepDeliveredChildren, type ChildRequests } from './reques
 import { refreshDiscordRequestCards } from './discord/discord-runtime';
 import { isAudioFilename } from '../utils/files-hash';
 import type { LibraryFilesOutcome } from './request-delete-files';
+import { ACCESS_REQUEST_KEPT_REASON } from '../constants/access-request';
 
 const logger = RMABLogger.create('RequestDelete');
 
-export const ACCESS_REQUEST_KEPT_REASON = 'it is an access request: the book stays in the library';
+export { ACCESS_REQUEST_KEPT_REASON };
 
 /**
  * True for an audiobook access request (the delete guard's condition), download records or not:

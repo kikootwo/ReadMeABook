@@ -22,7 +22,7 @@ import { useRequestSelection } from './useRequestSelection';
 import { useBulkRun } from './useBulkRun';
 import { requestPhase, requestPhaseText } from '@/lib/constants/request-statuses';
 import { AccessRequestPill, ExplicitPill } from '@/components/requests/EbookPill';
-import { DeleteRequestMessage } from './DeleteRequestMessage';
+import { DeleteRequestMessage, deleteResultToast } from './DeleteRequestMessage';
 
 interface RecentRequest {
   requestId: string;
@@ -417,8 +417,6 @@ export function RecentRequestsTable({ ebookSidecarEnabled = false, annasArchiveB
         throw new Error(errorData.message || 'Failed to delete request');
       }
       const result = await response.json().catch(() => null);
-      const filesKeptReason: string | undefined = result?.details?.filesKeptReason;
-      const folderKept = !!result?.details?.folderKept;
 
       // Refresh the requests list
       await mutate(apiUrl);
@@ -427,14 +425,9 @@ export function RecentRequestsTable({ ebookSidecarEnabled = false, annasArchiveB
 
       setShowDeleteConfirm(false);
       setSelectedRequest(null);
-      if (filesKeptReason && !selectedRequest.accessRequest) { // an access request keeps the book by design
-        toast.warning(`Request deleted; files kept: ${filesKeptReason}`, 10000);
-      } else if (folderKept) {
-        // The audio went; the book folder stays with what it still holds (#526)
-        toast.warning(result.message, 10000);
-      } else {
-        toast.success('Request deleted successfully');
-      }
+      const done = deleteResultToast(result); // what the server's answer says was done
+      if (done.kind === 'warning') toast.warning(done.text, 10000);
+      else toast.success(done.text);
     } catch (error) {
       console.error('[Admin] Failed to delete request:', error);
       toast.error(`Failed to delete request: ${error instanceof Error ? error.message : 'Unknown error'}`);

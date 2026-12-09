@@ -2,8 +2,9 @@
  * Component: Recent Requests Table, access requests (book already in the library)
  * Documentation: documentation/admin-features/request-deletion.md
  *
- * The row carries the "Access request" pill; its delete dialog promises no file deletion and the
- * guard's kept-files result is an ordinary success toast. Other rows: today's dialog and toasts.
+ * The row carries the "Access request" pill; its delete dialog promises no file deletion. The toast
+ * says what the server's answer says was done: its access request answer is a success toast with the
+ * server's words; any other kept-files answer is today's warning. Other rows: today's dialog.
  */
 
 // @vitest-environment jsdom
@@ -78,16 +79,42 @@ describe('RecentRequestsTable access requests', () => {
     expect(screen.queryByText(/torrent seeding/)).toBeNull();
   });
 
-  it('the guard\'s kept-files result is an ordinary success toast, not the 10-second warning', async () => {
+  it.each(['req-access', 'req-plain'])('%s: the server\'s access request answer is a success toast in its words, not the 10-second warning', async (id) => {
     fetchWithAuthMock.mockResolvedValue(deleteResponse({ filesDeleted: false, filesKeptReason: KEPT }));
+    render(<RecentRequestsTable />);
+
+    fireEvent.click(screen.getByRole('button', { name: `Delete ${id}` }));
+    await confirmDelete();
+
+    expect(fetchWithAuthMock).toHaveBeenCalledWith(`/api/admin/requests/${id}`, expect.objectContaining({ method: 'DELETE' }));
+    expect(toast.success).toHaveBeenCalledWith(`Request deleted; files kept: ${KEPT}`);
+    expect(toast.warning).not.toHaveBeenCalled();
+  });
+
+  it('an access request row whose answer keeps files for another reason: today\'s warning (the answer wins)', async () => {
+    fetchWithAuthMock.mockResolvedValue(deleteResponse({ filesKeptReason: 'another request still uses them' }));
     render(<RecentRequestsTable />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete req-access' }));
     await confirmDelete();
 
-    expect(fetchWithAuthMock).toHaveBeenCalledWith('/api/admin/requests/req-access', expect.objectContaining({ method: 'DELETE' }));
+    expect(toast.warning).toHaveBeenCalledWith('Request deleted; files kept: another request still uses them', 10000);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('an access request row whose answer carries no kept-files reason: the plain success toast', async () => {
+    fetchWithAuthMock.mockResolvedValue(deleteResponse({ filesDeleted: false }));
+    render(<RecentRequestsTable />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete req-access' }));
+    await confirmDelete();
+
     expect(toast.success).toHaveBeenCalledWith('Request deleted successfully');
-    expect(toast.warning).not.toHaveBeenCalled();
+  });
+
+  it('the access request reason the table recognises is the server\'s own constant', async () => {
+    const { ACCESS_REQUEST_KEPT_REASON } = await import('@/lib/constants/access-request');
+    expect(ACCESS_REQUEST_KEPT_REASON).toBe(KEPT);
   });
 
   it.each(['req-plain', 'req-old'])('%s: today\'s dialog and today\'s kept-files warning', async (id) => {

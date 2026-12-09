@@ -1,9 +1,10 @@
 /**
- * Component: No search or release pick on an access request (approval card, requests table actions, details modal)
+ * Component: Nothing that starts work on an access request (approval card, requests table actions, details modal, My Requests)
  * Documentation: documentation/frontend/components.md
  *
- * Interactive search and select-torrent answer 409 for any access request, admins included, so no
- * screen offers them for one; other requests keep every action.
+ * Every route that starts work answers 409 for an access request (the Explicit route 403), admins
+ * included, so no screen offers search, a release pick, Add Torrent, Retry Download, the ebook
+ * actions, Manual Import or the Explicit mark for one; other requests keep every action.
  */
 
 // @vitest-environment jsdom
@@ -13,6 +14,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const swrState = vi.hoisted(() => new Map<string, { data?: unknown }>());
+const explicitMark = vi.hoisted(() => ({ on: false }));
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
@@ -27,7 +29,7 @@ vi.mock('@/components/ui/Toast', () => ({
 }));
 vi.mock('@/contexts/PreferencesContext', () => ({ usePreferences: () => ({ squareCovers: false }) }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'admin-1', username: 'admin', role: 'admin' } }) }));
-vi.mock('@/lib/hooks/useExplicitMark', () => ({ useExplicitMarkEnabled: () => false, useSetExplicit: () => ({ setExplicit: vi.fn(), isLoading: false }) }));
+vi.mock('@/lib/hooks/useExplicitMark', () => ({ useExplicitMarkEnabled: () => explicitMark.on, useSetExplicit: () => ({ setExplicit: vi.fn(), isLoading: false }) }));
 vi.mock('@/components/requests/InteractiveTorrentSearchModal', () => ({ InteractiveTorrentSearchModal: () => null }));
 vi.mock('@/hooks/useSmartDropdownPosition', () => ({
   useSmartDropdownPosition: () => ({ containerRef: { current: null }, dropdownRef: { current: null }, positionAbove: false, style: { position: 'fixed', top: 0, left: 0 } }),
@@ -38,6 +40,7 @@ vi.mock('@/lib/hooks/useAudiobooks', () => ({
 }));
 vi.mock('@/lib/hooks/useRequests', () => ({
   useCreateRequest: () => ({ createRequest: vi.fn(), isLoading: false }),
+  useCancelRequest: () => ({ cancelRequest: vi.fn(), isLoading: false }),
   useEbookStatus: () => ({ ebookStatus: null, revalidate: vi.fn() }),
   useDownloadStatus: () => ({ downloadAvailable: false, requestId: null }),
   useFetchEbookByAsin: () => ({ fetchEbook: vi.fn(), isLoading: false }),
@@ -51,8 +54,12 @@ vi.mock('next/image', () => ({ __esModule: true, default: () => null }));
 const { RequestActionsDropdown } = await import('@/app/admin/components/RequestActionsDropdown');
 const { AudiobookDetailsModal } = await import('@/components/audiobooks/AudiobookDetailsModal');
 const { default: AdminDashboard } = await import('@/app/admin/page');
+const { RequestCard } = await import('@/components/requests/RequestCard');
 
-beforeEach(() => swrState.clear());
+beforeEach(() => {
+  swrState.clear();
+  explicitMark.on = false;
+});
 
 describe('RequestActionsDropdown', () => {
   const open = (accessRequest?: boolean) => {
@@ -75,6 +82,43 @@ describe('RequestActionsDropdown', () => {
     open(accessRequest);
     for (const label of ['Manual Search', 'Interactive Search', 'Adjust Search Terms']) expect(screen.getByText(label)).toBeTruthy();
   });
+
+  const openWith = (accessRequest: boolean | undefined, status: string) => {
+    render(
+      <RequestActionsDropdown
+        request={{ requestId: 'r1', title: 'Book', author: 'A', status, accessRequest, downloadAttempts: 1, asin: 'ASIN1' }}
+        onManualSearch={vi.fn()} onCancel={vi.fn()} onDelete={vi.fn()} onRetryDownload={vi.fn()} onFetchEbook={vi.fn()}
+        showExplicit ebookSidecarEnabled
+      />,
+    );
+    fireEvent.click(screen.getByTitle('Actions'));
+  };
+  const STARTS_WORK = { failed: ['Add Torrent', 'Mark explicit', 'Retry Download'], available: ['Grab Ebook', 'Interactive Search Ebook'] } as const;
+
+  it.each(Object.entries(STARTS_WORK))('an access request (%s): nothing that starts work (%j)', (status, labels) => {
+    openWith(true, status);
+    for (const label of labels) expect(screen.queryByText(label)).toBeNull();
+    expect(screen.getByText('Delete Request')).toBeTruthy();
+  });
+
+  it.each(Object.entries(STARTS_WORK))('an ordinary request (%s): the same actions as before (%j)', (status, labels) => {
+    openWith(undefined, status);
+    for (const label of labels) expect(screen.getByText(label)).toBeTruthy();
+  });
+});
+
+describe('RequestCard (My Requests): the Explicit control', () => {
+  const card = { id: 'r1', status: 'awaiting_approval', progress: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), audiobook: { id: 'b1', title: 'Book', author: 'A' } };
+
+  it.each([
+    [true, 0],
+    [undefined, 1],
+    [false, 1],
+  ])('accessRequest %s: Explicit checkboxes %i', (accessRequest, count) => {
+    explicitMark.on = true;
+    render(<RequestCard request={{ ...card, accessRequest }} />);
+    expect(screen.queryAllByRole('checkbox', { name: /Explicit/ })).toHaveLength(count);
+  });
 });
 
 describe('AudiobookDetailsModal opened for a request', () => {
@@ -85,6 +129,17 @@ describe('AudiobookDetailsModal opened for a request', () => {
     render(<AudiobookDetailsModal asin="ASIN1" isOpen={true} onClose={vi.fn()} requestStatus="awaiting_approval" requestId="r1" requestedByUserId="u1" accessRequest={accessRequest} />);
     await act(async () => {});
     expect(screen.queryAllByTitle('Interactive Search')).toHaveLength(count);
+  });
+
+  it.each([
+    [true, 'awaiting_approval', 0],
+    [true, 'denied', 0],
+    [false, 'awaiting_approval', 1],
+    [false, 'denied', 1],
+  ])('accessRequest %s, %s: Manual Import buttons %i (admin)', async (accessRequest, requestStatus, count) => {
+    render(<AudiobookDetailsModal asin="ASIN1" isOpen={true} onClose={vi.fn()} requestStatus={requestStatus} requestId="r1" requestedByUserId="u1" accessRequest={accessRequest} />);
+    await act(async () => {});
+    expect(screen.queryAllByTitle('Manual Import')).toHaveLength(count);
   });
 });
 

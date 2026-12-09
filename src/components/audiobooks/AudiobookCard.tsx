@@ -16,7 +16,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { Audiobook } from '@/lib/hooks/useAudiobooks';
 import { bookDisplayState } from '@/lib/constants/request-statuses';
 import { statusLabel } from '@/components/requests/StatusBadge';
-import { accessAfterRequest, accessToast, libraryAccessOverlay, type LibraryAccess } from '@/components/audiobooks/LibraryAccessButton';
+import { accessAfterRequest, accessToast, libraryAccessOverlay, libraryAccessTone, type AccessOutcome, type LibraryAccess } from '@/components/audiobooks/LibraryAccessButton';
 
 interface AudiobookCardProps {
   audiobook: Audiobook;
@@ -54,16 +54,25 @@ export function AudiobookCard({
   const [localIsIgnored, setLocalIsIgnored] = useState<boolean | undefined>(undefined);
   // In the library with requester tags on: the caller's access state, updated after Request
   const [localAccess, setLocalAccess] = useState<LibraryAccess | null | undefined>(undefined);
+  // Request on a library book made an ordinary request (the book left the library in between)
+  const [leftLibrary, setLeftLibrary] = useState(false);
   const [toastText, setToastText] = useState('Request created!');
 
   // Build a display-only audiobook with local overrides
   const displayAudiobook = localRequestStatus !== undefined
-    ? { ...audiobook, requestStatus: localRequestStatus }
+    ? { ...audiobook, requestStatus: localRequestStatus, ...(leftLibrary && { isAvailable: false }) }
     : audiobook;
   const status = getStatusConfig(displayAudiobook);
   const isIgnored = localIsIgnored !== undefined ? localIsIgnored : audiobook.isIgnored;
   const access = localAccess !== undefined ? localAccess : audiobook.libraryAccess ?? null;
   const canRequestAccess = status?.type === 'available' && access === 'request';
+
+  const applyAccess = (outcome: AccessOutcome) => {
+    if (outcome !== 'ordinary') return setLocalAccess(outcome);
+    setLeftLibrary(true);
+    setLocalAccess(null);
+    setLocalRequestStatus('pending');
+  };
 
   const handleRequest = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -76,9 +85,9 @@ export function AudiobookCard({
     try {
       const created = await createRequest(audiobook);
       if (canRequestAccess) {
-        const next = accessAfterRequest(created);
-        setLocalAccess(next);
-        setToastText(accessToast(next));
+        const outcome = accessAfterRequest(created);
+        applyAccess(outcome);
+        setToastText(accessToast(outcome));
       } else {
         setLocalRequestStatus('pending');
         setToastText('Request created!');
@@ -110,7 +119,7 @@ export function AudiobookCard({
           <BookCover
             coverUrl={audiobook.coverArtUrl}
             squareCovers={squareCovers}
-            tone={status?.color ?? null}
+            tone={(status?.type === 'available' && libraryAccessTone(access)) || status?.color || null}
             overlay={
               <>
                 {/* Hover Overlay with Actions - Desktop Only
@@ -239,14 +248,14 @@ export function AudiobookCard({
         onIgnoreChange={(ignored) => setLocalIsIgnored(ignored)}
         isRequested={audiobook.isRequested || localRequestStatus !== undefined}
         requestStatus={displayAudiobook.requestStatus}
-        isAvailable={audiobook.isAvailable}
+        isAvailable={displayAudiobook.isAvailable}
         requestedByUsername={audiobook.requestedByUsername}
         requestId={audiobook.requestId}
         requestedByUserId={audiobook.requestedByUserId}
         hasReportedIssue={audiobook.hasReportedIssue}
         plexGuid={audiobook.plexGuid}
         libraryAccess={access}
-        onLibraryAccessChange={setLocalAccess}
+        onLibraryAccessChange={applyAccess}
       />
     </>
   );

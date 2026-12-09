@@ -77,8 +77,9 @@ export function RequestCard({ request, showActions = true, onChanged }: RequestC
   const isActive = ['searching', 'downloading', 'processing'].includes(request.status);
   const isFailed = request.status === 'failed';
   const { user } = useAuth();
-  // Explicit mark (#542): Audiobookshelf with the setting on, audiobook requests, not on denied ones (never delivered)
-  const showExplicit = useExplicitMarkEnabled() && !isEbook && request.status !== 'denied';
+  // Explicit mark (#542): Audiobookshelf with the setting on, audiobook requests, not on denied ones (never delivered),
+  // never on an access request (#624: the book is already in the library; the route answers 403)
+  const showExplicit = useExplicitMarkEnabled() && !isEbook && request.status !== 'denied' && request.accessRequest !== true;
   // Processing says what it is doing; its bar shows only while chapters merge (#216)
   const phase = requestPhase(request.status, request.progress);
   const barPercent = phase ? phase.percent : isActive && request.progress > 0 ? request.progress : null;

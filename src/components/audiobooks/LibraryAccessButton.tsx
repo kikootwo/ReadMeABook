@@ -15,14 +15,35 @@ import { useCreateRequest } from '@/lib/hooks/useRequests';
 import type { Audiobook } from '@/lib/hooks/useAudiobooks';
 
 export type LibraryAccess = NonNullable<Audiobook['libraryAccess']>;
+/** After Request on a library book: a state, null (granted at once), or 'ordinary' (the server made an ordinary request) */
+export type AccessOutcome = LibraryAccess | null | 'ordinary';
 
-/** The caller's state after an access request: granted at once (auto-approved) leaves no state */
-export function accessAfterRequest(created: { status?: string } | null | undefined): LibraryAccess | null {
-  return created?.status === 'available' ? null : 'requested';
+/**
+ * The caller's state after Request on a library book, read from the created request: an access request
+ * granted at once (auto-approved) leaves no state; one waiting is 'requested'. Anything else is an ordinary
+ * request (the book left the library in between): the card and window show the ordinary requested state.
+ */
+export function accessAfterRequest(created: { status?: string; accessRequest?: boolean } | null | undefined): AccessOutcome {
+  if (created?.accessRequest !== true) return 'ordinary';
+  return created.status === 'available' ? null : 'requested';
 }
 
-export function accessToast(access: LibraryAccess | null): string {
-  return access === null ? 'Access granted' : 'Access requested';
+export function accessToast(outcome: AccessOutcome): string {
+  if (outcome === 'ordinary') return 'Request created!';
+  return outcome === null ? 'Access granted' : 'Access requested';
+}
+
+/** Card cover tone while the caller has no access: blue (request, requested), red (denied); none = the book's own tone */
+export function libraryAccessTone(access: LibraryAccess | null | undefined): 'blue' | 'red' | null {
+  if (!access) return null;
+  return access === 'denied' ? 'red' : 'blue';
+}
+
+/** Details window cover ring of a library book: main's emerald, or the access tone while the caller has no access */
+export function libraryAccessRing(access: LibraryAccess | null | undefined): string {
+  const tone = libraryAccessTone(access); // full class names: Tailwind only builds the ones it finds written out
+  if (tone === 'red') return 'ring-2 ring-red-400/60';
+  return tone === 'blue' ? 'ring-2 ring-blue-400/60' : 'ring-2 ring-emerald-400/60';
 }
 
 const OVERLAY_BASE = 'w-full py-2.5 px-4 rounded-xl font-semibold text-sm text-center';
@@ -42,7 +63,7 @@ interface LibraryAccessButtonProps {
   /** The book as the details modal loaded it (what POST /api/requests takes) */
   audiobook: Audiobook | null;
   access?: LibraryAccess | null;
-  onAccessChange?: (access: LibraryAccess | null) => void;
+  onAccessChange?: (outcome: AccessOutcome) => void;
   onNotify: (message: string, type?: 'success' | 'error') => void;
   /** After an access request was made (the modal closes as it does after a request) */
   onRequested?: () => void;
