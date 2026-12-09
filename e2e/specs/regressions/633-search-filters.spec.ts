@@ -69,7 +69,7 @@ const shot = async (page: Page, name: string) => {
   await page.evaluate(async () => {
     const finite = document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity);
     await Promise.all(finite.map((a) => a.finished.catch(() => undefined)));
-    const inView = [...document.images].filter((img) => {
+    const inView = Array.from(document.images).filter((img) => {
       const r = img.getBoundingClientRect();
       return !img.complete && r.bottom > 0 && r.top < window.innerHeight;
     });
