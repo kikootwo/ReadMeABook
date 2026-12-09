@@ -4,7 +4,8 @@
  *
  * Runs in the FINAL runtime stage under `RUN --network=none`. Fails the build when the runtime image
  * cannot apply its schema offline, cannot run credential recovery, misses a traced server dependency,
- * carries a native binary for the wrong architecture, or the postgres/redis/node account IDs moved.
+ * carries a native binary for the wrong architecture, the postgres/redis/node account IDs moved, or
+ * full systemd, dbus or a machine ID is back in the image.
  */
 
 /* eslint-disable @typescript-eslint/no-require-imports -- plain Node CommonJS build script */
@@ -78,6 +79,27 @@ function checkSystemUsers() {
     else if (got[0] !== want[0] || got[1] !== want[1]) fail(`system user ${name} is ${got.join(':')}, expected ${want.join(':')} (uid:gid)`);
   }
   if (failures.length === before) ok(`system users ${Object.entries(SYSTEM_USERS).map(([n, [u, g]]) => `${n}=${u}:${g}`).join(' ')}`);
+}
+
+// #638: base installs systemd-standalone-sysusers so postgresql-common does not pull in full systemd, which
+// brings dbus, extra system accounts and a machine ID shared by every container. Fail if any comes back.
+const NON_EMPTY_FORBIDDEN = ['/etc/machine-id', '/var/lib/dbus/machine-id'];
+const PRESENT_FORBIDDEN = ['/usr/lib/systemd/systemd', '/usr/bin/dbus-daemon'];
+
+/** Pure (root is '/' in the image) so tests can point it at a temp dir. An empty /etc/machine-id is fine. */
+function systemdLeftovers(root = '/') {
+  const size = (p) => { try { return fs.statSync(path.join(root, p)).size; } catch { return 0; } };
+  const present = (p) => { try { fs.lstatSync(path.join(root, p)); return true; } catch { return false; } };
+  return [
+    ...NON_EMPTY_FORBIDDEN.filter((p) => size(p) > 0).map((p) => `${p} is not empty (a machine ID is baked into the image)`),
+    ...PRESENT_FORBIDDEN.filter(present).map((p) => `${p} exists (full systemd or dbus is installed)`),
+  ];
+}
+
+function checkNoSystemd() {
+  const found = systemdLeftovers();
+  found.forEach(fail);
+  if (!found.length) ok(`no systemd, dbus or machine ID (${[...NON_EMPTY_FORBIDDEN, ...PRESENT_FORBIDDEN].join(', ')})`);
 }
 
 function checkPrisma(cli) {
@@ -236,20 +258,25 @@ function checkElfArch() {
   ok(`${elves.length} ELF files match ${process.arch}:\n  ${elves.join('\n  ')}`);
 }
 
-try {
-  ok(`node ${process.version} (napi ${process.versions.napi}, openssl ${process.versions.openssl})`);
-  checkLayout();
-  checkSystemUsers();
-  checkPreflight();
-  checkPrisma(prismaCliFromEntrypoint());
-  checkRecovery();
-  checkServerRequires();
-  checkBullScripts();
-  checkElfArch();
-} catch (error) {
-  fail(error.stack || String(error));
+if (require.main === module) {
+  try {
+    ok(`node ${process.version} (napi ${process.versions.napi}, openssl ${process.versions.openssl})`);
+    checkLayout();
+    checkSystemUsers();
+    checkNoSystemd();
+    checkPreflight();
+    checkPrisma(prismaCliFromEntrypoint());
+    checkRecovery();
+    checkServerRequires();
+    checkBullScripts();
+    checkElfArch();
+  } catch (error) {
+    fail(error.stack || String(error));
+  }
+  if (failures.length) {
+    console.error(failures.map((f) => `ERROR: ${f}`).join('\n'));
+    process.exit(1);
+  }
 }
-if (failures.length) {
-  console.error(failures.map((f) => `ERROR: ${f}`).join('\n'));
-  process.exit(1);
-}
+
+module.exports = { systemdLeftovers };
