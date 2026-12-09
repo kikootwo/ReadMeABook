@@ -213,7 +213,8 @@ test('625: request cards and approval cards, every state, both widths, both them
           if (width === 1280 && !dark && square) {
             found.harborDetails = await cardOf(r.page, 'Harbor of Glass').getByTestId('request-book-details').innerText({ timeout: 5_000 }).catch(() => null);
             found.saltDetails = await cardOf(r.page, 'Salt and Starlight').getByTestId('request-book-details').innerText({ timeout: 5_000 }).catch(() => null);
-            found.saltAuthors = await cardOf(r.page, 'Salt and Starlight').getByTestId('request-book-authors').innerText({ timeout: 5_000 }).catch(() => null);
+            // textContent: a summarized authors line is a flex row, and innerText puts each item on its own line
+            found.saltAuthors = await cardOf(r.page, 'Salt and Starlight').getByTestId('request-book-authors').textContent({ timeout: 5_000 }).catch(() => null);
             found.smithAuthors = await cardOf(r.page, 'Quiet Engines').getByTestId('request-book-authors').innerText({ timeout: 5_000 }).catch(() => null);
             found.leGuinAuthors = await cardOf(r.page, 'Static Bloom').getByTestId('request-book-authors').innerText({ timeout: 5_000 }).catch(() => null);
             found.leGuinChevron = await cardOf(r.page, 'Static Bloom').getByRole('button', { name: 'Show full credits' }).count();
@@ -240,8 +241,11 @@ test('625: request cards and approval cards, every state, both widths, both them
             found[`approvalNoAsinAuthors-${width}`] = await approvalCardOf(a.page, 'Untitled Draft').getByTestId('approval-authors').innerText();
           }
           if (width === 375 && !dark && square) {
-            await approvalCardOf(a.page, 'Untitled Draft').screenshot({ path: evidencePath(DIR, 'approval-noasin-375.jpg'), type: 'jpeg', quality: 85 });
-            await approvalCardOf(a.page, 'Harbor of Glass').screenshot({ path: evidencePath(DIR, 'approval-longname-375.jpg'), type: 'jpeg', quality: 85 });
+            // Centred first, or the sticky header covers the card in the element shot
+            for (const [title, shot] of [['Untitled Draft', 'approval-noasin-375'], ['Harbor of Glass', 'approval-longname-375']]) {
+              await approvalCardOf(a.page, title).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+              await approvalCardOf(a.page, title).screenshot({ path: evidencePath(DIR, `${shot}.jpg`), type: 'jpeg', quality: 85 });
+            }
           }
           if (width === 1280 && !dark && square) {
             found.approvalExplicit = await approvalCardOf(a.page, 'Harbor of Glass').getByText('Explicit', { exact: true }).isVisible();
