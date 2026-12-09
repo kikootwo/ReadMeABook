@@ -231,7 +231,8 @@ function PendingApprovalSection({ requests }: { requests: PendingApprovalRequest
           return (
             <div
               key={request.id}
-              className="relative bg-white dark:bg-gray-800 border-2 border-amber-200 dark:border-amber-800 rounded-lg shadow-sm hover:shadow-md transition-shadow overflow-hidden"
+              // A column: the action bar sits at the bottom, so the cards in one row end level
+              className="relative flex flex-col bg-white dark:bg-gray-800 border-2 border-amber-200 dark:border-amber-800 rounded-lg shadow-sm hover:shadow-md transition-shadow overflow-hidden"
             >
               {/* Card Content: cover, title row (pills, details button), credits, requester */}
               <div className="p-4">
@@ -312,7 +313,7 @@ function PendingApprovalSection({ requests }: { requests: PendingApprovalRequest
               )}
 
               {/* Action Buttons */}
-              <div className="border-t border-amber-200 dark:border-amber-800 bg-gray-50 dark:bg-gray-900/50 px-4 py-3 flex gap-2">
+              <div data-testid="approval-actions" className="mt-auto border-t border-amber-200 dark:border-amber-800 bg-gray-50 dark:bg-gray-900/50 px-4 py-3 flex gap-2">
                 <ApprovalActionButtons
                   isLoading={isLoading}
                   onApprove={() => handleApproveRequest(request.id)}

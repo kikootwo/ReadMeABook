@@ -14,7 +14,7 @@ const ROLE = /\s+-\s+.+$/;
 /** Names shown before "and N more" */
 const SHOWN = 2;
 
-export interface CreditSummary {
+export interface CreditLine {
   /** `names` + `more`: "A, B and N more", or the stored string when nothing is left out */
   text: string;
   /** The names shown: "A, B" (or the stored string); a card may cut this part */
@@ -25,7 +25,21 @@ export interface CreditSummary {
   hidden: number;
 }
 
-const asStored = (stored: string): CreditSummary => ({ text: stored, names: stored, more: '', hidden: 0 });
+export interface CreditSummary extends CreditLine {
+  /** The phone line: the first name shown and the count of the rest ("A and N more"); as stored when nothing is left out */
+  short: CreditLine;
+}
+
+const line = (names: string[], total: number): CreditLine => {
+  const hidden = total - names.length;
+  const more = ` and ${hidden} more`;
+  return { text: `${names.join(', ')}${more}`, names: names.join(', '), more, hidden };
+};
+
+const asStored = (stored: string): CreditSummary => {
+  const whole: CreditLine = { text: stored, names: stored, more: '', hidden: 0 };
+  return { ...whole, short: whole };
+};
 
 /** The stored string's credits, a name suffix kept with its name; each credit as stored */
 export function splitCredits(value?: string | null): string[] {
@@ -42,7 +56,8 @@ export function splitCredits(value?: string | null): string[] {
  * to two credits without a role and counts every other credit (role credits included) as
  * "and N more". Anything else shows as stored: one or two credits (two parts may be one
  * "Last, First" name: "Le Guin, Ursula K."), a part that is not a full name (no space: "Smith,
- * John", "Acme, Inc."), or credits that all carry a role.
+ * John", "Acme, Inc."), or credits that all carry a role. `short` names one credit instead of two
+ * (phones); it summarizes exactly when the main line does.
  */
 export function summarizeCredits(value?: string | null): CreditSummary {
   const stored = (value ?? '').trim();
@@ -53,7 +68,5 @@ export function summarizeCredits(value?: string | null): CreditSummary {
   const shown = names.filter((name, i) => name === credits[i]).slice(0, SHOWN);
   if (shown.length === 0) return asStored(stored);
 
-  const hidden = credits.length - shown.length;
-  const more = ` and ${hidden} more`;
-  return { text: `${shown.join(', ')}${more}`, names: shown.join(', '), more, hidden };
+  return { ...line(shown, credits.length), short: line(shown.slice(0, 1), credits.length) };
 }

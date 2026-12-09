@@ -147,6 +147,13 @@ describe('RequestCard header', () => {
   });
 });
 
+/** A line as one width reads it: the phone summary ('short') or the one from sm ('full'), the other left out */
+const at = (el: HTMLElement, variant: 'short' | 'full') => {
+  const copy = el.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll(`[data-testid="credits-${variant === 'short' ? 'full' : 'short'}"]`).forEach((n) => n.remove());
+  return (copy.textContent ?? '').replace(/\s+/g, ' ').trim();
+};
+
 describe('RequestCard credits disclosure', () => {
   const CREDITS = 'Mara Quill, Henry Vale, Jr., Ruggero Leò - translator, Iris Fenwick';
 
@@ -160,10 +167,15 @@ describe('RequestCard credits disclosure', () => {
     const narrator = 'Ola Brandt, Ben Ortiz, Lena Park';
     card({ audiobook: { ...fullBook, author: CREDITS, narrator } });
     const authors = screen.getByTestId('request-book-authors');
-    expect(authors).toHaveTextContent(/^By Mara Quill, Henry Vale, Jr\. and 2 more$/);
+    const details = screen.getByTestId('request-book-details');
+    // From sm two names and the count; below sm one name and the count of the rest
+    expect(at(authors, 'full')).toBe('By Mara Quill, Henry Vale, Jr. and 2 more');
+    expect(at(authors, 'short')).toBe('By Mara Quill and 3 more');
     // The count is its own text, apart from the names (the names may be cut, the count is not)
-    expect(within(authors).getByText('and 2 more')).toBeInTheDocument();
-    expect(screen.getByTestId('request-book-details')).toHaveTextContent(/^Narrated by Ola Brandt, Ben Ortiz and 1 more · /);
+    expect(within(within(authors).getByTestId('credits-full')).getByText('and 2 more')).toBeInTheDocument();
+    expect(within(within(authors).getByTestId('credits-short')).getByText('and 3 more')).toBeInTheDocument();
+    expect(at(details, 'full')).toBe('Narrated by Ola Brandt, Ben Ortiz and 1 more · 2014 · Glass Harbor, Book 1');
+    expect(at(details, 'short')).toBe('Narrated by Ola Brandt and 2 more · 2014 · Glass Harbor, Book 1');
 
     const chevron = screen.getByRole('button', { name: 'Show full credits' });
     expect(chevron).toHaveAttribute('aria-expanded', 'false');
@@ -173,14 +185,17 @@ describe('RequestCard credits disclosure', () => {
     expect(screen.getByRole('button', { name: 'Hide full credits' })).toHaveAttribute('aria-expanded', 'true');
     expect(authors).toHaveTextContent(`By ${CREDITS}`);
     expect(screen.getByTestId('request-book-details')).toHaveTextContent(`Narrated by ${narrator} · 2014 · Glass Harbor, Book 1`);
+    expect(within(authors).queryByTestId('credits-short')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Hide full credits' }));
-    expect(authors).toHaveTextContent(/and 2 more$/);
+    expect(at(authors, 'full')).toBe('By Mara Quill, Henry Vale, Jr. and 2 more');
+    expect(at(authors, 'short')).toBe('By Mara Quill and 3 more');
   });
 
   it('opens the narrators alone: the chevron shows for a summarized cast under a single author', () => {
     const cast = 'Ola Brandt, Ben Ortiz, Lena Park, Sam Okafor';
     card({ audiobook: { ...fullBook, author: 'Kira Holt', narrator: cast } });
-    expect(screen.getByTestId('request-book-details')).toHaveTextContent(/^Narrated by Ola Brandt, Ben Ortiz and 2 more · /);
+    expect(at(screen.getByTestId('request-book-details'), 'full')).toMatch(/^Narrated by Ola Brandt, Ben Ortiz and 2 more · /);
+    expect(at(screen.getByTestId('request-book-details'), 'short')).toMatch(/^Narrated by Ola Brandt and 3 more · /);
     fireEvent.click(screen.getByRole('button', { name: 'Show full credits' }));
     expect(screen.getByTestId('request-book-details')).toHaveTextContent(`Narrated by ${cast} · 2014`);
   });

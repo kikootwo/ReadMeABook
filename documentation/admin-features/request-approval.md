@@ -300,7 +300,7 @@ Update user (includes autoApproveRequests field)
 
 **Requests Awaiting Approval Section:**
 - Shows only when pending approval requests exist
-- Grid layout with book cards (3 columns on desktop)
+- Grid layout with book cards (3 columns on desktop); each card is a `flex-col` with the action bar `mt-auto` (`data-testid="approval-actions"`), so the cards in one row end level
 - Each card displays:
   - Book block: `ApprovalCardBook` (`src/app/admin/components/ApprovalCardBook.tsx`, #625)
   - Cover follows the square-covers preference: square `w-[5.5rem]`, else 2:3 `w-16`
@@ -308,7 +308,7 @@ Update user (includes autoApproveRequests field)
   - With an ASIN: authors (`summarizeCredits`, as My Requests; the names truncate, " and N more" and " · <year>" (`audiobooks.year`) stay) and "Narrated by …" (same rule); the ⓘ details window has the stored strings
   - Without an ASIN (no ⓘ): the stored author (+ " · <year>") and narrator strings in full, wrapping; no hover-only text
   - Ebook requests: no narrator line (the request points at the audiobook's record)
-  - Requester avatar + username · relative time ("2 hours ago"), `text-xs leading-5 gray-500`/dark `gray-400`, level with the cover's bottom; the name is never cut: it wraps (`break-words`), the time follows or takes the next line
+  - Requester avatar + username, the relative time ("2 hours ago") on its own line under the name (no separator), `text-xs leading-5 gray-500`/dark `gray-400`, level with the cover's bottom; the name is never cut: it wraps (`break-words`)
   - Payload fields used: `explicit`, `audiobook.narrator`, `audiobook.year` (already in GET pending-approval)
   - Approve button (green, checkmark icon)
   - Search button (blue, magnifier icon) — opens InteractiveTorrentSearchModal

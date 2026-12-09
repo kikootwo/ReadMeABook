@@ -35,7 +35,7 @@ interface ApprovalCardBookProps {
   onShowDetails: () => void;
 }
 
-/** Cover, title row (pills, ⓘ), authors · year, narrators, then the requester and time level with the cover's bottom */
+/** Cover, title row (pills, ⓘ), authors · year, narrators, then the requester (time under the name) level with the cover's bottom */
 export function ApprovalCardBook({ request, onShowDetails }: ApprovalCardBookProps) {
   const { squareCovers } = usePreferences();
   const explicitMarkOn = useExplicitMarkEnabled(); // same rule as the requests table
@@ -112,7 +112,7 @@ export function ApprovalCardBook({ request, onShowDetails }: ApprovalCardBookPro
           )}
         </div>
 
-        {/* The name shows whole: it wraps (a long unbroken one breaks), the time follows or takes its own line */}
+        {/* The name shows whole: it wraps (a long unbroken one breaks); the time takes its own line under it */}
         <div data-testid="approval-requester" className="flex items-start gap-2 min-w-0 text-xs leading-5 text-gray-500 dark:text-gray-400">
           {user.avatarUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -124,10 +124,9 @@ export function ApprovalCardBook({ request, onShowDetails }: ApprovalCardBookPro
               </svg>
             </div>
           )}
-          <span className="min-w-0 break-words">
-            <span data-testid="approval-requester-name">{user.plexUsername}</span>
-            <span aria-hidden="true"> · </span>
-            <span className="whitespace-nowrap">{formatDistanceToNow(new Date(request.createdAt), { addSuffix: true })}</span>
+          <span className="min-w-0 flex flex-col">
+            <span data-testid="approval-requester-name" className="break-words">{user.plexUsername}</span>
+            <span data-testid="approval-requested-at">{formatDistanceToNow(new Date(request.createdAt), { addSuffix: true })}</span>
           </span>
         </div>
       </div>

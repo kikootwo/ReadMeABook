@@ -75,3 +75,36 @@ describe('summarizeCredits', () => {
     expect(line(undefined)).toEqual({ text: '', hidden: 0 });
   });
 });
+
+/** The phone line and count; `names` + `more` always make up `text` */
+const short = (value?: string | null) => {
+  const { text, names, more, hidden } = summarizeCredits(value).short;
+  expect(names + more).toBe(text);
+  return { text, hidden };
+};
+
+describe('summarizeCredits short (phone) line', () => {
+  it.each([
+    ['Ada Marlow, Ben Ortiz, Cal Webb', 'Ada Marlow and 2 more', 2],
+    ['Ada Marlow, Ben Ortiz, Cal Webb, Dev Rao, Eli Stone', 'Ada Marlow and 4 more', 4],
+    ['Mara Quill, Henry Vale, Jr., Ruggero Leò - translator, Iris Fenwick', 'Mara Quill and 3 more', 3],
+  ])('names one credit and counts the rest: %s', (value, text, hidden) => {
+    expect(short(value)).toEqual({ text, hidden });
+  });
+
+  it('keeps " and N more" apart from the name', () => {
+    expect(summarizeCredits('Ada Marlow, Ben Ortiz, Cal Webb').short).toMatchObject({ names: 'Ada Marlow', more: ' and 2 more' });
+  });
+
+  it('summarizes exactly when the main line does: as stored otherwise', () => {
+    for (const value of ['Ada Marlow', 'Ada Marlow, Ben Ortiz', 'Le Guin, Ursula K.', 'Smith, John', 'Neil Vance - editor', '']) {
+      expect(short(value)).toEqual({ text: value, hidden: 0 });
+    }
+  });
+
+  it('counts a role credit when only one name has no role', () => {
+    const value = 'Mara Quill, Ruggero Leò - translator, Neil Vance - editor';
+    expect(line(value)).toEqual({ text: 'Mara Quill and 2 more', hidden: 2 });
+    expect(short(value)).toEqual({ text: 'Mara Quill and 2 more', hidden: 2 });
+  });
+});

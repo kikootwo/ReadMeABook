@@ -103,9 +103,12 @@ describe('ApprovalCardBook', () => {
     expect(screen.queryByRole('button', { name: 'View book details' })).toBeNull();
   });
 
-  it("shows the requester's whole name, then the time", () => {
+  it("shows the requester's whole name, then the time on its own line, with no dot between them", () => {
     show();
-    expect(screen.getByTestId('approval-requester')).toHaveTextContent(/^reader-with-a-long-username-xx · about 2 hours ago$/);
+    const requester = screen.getByTestId('approval-requester');
+    expect(requester).toHaveTextContent(/^reader-with-a-long-username-xx\s*about 2 hours ago$/);
+    expect(requester.textContent).not.toContain('·');
     expect(screen.getByTestId('approval-requester-name').textContent).toBe('reader-with-a-long-username-xx');
+    expect(screen.getByTestId('approval-requested-at').textContent).toBe('about 2 hours ago');
   });
 });
