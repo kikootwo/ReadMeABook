@@ -30,6 +30,9 @@
  *     frank's → refused.
  *  8. An admin pick on hank's waiting access request → 400, unchanged; select-torrent on erin's denied
  *     one → 409.
+ *  9. (#659, after 6) alice reports an issue on K (POST /api/audiobooks/:asin/report-issue → 201): hank
+ *     (no access) gets hasReportedIssue in the search JSON but his details window shows no "Issue
+ *     Reported"; dave (granted) sees it. Shots issue-badge-{no,with}-access-{1280-light,375-dark}.
  *  Footprint (the run must fail while the behaviour is wrong): no search/download/import job row for
  *  any access request id, download_history for K unchanged, no fake Prowlarr search or client add from
  *  them; positive control: alice's normal request for a fixture book does reach fake Prowlarr and the
@@ -45,7 +48,7 @@ import { disableSchedules, FAKE_PROXY, printenv, waitStartupSettled } from './28
 import { madeUpBook, requestStatus, runJob, setTagging } from './232-tag-helpers';
 import { createToken, inDays, setApprovalSetting } from './558-token-helpers';
 import {
-  accessRow, adminViewer, ask, cardAndModal, deliverK, expectNoAccessLook, footprint, historyRows, hoverCard, jobRows, lastSeq, pageFor, parseRow,
+  accessRow, adminViewer, ask, cardAndModal, deliverK, expectNoAccessLook, footprint, historyRows, hoverCard, issueBadge, jobRows, lastSeq, pageFor, parseRow,
   popularEntry, reqTags, rowMenu, settleQueue, shot, user, type User,
 } from './624-helpers';
 
@@ -191,6 +194,14 @@ test('#624 tagging on: access requests grant a tag and never search or download'
     itemId: psql(`select coalesce(abs_item_id, '') from audiobooks where audible_asin = ${sqlStr(K.asin)}`),
   };
 
+  // 9. alice (has K) reports an issue through the Report Issue route; hank (waiting) sees no Issue Reported badge, dave (granted) does
+  const report = await alice.rmab.raw('POST', `/api/audiobooks/${K.asin}/report-issue`, { reason: `E2E 659 ${RUN}`, title: K.title, author: K.author });
+  const hankIssue = await popularEntry(hank.rmab, K.asin);
+  ev.issue = {
+    report: report.status, hankEntry: { libraryAccess: hankIssue?.libraryAccess ?? null, hasReportedIssue: hankIssue?.hasReportedIssue ?? null },
+    noAccess: await issueBadge(browser, hank, K, DIR, 'issue-badge-no-access'), withAccess: await issueBadge(browser, dave, K, DIR, 'issue-badge-with-access'),
+  };
+
   // Positive control: alice's normal request for a fixture book reaches fake Prowlarr and the client
   const books = await fakeArr.books();
   const def = {
@@ -273,6 +284,10 @@ test('#624 tagging on: access requests grant a tag and never search or download'
   expect.soft(ad, 'K untouched by the delete').toMatchObject({ filesSame: true, carolDeleted: 't', alice: 'available', itemListed: true, itemId: k.itemId });
   expect.soft((ev.bulkDelete as { status: number }).status, 'bulk delete refused').toBe(409);
   expect.soft((ev.bulkDelete as { row: { status: string } }).row.status, 'frank kept').toBe('available');
+  const iss = ev.issue as { report: number; hankEntry: unknown; noAccess: number[]; withAccess: number[] };
+  expect.soft([iss.report, iss.hankEntry], 'precondition: issue reported (201), open in hank\'s search JSON').toEqual([201, { libraryAccess: 'requested', hasReportedIssue: true }]);
+  expect.soft(iss.noAccess, 'no access (hank): no Issue Reported badge at 1280 and 375').toEqual([0, 0]);
+  expect.soft(iss.withAccess, 'access (dave): Issue Reported badge at 1280 and 375').toEqual([1, 1]);
   const c = ev.control as { seen: boolean; searches: number; adds: number; jobs: string };
   expect.soft(c.seen && c.searches > 0 && c.adds > 0 && Number(c.jobs) > 0, `positive control reached fake Prowlarr and the client ${JSON.stringify(c)}`).toBe(true);
   const f = ev.footprint as { jobs: string; history0: string; history: string; accessPrint: { searches: number; adds: number } };

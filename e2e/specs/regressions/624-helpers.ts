@@ -207,6 +207,23 @@ export function expectNoAccessLook(ui: Awaited<ReturnType<typeof cardAndModal>>,
   for (const m of [ui.modal1280, ui.modal375]) expect.soft([m.badge, m.download], `${state}: modal badge, Download files`).toEqual([0, 0]);
 }
 
+/** How many "Issue Reported" badges k's details window shows `who` at 1280 light and 375 dark (shots `<name>-1280-light`, `<name>-375-dark`). */
+export async function issueBadge(browser: Browser, who: User, k: Book, dir: string, name: string): Promise<number[]> {
+  const out: number[] = [];
+  for (const [w, h, dark, label] of [[1280, 900, false, '1280-light'], [375, 812, true, '375-dark']] as const) {
+    const { ctx, page } = await pageFor(browser, who.v, k, w, h, dark);
+    await openModal(page, k);
+    const sheet = page.locator('div.overflow-y-auto.overscroll-contain').last();
+    const badge = sheet.getByText('Issue Reported', { exact: true });
+    out.push(await badge.count());
+    // The title block, where the badge sits under the author line
+    await (out[out.length - 1] ? badge.first() : sheet.locator('h2').first()).scrollIntoViewIfNeeded();
+    await shot(page, dir, `${name}-${label}`);
+    await ctx.close();
+  }
+  return out;
+}
+
 /** The admin as a browser viewer (the tokens and user the login page stores). */
 export async function adminViewer(): Promise<Viewer> {
   const res = await fetch(`${urls.rmab()}/api/auth/admin/login`, {
