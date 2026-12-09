@@ -8,6 +8,7 @@ import {
   authorAppears, colonSubtitleAgrees, dashNamesOtherSubtitle, foldNumberWord, foldReleaseWords, isAuthorPresent, missingRequiredNumber,
   shortTitleStandsAlone, shortTitleWord, splitPositionNumbers, volumeConflict, ShortTitleContext,
 } from '@/lib/utils/match-gates';
+import { firstNumberOutsideSeries, seriesStandsIn } from '@/lib/utils/series-stand-in';
 
 const EN = ['the', 'a', 'an', 'of', 'on', 'in', 'at', 'by', 'for'];
 
@@ -219,5 +220,60 @@ describe('volume conflict with the catalog series part (G4c, #330)', () => {
     ['Way of Kings (Book 1) (Book 2)', 'Way of Kings Book 3', { seriesPart: '1' }, false],
   ])('%s vs %s (%o) → %s', (title, release, book, expected) => {
     expect(volumeConflict(title, release, EN, undefined, book)).toBe(expected);
+  });
+});
+
+describe('the first number left once the series name is taken out (G3 series stand-in)', () => {
+  it.each([
+    ['Die.drei.Ausrufezeichen.060.-.Liebes-Chaos', 'Die drei !!!', '60'],
+    ['Series Book 12 - Title', 'Series', '12'],
+    ['Series #12 - Title', 'Series', '12'],
+    ['Series T12 Title', 'Series', '12'],
+    ['Series 2.50 Title', 'Series', '2.5'],
+    ['Series 13 - Title', 'Series', '13'],
+    ['Series 12 - Title MP3 128', 'Series', '12'],
+    ['Die drei !!! 061 - Liebes-Chaos MP3 60', 'Die drei !!!', '61'],
+    ['Phase 2 - Rogue Moon - Book 5', 'Phase 2', '5'],
+    ['Phase 2 - Rogue Moon', 'Phase 2', null],
+    ['Series 2012 - 12 - Title', 'Series', '2012'],
+    ['Series 10-14 - Title', 'Series', null],
+    ['Series Books 12-14 - Title', 'Series', null],
+    ['Series 10-14 - 12 - Title', 'Series', '12'],
+    ['Series - Title 12 kbps', 'Series', null],
+    ['Series - Title 2012-05-12', 'Series', null],
+    ['Series - Title [12/40]', 'Series', null],
+    ['Title 12', 'Series', null],
+  ])('%s (%s) → %s', (release, series, expected) => {
+    expect(firstNumberOutsideSeries(release, series)).toBe(expected);
+  });
+});
+
+describe('series stand-in for the author (G3)', () => {
+  const DE = ['der', 'die', 'das', 'ein', 'eine', 'und', 'von', 'zu', 'den', 'dem', 'des'];
+  const drei = (seriesPart?: string, series = 'Die drei !!!') => ({ series, seriesPart });
+
+  it.each([
+    ['Liebes-Chaos', 'Die.drei.Ausrufezeichen.060.-.Liebes-Chaos', drei('60'), true],
+    ['Liebes-Chaos', 'Die.drei.Ausrufezeichen.060.-.Liebes-Chaos', drei('Book 60'), true],
+    ['Liebes-Chaos', 'Die.drei.Ausrufezeichen.061.-.Liebes-Chaos', drei('60'), false],
+    ['Liebes-Chaos', 'Die.drei.Ausrufezeichen.060.-.Liebes-Chaos', drei(), false],
+    ['Liebes-Chaos', 'Die.drei.Ausrufezeichen.060.-.Liebes-Chaos', drei('59-61'), false],
+    ['Liebes-Chaos', 'Die.drei.Ausrufezeichen.060.-.Liebes-Chaos', drei('60', 'Die !!!'), false],
+    ['Liebes-Chaos', 'Ausrufezeichen.060.-.Liebes-Chaos', drei('60'), false],
+    ['Liebes-Chaos', 'Die.dreier.060.-.Liebes-Chaos', drei('60'), false],
+    ['Die drei !!! 60', 'Die.drei.Fragezeichen.060', drei('60'), false],
+    ['Folge 60', 'Die.drei.Fragezeichen.Folge.060', drei('60'), false],
+    ['Die drei !!! 60: Liebes-Chaos', 'Die.drei.Ausrufezeichen.060.-.Liebes-Chaos', drei('60'), true],
+    ['Liebes-Chaos', 'Die drei !!! 060 - Liebes-Chaos MP3 128', drei('60'), true],
+    ['Liebes-Chaos', 'Die drei !!! 061 - Liebes-Chaos MP3 60', drei('60'), false],
+    ['Liebes-Chaos', 'Die drei !!! 061 - Liebes-Chaos Teil 2 (60 Std)', drei('60'), false],
+    ['Liebes-Chaos', 'Die drei !!! 061 - Liebes-Chaos 60 kbit', drei('60'), false],
+    ['Liebes-Chaos', 'Die.drei.Ausrufezeichen.2012.060.-.Liebes-Chaos', drei('60'), false],
+    ['Das Geheimnis der Burg (Teil 1)', 'Die.drei.Fragezeichen.129.Das.Geheimnis.der.Burg.Teil.2.German.MP3.128', drei('128', 'Die drei ???'), false],
+    ['Das gefleckte Band', 'Sherlock.Holmes.Die.Originale.03.Das.gefleckte.Band.German.MP3.12', drei('12', 'Sherlock Holmes'), false],
+    ['Rogue Moon', 'Phase 2 - Rogue Moon - Book 5', drei('2', 'Phase 2'), false],
+    ['Rogue Moon', 'Phase 2 - Rogue Moon - Book 2', drei('2', 'Phase 2'), true],
+  ])('%s vs %s (%o) → %s', (title, release, catalog, expected) => {
+    expect(seriesStandsIn(title, release, DE, undefined, catalog)).toBe(expected);
   });
 });

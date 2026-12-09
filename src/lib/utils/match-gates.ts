@@ -116,7 +116,7 @@ const numberOf = (word: string): string | null => {
   return DIGITS_RE.test(folded) ? folded : null;
 };
 /** Words that say which book, not what it is called: volume words and numbers */
-const isPositionWord = (word: string): boolean => VOLUME_WORD_SET.has(word) || numberOf(word) !== null;
+export const isPositionWord = (word: string): boolean => VOLUME_WORD_SET.has(word) || numberOf(word) !== null;
 
 /**
  * True when the release text after the title starts with a colon and that subtitle (up to the next
@@ -303,6 +303,19 @@ function numberValues(token: string | undefined): string[] | null {
   return values;
 }
 
+/** Release tokens for position reading: dates and part counts are never a position */
+export const releasePositionTokens = (release: string, characterReplacements?: Record<string, string>): string[] =>
+  positionTokens(release.replace(DATE_RE, ' ').replace(PART_COUNT_RE, ' '), characterReplacements);
+
+/**
+ * The one position named at token i as G4c reads numbers: bare or after a position word, zero-padded or decimal.
+ * Null for a range, a number before a unit or no number. "060" → "60", "book 12" → "12", "10to14" → null
+ */
+export function singlePositionAt(tokens: string[], i: number): string | null {
+  const values = positionAt(tokens, i, true)?.values;
+  return values?.length === 1 ? values[0] : null;
+}
+
 /** The positions named at token i ("t03", "book 2", "vol 1to3"; with bare, also "2") and the tokens spanned */
 function positionAt(tokens: string[], i: number, bare = false): { values: string[]; span: number } | null {
   const glued = POSITION_TOKEN_RE.exec(tokens[i] ?? '');
@@ -357,7 +370,7 @@ export function volumeConflict(
     }
     if (start < tokens.length) anchors.push({ words: tokens.slice(start), series: false });
   });
-  const releaseTokens = positionTokens(release.replace(DATE_RE, ' ').replace(PART_COUNT_RE, ' '), characterReplacements);
+  const releaseTokens = releasePositionTokens(release, characterReplacements);
   const seriesWords = catalog.series ? positionTokens(catalog.series.replace(FULLWIDTH_RE, fromFullwidth), characterReplacements) : [];
   // The book's own title words beyond the series name; all of them in the release name this book
   const seriesSet = new Set(seriesWords);
