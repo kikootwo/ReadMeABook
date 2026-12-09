@@ -31,6 +31,7 @@ export interface RequestActionsDropdownProps {
     downloadAttempts?: number;
     customSearchTerms?: string | null;
     explicit?: boolean; // #542
+    accessRequest?: boolean; // book already in the library: nothing that starts work (those routes answer 409, Explicit 403)
   };
   /** Audiobookshelf mode: Mark explicit / Remove explicit mark (#542) */
   showExplicit?: boolean;
@@ -78,9 +79,9 @@ export function RequestActionsDropdown({
   const canViewDetails = !isEbook && !!request.asin && !!onViewDetails;
 
   // Determine available actions based on status
-  const canSearch = (SEARCHABLE_STATUSES as readonly string[]).includes(request.status);
-  const canAdjustSearchTerms = ['pending', 'failed', 'awaiting_search', 'awaiting_release', 'searching'].includes(request.status);
-  const canRetryDownload = request.status === 'failed' && (request.downloadAttempts ?? 0) > 0 && !!onRetryDownload;
+  const canSearch = !request.accessRequest && (SEARCHABLE_STATUSES as readonly string[]).includes(request.status);
+  const canAdjustSearchTerms = !request.accessRequest && ['pending', 'failed', 'awaiting_search', 'awaiting_release', 'searching'].includes(request.status);
+  const canRetryDownload = !request.accessRequest && request.status === 'failed' && (request.downloadAttempts ?? 0) > 0 && !!onRetryDownload;
   const canCancel = (CANCELLABLE_STATUSES as readonly string[]).includes(request.status);
   const canDelete = true; // Admins can always delete
 
@@ -114,7 +115,7 @@ export function RequestActionsDropdown({
     ['downloading', 'processing', 'downloaded', 'available'].includes(request.status);
 
   // Ebook actions (Grab Ebook, Interactive Search Ebook) only for audiobook requests
-  const canFetchEbook = !isEbook && ebookSidecarEnabled && (EBOOK_FETCHABLE_STATUSES as readonly string[]).includes(request.status);
+  const canFetchEbook = !isEbook && !request.accessRequest && ebookSidecarEnabled && (EBOOK_FETCHABLE_STATUSES as readonly string[]).includes(request.status);
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -333,7 +334,7 @@ export function RequestActionsDropdown({
               </button>
             )}
 
-            {canAddTorrent(request) && <AddTorrentMenuItem onClick={() => { setIsOpen(false); setShowAddTorrent(true); }} />}
+            {!request.accessRequest && canAddTorrent(request) && <AddTorrentMenuItem onClick={() => { setIsOpen(false); setShowAddTorrent(true); }} />}
 
             {/* View Source */}
             {canViewSource && viewSourceUrl && (
@@ -410,7 +411,7 @@ export function RequestActionsDropdown({
               </button>
             )}
 
-            {showExplicit && !isEbook && (
+            {showExplicit && !isEbook && !request.accessRequest && (
               <ExplicitMenuItem requestId={request.requestId} explicit={request.explicit === true} status={request.status} onDone={() => setIsOpen(false)} />
             )}
 

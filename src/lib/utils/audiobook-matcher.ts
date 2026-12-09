@@ -28,6 +28,8 @@ export interface AudiobookMatchResult {
   plexRatingKey: string | null;
   title: string;
   author: string;
+  /** The library item's own ASIN (null for an item matched through its GUID) */
+  asin?: string | null;
 }
 
 /**
@@ -187,6 +189,8 @@ export async function enrichAudiobooksWithMatches(
 
   // Card ASIN -> its own library item (direct match): a report lands on the book linked to that item first
   const ownItemByCard = new Map(results.filter((r) => r.plexGuid).map((r) => [r.asin, r.plexGuid as string]));
+  // Access requests (#624): `libraryAccess` on direct matches only, before edition and sibling marking
+  if (userId) await (await import('@/lib/services/library-access.service')).applyLibraryAccess(results.filter((r) => ownItemByCard.has(r.asin)), userId);
 
   // Card ASIN -> the library item that owns it through another edition or a works sibling: a report
   // from that card is recorded against the item (#639), so its issue state shows on the card
@@ -262,6 +266,7 @@ export async function enrichAudiobooksWithMatches(
         where: {
           deletedAt: null, // Only include active (non-deleted) requests
           type: 'audiobook', // Only check audiobook requests, not ebook requests
+          accessRequest: false, // an access request (#624) never routes the card's actions
         },
         select: {
           id: true,

@@ -275,6 +275,9 @@ model Request {
   // Marked Explicit (#542): the requester or an admin sets it, only an admin clears it. In ABS mode the delivery step
   // turns on the ABS item's Explicit flag (never off). Kept by a re-request and a reported-issue Replace.
   explicit         Boolean   @default(false)
+  // Access request (#624): a manual request for a book already in the library while ABS requester tags are on.
+  // Never searched or downloaded; approval makes it available and tags the requester. Left out of reads by default (db.ts).
+  accessRequest    Boolean   @default(false) @map("access_request")
 
   // Soft delete support
   deletedAt DateTime? @map("deleted_at")

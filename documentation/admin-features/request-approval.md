@@ -116,6 +116,7 @@ Select torrent for existing request (request page interactive search)
 **Approval Check:**
 - Blocks if already in 'awaiting_approval' status
 - Blocks a non-admin on a `denied` request: 403 `{ error: 'RequestDenied' }` (#232); admins can still pick
+- An access request (#624), any status, any role: 409 `{ error: 'AccessRequest' }`, nothing written (`refuseAccessRequest`, `src/lib/services/access-request-guard.ts`: a `count` with `accessRequest: true` in its `where`, so the client's global omit cannot hide it). Same guard, same 409: interactive search, manual search, PATCH retry, admin add-torrent, admin retry-download, admin search-terms with `triggerSearch`, select-ebook, interactive-search-ebook, fetch-ebook, manual import into a named request (manual/bulk import never recycle an access request: `accessRequest: false` in their lookup and claim)
 - Re-checks approval requirements based on CURRENT settings
 - If needed → Status 'awaiting_approval', stores torrent, sends pending notification
 - If auto-approved → Status 'downloading', starts download, sends approved notification
@@ -249,6 +250,18 @@ Approve or deny a specific request
 - Result: a typed union (`ok` + status / pick source / dropped reason / release date, or `not_found`, `invalid_status`, `source_unavailable`, `pick_rejected`); `approvalMessage()` builds the web messages above. Discord shows fixed texts from the result fields, never a service message
 - After the decision: approve always queues the `request_approved` notification once the claim stands (deny sends none), then `syncDiscordApprovalDecision(id, decision)` through the running-check facade, never awaited ([discord-bot.md](../integrations/discord-bot.md#approval-from-discord))
 - Tests: `tests/api/approve-route.characterisation.test.ts` (every route branch), `tests/discord/approval-service.test.ts` (races, rollback, job already queued, read after the claim and its failure)
+
+### Access requests (#624)
+- First step of `approve()` for `accessRequest && type === 'audiobook'` (read with `omit: { accessRequest: false }`): `approveAccessRequest` (`src/lib/services/request-approval-access.ts`); every entry gets it (web, bulk approve posts to the route, Discord button `via: 'discord'`, token `via: 'api_token'`)
+- Book in the library (`libraryHolding` + `grantable`, same test as the creator: another live `available` request for the ASIN that is not an access request, OR a `findPlexMatch` item whose `asin` equals the book's, case-insensitive; a looser match counts as not in the library here):
+  - no admin pick → grant: compare-and-set → `available`, `approvalBypassedBy` NULL, `request_available` (no `request_approved`), tag step for this book, Discord told `approved`. Result `status: 'available'`, `accessGranted: true`, `accessTagged` (tag written or already on the item); route JSON `accessGranted: true` (absent for every other approval), message "Access granted: the book is already in the library"; token audit outcome `approved`, status `available`. Nothing queued, no rollback
+  - admin pick → `400` (`pick_rejected`) "This asks for access to a book already in the library: approve it without a release.", nothing written
+- Book left the library → the normal approval (admin pick downloads; else search with the release gate); its claim is `where accessRequest: true` and writes `accessRequest: false` in the same update; a rollback sets it back. `source_unavailable` / `pick_rejected` write nothing
+- Every start claim states the flag it expects (`accessRequest: false` for a normal approval): a row read without its flag fails the claim (`invalid_status`) instead of searching
+- The grant reads `system.backend_mode` before its compare-and-set: a throw there fails the approval with nothing changed. The grant passes `explicit: false` to `applyItemMarks` (never the Explicit flag)
+- Lost compare-and-set (another decision, delete, withdraw) → `invalid_status` / `not_found` as for any request
+- Discord Approve reply: "Approved. The book was already in the library, so nothing was downloaded." + " Access was granted in Audiobookshelf." only when `accessTagged`
+- Tests: `tests/discord/approval-service.access.test.ts` (each `via`, the Discord button, races, left-library and its failures, pick, held through a request row, looser match, a read without the flag), `tests/api/access-request-guards.test.ts` (every route above, approval, delete, sweep, with the global omit emulated), `tests/api/access-request-responses.routes.test.ts`
 
 ### GET /api/admin/settings/auto-approve
 Get global auto-approve setting

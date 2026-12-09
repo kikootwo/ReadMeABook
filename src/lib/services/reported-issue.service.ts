@@ -141,12 +141,13 @@ export async function replaceAudiobook(
 
   const audiobook = issue.audiobook;
 
-  // Step 1: Find existing active request for this audiobook
+  // Step 1: Find existing active request for this audiobook (never an access request: it owns no files, #624)
   const existingRequest = await prisma.request.findFirst({
     where: {
       audiobookId: audiobook.id,
       type: 'audiobook',
       deletedAt: null,
+      accessRequest: false,
     },
     orderBy: { createdAt: 'desc' },
     include: { user: { select: { id: true, deletedAt: true, registrationStatus: true } } },

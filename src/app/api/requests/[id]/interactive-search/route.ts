@@ -16,6 +16,7 @@ import { RMABLogger } from '@/lib/utils/logger';
 import { denyWithoutInteractiveSearchAccess } from '@/lib/middleware/interactive-search-access';
 import { stripProwlarrKeyFromResults } from '@/lib/services/download-selection-guard';
 import { readJsonBody } from '@/lib/utils/request-body';
+import { refuseAccessRequest } from '@/lib/services/access-request-guard';
 
 const logger = RMABLogger.create('API.InteractiveSearch');
 const MAX_RANKED_RESULTS = 100;
@@ -73,6 +74,10 @@ export async function POST(
           { status: 403 }
         );
       }
+
+      // An access request (#624) is never searched, downloaded or imported, in any status, for any role
+      const accessRefusal = await refuseAccessRequest(id);
+      if (accessRefusal) return accessRefusal;
 
       // Check if request is awaiting approval (admins can still search to override the user's selection)
       if (requestRecord.status === 'awaiting_approval' && req.user.role !== 'admin') {

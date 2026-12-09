@@ -122,6 +122,7 @@ export async function POST(
         return NextResponse.json({
           success: true,
           message: approvalMessage(result),
+          ...(result.accessGranted ? { accessGranted: true } : {}),
           ...(result.status === 'awaiting_release' ? { awaitingRelease: true } : {}),
           ...(result.droppedPickReason ? { selectionDropped: result.droppedPickReason } : {}),
           request: result.request,

@@ -18,6 +18,7 @@ import { startAnnasArchiveDownload, startIndexerEbookDownload, type SelectedEboo
 import { denyWithoutInteractiveSearchAccess } from '@/lib/middleware/interactive-search-access';
 import { guardEbookSelection, selectionFailureResponse } from '@/lib/services/download-selection-guard';
 import { readJsonBody } from '@/lib/utils/request-body';
+import { findEbookParentRequest } from '@/lib/services/ebook-request-creator.service';
 
 const logger = RMABLogger.create('API.Audiobooks.SelectEbook');
 
@@ -110,17 +111,8 @@ export async function POST(
       });
 
       // Check for available request if audiobook exists in database
-      let availableRequest = null;
-      if (audiobook) {
-        availableRequest = await prisma.request.findFirst({
-          where: {
-            audiobookId: audiobook.id,
-            type: 'audiobook',
-            status: { in: ['downloaded', 'available'] },
-            deletedAt: null,
-          },
-        });
-      }
+      // (the parent: one that owns the book before an access request, #624)
+      const availableRequest = audiobook ? await findEbookParentRequest(audiobook.id) : null;
 
       const isAvailable = !!availableRequest || !!plexMatch;
 

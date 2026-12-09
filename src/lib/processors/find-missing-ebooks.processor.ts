@@ -137,6 +137,7 @@ export async function processFindMissingEbooks(payload: FindMissingEbooksPayload
       ) e ON TRUE
       WHERE p.status IN ('downloaded', 'available')
         AND (p.type IS NULL OR p.type <> 'ebook')
+        AND p.access_request = false
         AND p.deleted_at IS NULL
         AND u.deleted_at IS NULL
       ORDER BY p.created_at DESC

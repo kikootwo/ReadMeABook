@@ -60,7 +60,8 @@ export async function resolveImportTarget(
 
 /**
  * The request the import runs on, set to `processing`: the named request, else the book's
- * newest request of this kind, recycled in place; otherwise a new one. A new ebook request
+ * newest request of this kind that is not an access request (#624: one is never recycled; the
+ * route refuses a named one), recycled in place; otherwise a new one. A new ebook request
  * links to the book's delivered audiobook request, as the ebook routes do.
  */
 export async function claimImportRequest(opts: {
@@ -71,7 +72,7 @@ export async function claimImportRequest(opts: {
 }): Promise<{ ok: true; requestId: string; recycled: boolean } | Refusal> {
   const { kind, audiobookId, userId, stored } = opts;
   const newest = stored ? null : await prisma.request.findFirst({
-    where: { audiobookId, type: kind, deletedAt: null },
+    where: { audiobookId, type: kind, deletedAt: null, accessRequest: false },
     orderBy: { createdAt: 'desc' },
   });
   const existing = stored ?? newest;
@@ -85,7 +86,7 @@ export async function claimImportRequest(opts: {
     // (the importing admin's own request never is).
     const bypass = newest && newest.userId !== userId ? approvalBypassMark('manual_import', newest.status) : null;
     const { count } = await prisma.request.updateMany({
-      where: { id: existing.id, status: existing.status }, // unchanged since it was read
+      where: { id: existing.id, status: existing.status, accessRequest: false }, // unchanged since it was read; never an access request
       data: {
         status: 'processing',
         progress: 100,

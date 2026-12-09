@@ -44,6 +44,12 @@ export function resultsText(type: RequestMediaType, query: string, hiddenCount: 
 export function audiobookResultText(result: CreateRequestResult): string {
   if (result.success) {
     const status = (result.request as { status?: unknown } | null)?.status;
+    if ((result.request as { accessRequest?: unknown } | null)?.accessRequest === true) {
+      if (status === 'awaiting_approval') return 'Access requested. The book is already in the library; an admin needs to approve it. Nothing is downloaded while it is there.';
+      return result.accessTagged
+        ? 'Access granted. The book was already in the library, so nothing was downloaded. Access was granted in Audiobookshelf.'
+        : 'Access granted. The book was already in the library, so nothing was downloaded.';
+    }
     if (status === 'awaiting_approval') return 'Requested. An admin needs to approve it before it downloads.';
     if (status === 'awaiting_release') return 'Requested. It is not released yet; the search starts once it is.';
     return 'Requested. The search has started.';
@@ -51,6 +57,8 @@ export function audiobookResultText(result: CreateRequestResult): string {
   switch (result.reason) {
     case 'already_available':
       return 'This audiobook is already in the library.';
+    case 'access_unavailable':
+      return "This audiobook is already in the library, but access can't be requested for your account here. Ask an admin.";
     case 'being_processed':
       return 'This audiobook is already being downloaded or processed.';
     case 'duplicate':

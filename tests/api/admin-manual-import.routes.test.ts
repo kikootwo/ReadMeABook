@@ -224,7 +224,7 @@ describe('Admin manual-import route', () => {
     expect(response.status).toBe(200);
     expect(prismaMock.request.create).not.toHaveBeenCalled();
     expect(prismaMock.request.updateMany).toHaveBeenCalledWith({
-      where: { id: 'req-old', status: 'failed' },
+      where: { id: 'req-old', status: 'failed', accessRequest: false },
       data: expect.objectContaining({ status: 'processing', autoRerequestCount: 0 }),
     });
   });

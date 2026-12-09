@@ -40,11 +40,12 @@ export function resetLibraryDb(db: LibraryDb): void {
 
 const isPlainObject = (v: unknown): v is Row => v !== null && typeof v === 'object' && !(v instanceof Date) && !Array.isArray(v);
 
-/** Equality, notIn, in, contains, not, OR, and a nested where on a to-one relation row. */
+/** Equality, notIn, in, contains, not, OR, NOT (a list: none may match), and a nested where on a to-one relation row. */
 function matches(row: Row, where: Where | undefined): boolean {
   if (!where) return true;
   return Object.entries(where).every(([key, cond]) => {
     if (key === 'OR') return (cond as Where[]).some((c) => matches(row, c));
+    if (key === 'NOT') return !(cond as Where[]).some((c) => matches(row, c));
     const value = row[key] ?? null;
     if (isPlainObject(cond) && isPlainObject(value)) return matches(value, cond);
     if (cond !== null && typeof cond === 'object' && !(cond instanceof Date)) {

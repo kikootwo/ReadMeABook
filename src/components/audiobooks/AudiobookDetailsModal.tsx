@@ -30,6 +30,7 @@ import { ExplicitCheckbox } from '@/components/requests/ExplicitCheckbox';
 import { useExplicitMarkEnabled, useSetExplicit } from '@/lib/hooks/useExplicitMark';
 import { useLibraryEdition } from '@/lib/hooks/useLibraryEdition';
 import { RequestedEditionLine } from '@/components/audiobooks/RequestedEditionLine';
+import { LibraryAccessButton, libraryAccessRing, type AccessOutcome, type LibraryAccess } from '@/components/audiobooks/LibraryAccessButton';
 import { seriesLine } from '@/lib/utils/series-part';
 
 interface AudiobookDetailsModalProps {
@@ -60,6 +61,11 @@ interface AudiobookDetailsModalProps {
   aiReason?: string | null;
   /** Optional admin action buttons (Approve / Search / Deny) rendered as a second row in the action bar */
   adminActions?: React.ReactNode;
+  /** Search cards, book in the library, requester tags on: the caller's access state (LibraryAccessButton) */
+  libraryAccess?: LibraryAccess | null;
+  onLibraryAccessChange?: (outcome: AccessOutcome) => void;
+  /** The request behind requestId is an access request: no Interactive Search, no Manual Import (both answer 409) */
+  accessRequest?: boolean;
 }
 
 // Status helper
@@ -112,6 +118,9 @@ export function AudiobookDetailsModal({
   plexGuid = null,
   aiReason = null,
   adminActions,
+  libraryAccess = null,
+  onLibraryAccessChange,
+  accessRequest = false,
 }: AudiobookDetailsModalProps) {
   const { user } = useAuth();
   const { squareCovers } = usePreferences();
@@ -160,7 +169,7 @@ export function AudiobookDetailsModal({
   const effectiveStatus = localRequestStatus;
   const status = getStatusInfo(isAvailable, effectiveStatus, requestedByUsername);
   const summaryText = shown?.description?.trim() ?? '';
-  const canShowEbookButtons = isAvailable && ebookStatus?.ebookSourcesEnabled && !ebookStatus?.hasActiveEbookRequest;
+  const canShowEbookButtons = isAvailable && !libraryAccess && ebookStatus?.ebookSourcesEnabled && !ebookStatus?.hasActiveEbookRequest;
   // Explicit mark (#542): wherever Request shows, Audiobookshelf with the setting on, never on a denied request
   const showExplicit = explicitMarkOn && !!user && status.canRequest && effectiveStatus !== 'denied' && requestType !== 'ebook';
   const sendExplicit = showExplicit && explicit;
@@ -394,7 +403,7 @@ export function AudiobookDetailsModal({
                   <div className={`
                     relative overflow-hidden rounded-2xl shadow-xl shadow-black/20 dark:shadow-black/40
                     ${squareCovers ? 'w-40 sm:w-44 lg:w-52 aspect-square' : 'w-32 sm:w-40 lg:w-48 aspect-[2/3]'}
-                    ${status.type === 'available' ? 'ring-2 ring-emerald-400/60' : ''}
+                    ${status.type === 'available' ? libraryAccessRing(libraryAccess) : ''}
                   `}>
                     {shown.coverArtUrl && !coverError ? (
                       <Image
@@ -474,8 +483,8 @@ export function AudiobookDetailsModal({
                   )}
                   <RequestedEditionLine requested={audiobook} requestedAsin={asin} libraryAsin={library.libraryAsin} libraryShown={!!library.libraryBook} />
 
-                  {/* Status Badge */}
-                  {status.type !== 'none' && (
+                  {/* Status Badge: no In Your Library while the caller has no access (libraryAccess set) */}
+                  {status.type !== 'none' && !(status.type === 'available' && libraryAccess) && (
                     <div className="mt-4 inline-flex">
                       <span className={`
                         inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium
@@ -513,8 +522,8 @@ export function AudiobookDetailsModal({
                     </div>
                   )}
 
-                  {/* Report Issue Button - inline with metadata, not in action bar */}
-                  {isAvailable && !hasReportedIssue && user && (
+                  {/* Report Issue Button - inline with metadata, not in action bar; not while the caller has no access */}
+                  {isAvailable && !libraryAccess && !hasReportedIssue && user && (
                     <div className="mt-2 inline-flex">
                       <button
                         onClick={() => setShowReportIssue(true)}
@@ -640,8 +649,8 @@ export function AudiobookDetailsModal({
                     </div>
                   )}
 
-                  {/* Download Link - subtle utility, visible from any context */}
-                  {isAvailable && downloadAvailable && downloadRequestId && user?.permissions?.download !== false && (
+                  {/* Download Link - subtle utility, visible from any context but to a caller with no access yet */}
+                  {isAvailable && !libraryAccess && downloadAvailable && downloadRequestId && user?.permissions?.download !== false && (
                     <div>
                       <p className="text-gray-500 dark:text-gray-400">Download</p>
                       <button
@@ -707,12 +716,7 @@ export function AudiobookDetailsModal({
               {/* Main Action */}
               <div className="flex-1">
                 {status.type === 'available' ? (
-                  <button
-                    disabled
-                    className="w-full py-3 px-4 rounded-xl font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-900/30"
-                  >
-                    In Your Library
-                  </button>
+                  <LibraryAccessButton audiobook={audiobook} access={libraryAccess} onAccessChange={onLibraryAccessChange} onNotify={showNotification} onRequested={() => { setTimeout(onClose, 1500); onRequestSuccess?.(); }} />
                 ) : status.canRequest ? (
                   <button
                     onClick={handleRequest}
@@ -757,7 +761,7 @@ export function AudiobookDetailsModal({
               </div>
 
               {/* Interactive Search - only if not available (or a My Requests card's downloaded request) and user has permission */}
-              {!isAvailable && status.type !== 'available' && (user?.role === 'admin' || user?.permissions?.interactiveSearch !== false) && (
+              {!isAvailable && status.type !== 'available' && !accessRequest && (user?.role === 'admin' || user?.permissions?.interactiveSearch !== false) && (
                 <button
                   onClick={handleInteractiveSearch}
                   disabled={!user}
@@ -770,8 +774,8 @@ export function AudiobookDetailsModal({
                 </button>
               )}
 
-              {/* Manual Import - admin only, hidden during active processing and completed states */}
-              {user?.role === 'admin' && !isAvailable && !['downloading', 'processing', 'searching', 'downloaded', 'completed', 'available'].includes(effectiveStatus || '') && (
+              {/* Manual Import - admin only, hidden during active processing and completed states, never on an access request */}
+              {user?.role === 'admin' && !isAvailable && !accessRequest && !['downloading', 'processing', 'searching', 'downloaded', 'completed', 'available'].includes(effectiveStatus || '') && (
                 <button
                   onClick={() => setShowManualImport(true)}
                   className="p-3 rounded-xl bg-teal-100 dark:bg-teal-900/30 text-teal-600 dark:text-teal-400 hover:bg-teal-200 dark:hover:bg-teal-900/50 transition-colors"

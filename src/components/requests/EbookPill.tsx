@@ -1,5 +1,5 @@
 /**
- * Component: Ebook and Explicit Pills
+ * Component: Ebook, Explicit and Access request Pills
  * Documentation: documentation/frontend/components.md
  */
 
@@ -25,6 +25,15 @@ export function ExplicitPill() {
   return (
     <span className="inline-flex items-center px-2 py-0.5 text-xs font-medium rounded-full whitespace-nowrap flex-shrink-0 bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-200">
       Explicit
+    </span>
+  );
+}
+
+/** The teal Access request pill: a request for a book already in the library (approval adds access, no download) */
+export function AccessRequestPill() {
+  return (
+    <span className="inline-flex items-center px-2 py-0.5 text-xs font-medium rounded-full whitespace-nowrap flex-shrink-0 bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-200">
+      Access request
     </span>
   );
 }

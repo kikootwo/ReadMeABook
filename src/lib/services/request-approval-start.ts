@@ -11,6 +11,9 @@
  * set and is not deleted (a job that already moved it on is left alone). Once the job is in the
  * queue it runs, so a failure after that point (recording the job's Bull ID) is logged and the
  * request stays started.
+ * Each start's claim also states the access-request flag (#624) it expects: false for a normal
+ * request, true for an access request whose book left the library (the claim then clears it, in the
+ * same write; a rollback sets it back). A flag the read missed can therefore never start a search.
  */
 
 import { Prisma } from '@/generated/prisma/client';
@@ -34,9 +37,12 @@ export const APPROVAL_INCLUDE = {
   user: { select: { id: true, plexUsername: true } },
 } as const;
 
+/** The access-request flag (#624) is read here; responses carry it only when true (hidePlacementRecord). */
+const WITH_ACCESS_FLAG = { accessRequest: false } as const;
+
 /** A request with the approval relations (`where` may add deletedAt etc.). */
 export function findApprovalRequest(where: Prisma.RequestWhereInput) {
-  return prisma.request.findFirst({ where, include: APPROVAL_INCLUDE });
+  return prisma.request.findFirst({ where, include: APPROVAL_INCLUDE, omit: WITH_ACCESS_FLAG });
 }
 
 export type ApprovalRequest = NonNullable<Awaited<ReturnType<typeof findApprovalRequest>>>;
@@ -61,10 +67,20 @@ export function claimWasKept(error: unknown): boolean {
   return keptClaimStatus(error) !== null;
 }
 
-/** One conditional write: true when this caller moved the row out of awaiting_approval. */
-export async function claimFromApproval(id: string, data: Prisma.RequestUpdateManyMutationInput): Promise<boolean> {
-  const { count } = await prisma.request.updateMany({ where: { id, status: 'awaiting_approval', deletedAt: null }, data });
+/** One conditional write: true when this caller moved the row out of awaiting_approval. `where` adds conditions. */
+export async function claimFromApproval(id: string, data: Prisma.RequestUpdateManyMutationInput, where: Prisma.RequestWhereInput = {}): Promise<boolean> {
+  const { count } = await prisma.request.updateMany({ where: { id, status: 'awaiting_approval', deletedAt: null, ...where }, data });
   return count === 1;
+}
+
+/**
+ * A start's claim of the access flag: `fromAccess` (an access request whose book left the library)
+ * claims only a row still flagged and clears the flag; otherwise only an unflagged row.
+ */
+function accessClaim(fromAccess: boolean) {
+  return fromAccess
+    ? { where: { accessRequest: true }, data: { accessRequest: false } }
+    : { where: { accessRequest: false }, data: {} };
 }
 
 /**
@@ -73,7 +89,7 @@ export async function claimFromApproval(id: string, data: Prisma.RequestUpdateMa
  */
 export async function readClaimed(existing: ApprovalRequest, claimed: Partial<ApprovalRequest>): Promise<ApprovalRequest> {
   try {
-    const row = await prisma.request.findUnique({ where: { id: existing.id }, include: APPROVAL_INCLUDE });
+    const row = await prisma.request.findUnique({ where: { id: existing.id }, include: APPROVAL_INCLUDE, omit: WITH_ACCESS_FLAG });
     if (row) return hidePlacementRecord(row);
   } catch (error) {
     logger.warn(`Could not read request ${existing.id} after the decision`, { error: errorForLog(error) });
@@ -96,7 +112,7 @@ async function wasRemoved(id: string): Promise<boolean> {
  * Runs `enqueue`; on failure puts the claimed row back to awaiting_approval, then rethrows.
  * A failure after the job was queued is not rolled back: the job runs, so the request stays started.
  */
-async function enqueueOrRollBack(existing: ApprovalRequest, claimed: ApprovedStatus, enqueue: () => Promise<void>): Promise<void> {
+async function enqueueOrRollBack(existing: ApprovalRequest, claimed: ApprovedStatus, fromAccess: boolean, enqueue: () => Promise<void>): Promise<void> {
   try {
     await enqueue();
   } catch (error) {
@@ -116,6 +132,7 @@ async function enqueueOrRollBack(existing: ApprovalRequest, claimed: ApprovedSta
           status: 'awaiting_approval',
           selectedTorrent: (existing.selectedTorrent ?? Prisma.DbNull) as Prisma.InputJsonValue | typeof Prisma.DbNull,
           approvalBypassedBy: existing.approvalBypassedBy,
+          ...(fromAccess && { accessRequest: true }),
         },
       });
       restored = result.count === 1;
@@ -136,17 +153,19 @@ async function enqueueOrRollBack(existing: ApprovalRequest, claimed: ApprovedSta
 }
 
 /** Downloads the chosen release: Anna's Archive ebook picks as a direct download, the rest through the client. */
-async function startDownload(existing: ApprovalRequest, release: DownloadPick['release']): Promise<StartResult> {
+async function startDownload(existing: ApprovalRequest, release: DownloadPick['release'], fromAccess: boolean): Promise<StartResult> {
+  const access = accessClaim(fromAccess);
   const claimed = await claimFromApproval(existing.id, {
     status: 'downloading',
     selectedTorrent: null as any, // Clear after use
     approvalBypassedBy: null, // approved now: clears an earlier record (#232)
-  });
+    ...access.data,
+  }, access.where);
   if (!claimed) return { claimed: false };
-  const request = await readClaimed(existing, { status: 'downloading', selectedTorrent: null, approvalBypassedBy: null });
+  const request = await readClaimed(existing, { status: 'downloading', selectedTorrent: null, approvalBypassedBy: null, ...access.data });
 
   const jobQueue = getJobQueueService();
-  await enqueueOrRollBack(existing, 'downloading', async () => {
+  await enqueueOrRollBack(existing, 'downloading', fromAccess, async () => {
     if (existing.type === 'ebook' && release.source === 'annas_archive') {
       const format = release.format || 'epub';
       const downloadHistory = await prisma.downloadHistory.create({
@@ -191,7 +210,7 @@ async function startDownload(existing: ApprovalRequest, release: DownloadPick['r
  * No usable release: the type's automatic search, unless the book is unreleased and the
  * release gate says wait (same check as request creation; ebook requests never wait there).
  */
-async function startSearch(existing: ApprovalRequest, adminId: string): Promise<StartResult> {
+async function startSearch(existing: ApprovalRequest, adminId: string, fromAccess: boolean): Promise<StartResult> {
   const isEbook = existing.type === 'ebook';
   const waitForRelease = !isEbook && await shouldWaitForRelease(existing.releaseDate);
   logger.info(waitForRelease
@@ -206,17 +225,20 @@ async function startSearch(existing: ApprovalRequest, adminId: string): Promise<
 
   // awaiting_release: retry_missing_torrents starts the search on release day
   const status: ApprovedStatus = waitForRelease ? 'awaiting_release' : 'pending';
+  const access = accessClaim(fromAccess);
   const claimed = await claimFromApproval(existing.id, {
     status,
     approvalBypassedBy: null, // approved now: clears an earlier record (#232)
     // Drop an unusable stored pick so it can't be approved again
     ...(existing.selectedTorrent ? { selectedTorrent: Prisma.DbNull } : {}),
-  });
+    ...access.data,
+  }, access.where);
   if (!claimed) return { claimed: false };
   const request = await readClaimed(existing, {
     status,
     approvalBypassedBy: null,
     ...(existing.selectedTorrent ? { selectedTorrent: null } : {}),
+    ...access.data,
   });
   // Searched later by the daily retry job
   if (waitForRelease) return { claimed: true, status, request };
@@ -228,18 +250,19 @@ async function startSearch(existing: ApprovalRequest, adminId: string): Promise<
     author: existing.audiobook.author,
     asin: existing.audiobook.audibleAsin || undefined,
   };
-  await enqueueOrRollBack(existing, status, async () => {
+  await enqueueOrRollBack(existing, status, fromAccess, async () => {
     if (isEbook) await jobQueue.addSearchEbookJob(existing.id, book);
     else await jobQueue.addSearchJob(existing.id, book);
   });
   return { claimed: true, status, request };
 }
 
-/** Claims and starts an approved request with the chosen release (or a search). */
+/** Claims and starts an approved request with the chosen release (or a search). `fromAccess`: an access request whose book left the library. */
 export function startApprovedRequest(
   existing: ApprovalRequest,
   pick: Extract<ApprovalPick, { kind: 'download' | 'search' }>,
-  adminId: string
+  adminId: string,
+  fromAccess = false
 ): Promise<StartResult> {
-  return pick.kind === 'download' ? startDownload(existing, pick.release) : startSearch(existing, adminId);
+  return pick.kind === 'download' ? startDownload(existing, pick.release, fromAccess) : startSearch(existing, adminId, fromAccess);
 }
