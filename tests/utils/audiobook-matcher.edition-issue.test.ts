@@ -4,7 +4,8 @@
  *
  * A report from such a card is recorded against the book linked to the library item (else the book
  * with the item's ASIN), so the card shows "issue reported" when that book has an open issue: through
- * a merged edition or a works sibling. The real issue query runs against a small fake of open issues
+ * a merged edition or a works sibling. The item's own card shows an open issue on the book linked to
+ * its item too (a report from it lands there). The real issue query runs against a small fake of open issues
  * that applies its filters, in the one query the matcher makes.
  */
 
@@ -114,6 +115,24 @@ describe('enrichAudiobooksWithMatches: issue state of a card owned through anoth
 
     expect(result).toMatchObject({ asin: CARD, isAvailable: true, hasReportedIssue: false });
     expect(result).not.toHaveProperty('libraryAsin');
+  });
+
+  it("the item's own card: an open issue on the book linked to it (another ASIN) shows, in the one query", async () => {
+    openIssues = [{ audibleAsin: REQUESTED, absItemId: GUID }];
+
+    const [own, edition] = await enrichAudiobooksWithMatches([{ asin: HELD, title: 'Library Title', author: 'Library Author' }, card], 'user-1', byEdition());
+
+    expect(own).toMatchObject({ asin: HELD, isAvailable: true, plexGuid: GUID, hasReportedIssue: true });
+    expect(edition).toMatchObject({ asin: CARD, hasReportedIssue: true });
+    expect(prismaMock.reportedIssue.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("the item's own card: an issue linked to another library item does not show", async () => {
+    openIssues = [{ audibleAsin: REQUESTED, plexGuid: 'another-item' }];
+
+    const [own] = await enrichAudiobooksWithMatches([{ asin: HELD, title: 'Library Title', author: 'Library Author' }], 'user-1');
+
+    expect(own).toMatchObject({ asin: HELD, isAvailable: true, hasReportedIssue: false });
   });
 
   it('a card not in the library keeps its own issue state only', async () => {

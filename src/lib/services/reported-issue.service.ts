@@ -313,14 +313,19 @@ export type OwningLibraryItem = { asin: string; plexGuid: string };
  * Batch query for open issues by ASINs (used for enrichment in audiobook-matcher). A card in
  * `ownedThrough` is in the set too when a report from it would meet an open issue
  * (reported-issue-book.ts): on the book linked to its library item, or on the book with that
- * item's ASIN (ignoring case). One query either way.
+ * item's ASIN (ignoring case). A card in `ownItemByCard` (its own ASIN matches that library item)
+ * is in the set too when the book linked to its item has an open issue. One query either way.
  */
-export async function getOpenIssuesByAsins(asins: string[], ownedThrough: Map<string, OwningLibraryItem> = new Map()): Promise<Set<string>> {
+export async function getOpenIssuesByAsins(
+  asins: string[],
+  ownedThrough: Map<string, OwningLibraryItem> = new Map(),
+  ownItemByCard: Map<string, string> = new Map()
+): Promise<Set<string>> {
   const items = [...ownedThrough.values()];
-  if (asins.length === 0 && items.length === 0) return new Set();
+  if (asins.length === 0 && items.length === 0 && ownItemByCard.size === 0) return new Set();
 
   const byAsin = { audibleAsin: { in: [...new Set([...asins, ...items.flatMap((i) => [i.asin, i.asin.toUpperCase()])])] } };
-  const guids = [...new Set(items.map((i) => i.plexGuid))];
+  const guids = [...new Set([...items.map((i) => i.plexGuid), ...ownItemByCard.values()])];
   const issues = await prisma.reportedIssue.findMany({
     where: {
       status: 'open',
@@ -342,6 +347,9 @@ export async function getOpenIssuesByAsins(asins: string[], ownedThrough: Map<st
   const withIssue = new Set(asins.filter((asin) => keys.has(asin)));
   for (const [cardAsin, item] of ownedThrough) {
     if (keys.has(`GUID:${item.plexGuid}`) || keys.has(`ASIN:${item.asin.toUpperCase()}`)) withIssue.add(cardAsin);
+  }
+  for (const [cardAsin, guid] of ownItemByCard) {
+    if (keys.has(`GUID:${guid}`)) withIssue.add(cardAsin);
   }
   return withIssue;
 }

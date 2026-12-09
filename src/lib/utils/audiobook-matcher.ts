@@ -185,6 +185,9 @@ export async function enrichAudiobooksWithMatches(
     }
   }
 
+  // Card ASIN -> its own library item (direct match): a report lands on the book linked to that item first
+  const ownItemByCard = new Map(results.filter((r) => r.plexGuid).map((r) => [r.asin, r.plexGuid as string]));
+
   // Card ASIN -> the library item that owns it through another edition or a works sibling: a report
   // from that card is recorded against the item (#639), so its issue state shows on the card
   const libraryItemByCard = editions ? await markOwnedViaEditions(results, editions) : new Map<string, OwningLibraryItem>();
@@ -322,7 +325,7 @@ export async function enrichAudiobooksWithMatches(
 
   // Enrich with reported issue status
   const { getOpenIssuesByAsins } = await import('@/lib/services/reported-issue.service');
-  const asinsWithIssues = await getOpenIssuesByAsins(asins, libraryItemByCard);
+  const asinsWithIssues = await getOpenIssuesByAsins(asins, libraryItemByCard, ownItemByCard);
   for (const result of results) {
     (result as any).hasReportedIssue = asinsWithIssues.has(result.asin);
   }
