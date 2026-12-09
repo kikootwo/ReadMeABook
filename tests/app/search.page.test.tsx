@@ -6,7 +6,7 @@
 // @vitest-environment jsdom
 
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetMockAuthState } from '../helpers/mock-auth';
 import { resetMockRouter } from '../helpers/mock-next-navigation';
@@ -43,14 +43,17 @@ vi.mock('@/components/audiobooks/AudiobookGrid', () => ({
   AudiobookGrid: ({
     audiobooks,
     emptyMessage,
+    emptyAction,
     cardSize,
   }: {
     audiobooks: any[];
     emptyMessage: string;
+    emptyAction?: React.ReactNode;
     cardSize?: number;
   }) => (
     <div data-testid="grid" data-count={audiobooks.length} data-size={cardSize}>
       <span>{emptyMessage}</span>
+      {audiobooks.length === 0 && emptyAction}
     </div>
   ),
 }));
@@ -240,17 +243,63 @@ describe('SearchPage', () => {
       fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Mistborn' } });
       fireEvent.change(screen.getByLabelText('Narrator'), { target: { value: 'Michael Kramer' } });
       await tick(500);
-      // No count or badge: the button's name stays "Filters" while filters are set
+      // While open, the button's name stays "Filters"; the panel shows the values
       expect(screen.getByRole('button', { name: 'Filters' })).toBe(toggle);
-      const clear = screen.getByRole('button', { name: 'Clear filters' });
+      const panel = document.getElementById(toggle.getAttribute('aria-controls') || '') as HTMLElement;
+      const clear = within(panel).getByRole('button', { name: 'Clear filters' });
       expect(document.getElementById(toggle.getAttribute('aria-controls') || '')).toContainElement(clear);
 
       fireEvent.click(clear);
       expect(screen.getByLabelText('Title')).toHaveValue('');
       expect(screen.getByLabelText('Narrator')).toHaveValue('');
-      expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+      expect(screen.getByLabelText('Title')).toHaveFocus();
+      expect(within(panel).queryByRole('button', { name: 'Clear filters' })).toBeNull();
       await tick(500);
       expect(useSearchMock).toHaveBeenLastCalledWith('', {});
+      expect(screen.getByText('Start typing to search for audiobooks')).toBeInTheDocument();
+    });
+
+    it('collapsed with a filter set, the toggle names it; zero results offer Clear filters, which clears it', async () => {
+      noResults();
+      await renderPage();
+      const toggle = screen.getByRole('button', { name: 'Filters' });
+      fireEvent.click(toggle);
+      fireEvent.change(screen.getByPlaceholderText('Search by title, author, or narrator...'), { target: { value: 'dragon' } });
+      fireEvent.change(screen.getByLabelText('Author'), { target: { value: 'Paolini' } });
+      fireEvent.click(toggle);
+      await tick(500);
+
+      expect(screen.getByRole('button', { name: 'Filters, 1 active: author Paolini' })).toBe(toggle);
+      expect(toggle).toHaveTextContent('Filters · author "Paolini"');
+      expect(screen.getByText('No results found for "dragon", author "Paolini"')).toBeInTheDocument();
+      const emptyClear = within(screen.getByTestId('grid')).getByRole('button', { name: 'Clear filters' });
+
+      fireEvent.click(emptyClear);
+      expect(screen.getByLabelText('Author')).toHaveValue('');
+      expect(screen.getByPlaceholderText('Search by title, author, or narrator...')).toHaveFocus();
+      expect(screen.getByRole('button', { name: 'Filters' })).toBe(toggle);
+      await tick(500);
+      expect(useSearchMock).toHaveBeenLastCalledWith('dragon', {});
+      expect(screen.getByText('No results found for "dragon"')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+    });
+
+    it('zero results without filters: the empty state has no Clear filters button', async () => {
+      noResults();
+      await renderPage();
+      fireEvent.change(screen.getByPlaceholderText('Search by title, author, or narrator...'), { target: { value: 'zzqx' } });
+      await tick(500);
+
+      expect(screen.getByText('No results found for "zzqx"')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+    });
+
+    it('spaces alone in the search box are not a search', async () => {
+      noResults();
+      await renderPage();
+      fireEvent.change(screen.getByPlaceholderText('Search by title, author, or narrator...'), { target: { value: '   ' } });
+      await tick(500);
+
       expect(screen.getByText('Start typing to search for audiobooks')).toBeInTheDocument();
     });
   });

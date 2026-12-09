@@ -14,18 +14,19 @@ import { getOptionalAuthUser } from '@/lib/middleware/auth';
 import { RMABLogger } from '@/lib/utils/logger';
 import { annotateWithIgnoreStatus } from '@/lib/utils/ignored-audiobooks';
 import { LANGUAGE_DISPLAY_NAMES } from '@/lib/constants/language-config';
-import { hasSearchFilters, readSearchFilters } from '@/lib/utils/search-filters';
+import { hasSearchFilters, overlongSearchFilters, readSearchFilters, SEARCH_FILTER_MAX_LENGTH } from '@/lib/utils/search-filters';
 
 const logger = RMABLogger.create('API.Audiobooks.Search');
 
 /**
  * GET /api/audiobooks/search?q=query&title=&author=&narrator=&page=1
- * Search for audiobooks on Audible. Needs keywords (q) or at least one title/author/narrator filter.
+ * Search for audiobooks on Audible. Needs keywords (q) or at least one title/author/narrator filter;
+ * all four are trimmed (blank counts as absent), each filter at most SEARCH_FILTER_MAX_LENGTH characters.
  */
 export async function GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
-    const query = searchParams.get('q') || searchParams.get('query') || '';
+    const query = (searchParams.get('q') || searchParams.get('query') || '').trim();
     const filters = readSearchFilters((name) => searchParams.get(name));
     const page = parseInt(searchParams.get('page') || '1', 10);
 
@@ -34,6 +35,16 @@ export async function GET(request: NextRequest) {
         {
           error: 'ValidationError',
           message: 'A search query or a title, author or narrator filter is required',
+        },
+        { status: 400 }
+      );
+    }
+
+    if (overlongSearchFilters(filters).length > 0) {
+      return NextResponse.json(
+        {
+          error: 'ValidationError',
+          message: `Title, author and narrator are each limited to ${SEARCH_FILTER_MAX_LENGTH} characters`,
         },
         { status: 400 }
       );

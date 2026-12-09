@@ -5,7 +5,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Header } from '@/components/layout/Header';
 import { AudiobookGrid } from '@/components/audiobooks/AudiobookGrid';
 import { LoadMoreBar } from '@/components/ui/LoadMoreBar';
@@ -22,6 +22,7 @@ export default function SearchPage() {
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [filters, setFilters] = useState<SearchFilters>({});
   const [debouncedFilters, setDebouncedFilters] = useState<SearchFilters>({});
+  const searchBoxRef = useRef<HTMLInputElement>(null);
   const { cardSize, setCardSize, squareCovers, setSquareCovers, hideAvailable, setHideAvailable } = usePreferences();
 
   // Debounce the search query and the filters together
@@ -34,7 +35,8 @@ export default function SearchPage() {
     return () => clearTimeout(timer);
   }, [query, filters]);
 
-  const hasSearch = !!debouncedQuery || hasSearchFilters(debouncedFilters);
+  const hasSearch = !!debouncedQuery.trim() || hasSearchFilters(debouncedFilters);
+  const filtered = hasSearchFilters(debouncedFilters);
   const searched = describeSearch(debouncedQuery, debouncedFilters);
 
   const { results, totalResults, hasMore, isLoading, isLoadingMore, loadMore, filterLanguage, hiddenCount } = useSearch(debouncedQuery, debouncedFilters);
@@ -57,6 +59,13 @@ export default function SearchPage() {
 
   const handleSearch = useCallback((e: React.FormEvent) => {
     e.preventDefault();
+  }, []);
+
+  // Zero results with filters: same action as the panel's Clear filters; the button goes with the
+  // empty state, so focus moves to the search box
+  const clearFilters = useCallback(() => {
+    setFilters({});
+    searchBoxRef.current?.focus();
   }, []);
 
   // Header count text: reflects filtered counts
@@ -102,6 +111,7 @@ export default function SearchPage() {
               </svg>
             </div>
             <input
+              ref={searchBoxRef}
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -168,6 +178,17 @@ export default function SearchPage() {
                   languageEmpty
                     ? `No results in ${filterLanguage} for ${searched}`
                     : `No results found for ${searched}`
+                }
+                emptyAction={
+                  filtered && (
+                    <button
+                      type="button"
+                      onClick={clearFilters}
+                      className="mt-3 inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 text-sm font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                    >
+                      Clear filters
+                    </button>
+                  )
                 }
                 cardSize={cardSize}
                 squareCovers={squareCovers}

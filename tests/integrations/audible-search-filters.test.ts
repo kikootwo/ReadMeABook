@@ -75,11 +75,55 @@ describe('GET /api/audiobooks/search parameters sent to Audible', () => {
     });
   });
 
-  it('a title filter alone is enough to search', async () => {
-    const res = await call('title=Mistborn');
+  it('a title filter alone is enough to search, and is also sent as the keywords', async () => {
+    const res = await call('title=%20Mistborn%20');
 
     expect(res.status).toBe(200);
-    expect(sent()).toEqual({ title: 'Mistborn', num_results: AUDIBLE_PAGE_SIZE, page: 0 });
+    expect(sent()).toEqual({ keywords: 'Mistborn', title: 'Mistborn', num_results: AUDIBLE_PAGE_SIZE, page: 0 });
+  });
+
+  it('title with a blank query and an author: the title becomes the keywords', async () => {
+    await call('q=%20%20&title=Dune&author=Frank+Herbert');
+
+    expect(sent()).toEqual({ keywords: 'Dune', title: 'Dune', author: 'Frank Herbert', num_results: AUDIBLE_PAGE_SIZE, page: 0 });
+  });
+
+  it('keywords and a title: the keywords are not replaced', async () => {
+    await call('q=spice&title=Dune');
+
+    expect(sent()).toEqual({ keywords: 'spice', title: 'Dune', num_results: AUDIBLE_PAGE_SIZE, page: 0 });
+  });
+
+  it.each([['author=Paolini', { author: 'Paolini' }], ['narrator=Ray+Porter', { narrator: 'Ray Porter' }]])(
+    'no title (%s): no keywords are added',
+    async (qs, filter) => {
+      await call(qs);
+
+      expect(sent()).toEqual({ ...filter, num_results: AUDIBLE_PAGE_SIZE, page: 0 });
+    }
+  );
+
+  it('keywords are trimmed before they are sent', async () => {
+    await call('q=%20dune%20');
+
+    expect(sent()).toEqual({ keywords: 'dune', num_results: AUDIBLE_PAGE_SIZE, page: 0 });
+  });
+
+  it.each(['title', 'author', 'narrator'])('a %s over 200 characters: 400 with a message and no Audible request', async (name) => {
+    const res = await call(`q=dune&${name}=${'a'.repeat(201)}`);
+
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toBe('ValidationError');
+    expect(body.message).toBe('Title, author and narrator are each limited to 200 characters');
+    expect(clientMock.get).not.toHaveBeenCalled();
+  });
+
+  it('a filter of exactly 200 characters (plus outer spaces) is accepted', async () => {
+    const res = await call(`author=%20${'a'.repeat(200)}%20`);
+
+    expect(res.status).toBe(200);
+    expect(sent()).toEqual({ author: 'a'.repeat(200), num_results: AUDIBLE_PAGE_SIZE, page: 0 });
   });
 
   it('no other query parameter reaches the catalog request', async () => {
@@ -90,7 +134,7 @@ describe('GET /api/audiobooks/search parameters sent to Audible', () => {
     expect(sent()).toEqual({ keywords: 'dune', num_results: AUDIBLE_PAGE_SIZE, page: 0 });
   });
 
-  it.each([[''], ['q='], ['page=2'], ['title=&author=%20&narrator=%20%20'], ['q=&title=%09']])(
+  it.each([[''], ['q='], ['page=2'], ['title=&author=%20&narrator=%20%20'], ['q=&title=%09'], ['q=%20'], ['q=%20%20&author=%20'], ['query=%09']])(
     'nothing to search for (%s): 400 and no Audible request',
     async (qs) => {
       const res = await call(qs);
@@ -122,5 +166,11 @@ describe('search() filters option', () => {
     await getAudibleService().search('', 1, { filters });
 
     expect(sent()).toEqual({ author: 'Leigh Bardugo', num_results: AUDIBLE_PAGE_SIZE, page: 0 });
+  });
+
+  it('with no keywords, a title filter is also sent as the keywords', async () => {
+    await getAudibleService().search('', 1, { filters: { title: 'Dune', narrator: 'Scott Brick' } });
+
+    expect(sent()).toEqual({ keywords: 'Dune', title: 'Dune', narrator: 'Scott Brick', num_results: AUDIBLE_PAGE_SIZE, page: 0 });
   });
 });

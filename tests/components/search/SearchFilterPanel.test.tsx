@@ -46,6 +46,41 @@ describe('SearchFilterPanel', () => {
     expect(JSON.parse(screen.getByTestId('value').textContent || '{}')).toEqual({ author: 'Andy Weir', title: 'Project' });
   });
 
+  it('collapsed with filters set: the toggle names them in order, values cut past 24 characters', () => {
+    render(<Harness initial={{ narrator: 'Ray Porter', title: 'The Very Long Title Of A Book Here' }} />);
+    const toggle = screen.getByRole('button', { name: 'Filters' });
+
+    fireEvent.click(toggle);
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveTextContent('Filters · title "The Very Long Title Of A…", narrator "Ray Porter"');
+    expect(toggle).toHaveAccessibleName('Filters, 2 active: title The Very Long Title Of A Book Here, narrator Ray Porter');
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAccessibleName('Filters');
+    expect(toggle).toHaveTextContent(/^Filters$/);
+  });
+
+  it('collapsed with no filter set: the toggle is just "Filters"', () => {
+    render(<Harness initial={{ author: '  ' }} />);
+
+    expect(screen.getByRole('button', { name: 'Filters' })).toHaveTextContent(/^Filters$/);
+  });
+
+  it('each field accepts at most 200 characters', () => {
+    render(<Harness initial={{}} />);
+
+    for (const label of ['Title', 'Author', 'Narrator']) {
+      expect(screen.getByLabelText(label)).toHaveAttribute('maxLength', '200');
+    }
+  });
+
+  it('says under the fields that Audible applies the filters', () => {
+    render(<Harness initial={{ author: 'Paolini' }} />);
+
+    expect(screen.getByText('Audible applies these filters, so matches can be loose.')).toBeVisible();
+  });
+
   it('Clear filters reports an empty value and the panel stays open', () => {
     render(<Harness initial={{ author: 'Andy Weir', title: 'Project' }} />);
 
@@ -54,5 +89,6 @@ describe('SearchFilterPanel', () => {
     expect(JSON.parse(screen.getByTestId('value').textContent || '{}')).toEqual({});
     expect(screen.getByRole('button', { name: 'Filters' })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByLabelText('Author')).toHaveValue('');
+    expect(screen.getByLabelText('Title')).toHaveFocus();
   });
 });

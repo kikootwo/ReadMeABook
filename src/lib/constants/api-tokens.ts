@@ -103,7 +103,7 @@ export const API_TOKEN_ENDPOINT_DOCS: readonly EndpointDoc[] = [
     path: '/api/audiobooks/search',
     title: 'Search audiobooks',
     description:
-      'Search Audible for audiobooks by title or author. Query params: `q` (keywords), `title`, `author`, `narrator` (filters applied by Audible; at least one of these four is required), `page` (optional). Returns enriched results including per-user request and library availability status. While the admin language filter is on, each page also carries `hiddenCount` (results in other languages left out) and `filterLanguage`, and a page can be empty with `hasMore: true`: keep paging while `hasMore` is true.',
+      'Search Audible for audiobooks by keywords, with optional title, author and narrator filters. Query params: `q` (keywords), `title`, `author`, `narrator` (filters applied by Audible, each at most 200 characters; at least one of these four is required, blank counts as absent), `page` (optional). Returns enriched results including per-user request and library availability status. While the admin language filter is on, each page also carries `hiddenCount` (results in other languages left out) and `filterLanguage`, and a page can be empty with `hasMore: true`: keep paging while `hasMore` is true.',
     requiresAdmin: false,
   },
   {

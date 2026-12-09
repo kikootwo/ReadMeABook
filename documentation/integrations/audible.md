@@ -56,10 +56,10 @@ Parsed via cheerio. Selectors: `.productListItem` (popular/new releases), `.s-re
 - `response_groups=<CATALOG_RESPONSE_GROUPS>`
 
 ### Search filters (title / author / narrator)
-- `GET /api/audiobooks/search?q=&title=&author=&narrator=&page=`: needs `q` (or `query`) or at least one non-blank filter; otherwise 400 `ValidationError`, no Audible call. Response shape unchanged.
-- `src/lib/utils/search-filters.ts`: `readSearchFilters` (only the three names, trimmed, blanks dropped), `catalogSearchParams` (`keywords` only when `q` is non-empty, then the filters under the same names), `searchQueryString` (client), `describeSearch` (logs, empty message).
+- `GET /api/audiobooks/search?q=&title=&author=&narrator=&page=`: needs `q` (or `query`) or at least one non-blank filter; all four trimmed (whitespace = absent); otherwise 400 `ValidationError`, no Audible call. Each filter at most `SEARCH_FILTER_MAX_LENGTH` (200) characters, else 400 `Title, author and narrator are each limited to 200 characters`. Response shape unchanged.
+- `src/lib/utils/search-filters.ts`: `readSearchFilters` (only the three names, trimmed, blanks dropped), `catalogSearchParams` (`keywords` = trimmed `q`; with no `q`, a Title filter is also sent as `keywords`; then the filters under the same names), `overlongSearchFilters` (route length check), `searchQueryString` (client), `describeSearch` (logs, empty message).
 - `search(query, page, { filters })`: other callers (bulk import, BookDate, shelf sync, Discord) pass no filters, so their request is unchanged. No other route parameter reaches the catalog request.
-- Matching is Audible's; `title`/`narrator` are undocumented catalog parameters. Filters combine with each other and with `keywords`, so `total_results` and paging count only matches. Word matching in names; `title=` alone is loose. The admin language filter applies as on any search.
+- Matching is Audible's; `title`/`narrator` are undocumented catalog parameters. Filters combine with each other and with `keywords`, so `total_results` and paging count only matches. Word matching in names; `title=` alone is loose (live, `Dune`: 28/50 titles hold the word, 28 without an author), hence the title-as-keywords rule (`Dune`: 45/50, 2 without an author). The admin language filter applies as on any search.
 
 ## `response_groups` Constant
 
