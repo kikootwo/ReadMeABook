@@ -1,6 +1,6 @@
 # Discord Bot
 
-**Status:** ⏳ In Progress | #231 parts 2-4 of 5: the bot connects when configured; `/request` for audiobooks and ebooks; request cards and Approve / Deny
+**Status:** ⏳ In Progress | #231 parts 2-4 of 5: the bot connects when configured and adds `/request` (audiobooks and ebooks), live request cards and Approve / Deny on approval messages
 
 ## Overview
 Optional Discord bot. Off by default; with it off RMAB loads no Discord code and opens no Discord connection. Users act in Discord as the RMAB account an admin links to their Discord ID ([auth.md](../backend/services/auth.md#discord-identity-link)). Commands: `/request` ([below](#request)); requests made in Discord get live cards and, while waiting, an approval message with Approve / Deny ([below](#request-cards)). A later part adds `/status`, Cancel and `/delete`.
