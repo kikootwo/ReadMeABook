@@ -123,7 +123,7 @@ describe('reportIssue: the library item has a linked book (delivered through a r
 
   it('takes the oldest linked book when none has an active request', async () => {
     books.push(book('newer', { audibleAsin: REQUESTED_ASIN, plexGuid: LIBRARY_GUID, createdAt: new Date('2026-03-01') }));
-    books.push(book('oldest', { audibleAsin: LIBRARY_ASIN, absItemId: LIBRARY_GUID, createdAt: new Date('2025-06-01') }));
+    books.push(book('oldest', { audibleAsin: 'B0EARLIER1', absItemId: LIBRARY_GUID, createdAt: new Date('2025-06-01') }));
 
     await reportIssue(CARD_ASIN, 'user-1', 'Audio skips', CARD);
 
@@ -147,7 +147,8 @@ describe('reportIssue: the library item has a linked book (delivered through a r
       statusCode: 409,
       message: 'An issue has already been reported for this audiobook',
     });
-    expect(issues).toHaveLength(1);
+    expect(issues).toEqual([expect.objectContaining({ audiobookId: 'delivered' })]);
+    expect(createdBooks()).toEqual([]);
   });
 
   it('records on the linked book even when the library item has no ASIN', async () => {
