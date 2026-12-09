@@ -12,7 +12,8 @@ import { Input } from '@/components/ui/Input';
 import { IndexerManagement } from '@/components/admin/indexers/IndexerManagement';
 import { FlagConfigRow } from '@/components/admin/FlagConfigRow';
 import { IndexerFlagConfig } from '@/lib/utils/ranking-algorithm';
-import { useIndexersSettings } from './useIndexersSettings';
+import { listServerType, useIndexersSettings } from './useIndexersSettings';
+import { NEWZNAB_HINT } from '@/components/admin/indexers/newznab-hint';
 import type { Settings, SavedIndexerConfig } from '../../lib/types';
 
 interface IndexersTabProps {
@@ -20,7 +21,8 @@ interface IndexersTabProps {
   originalSettings: Settings | null;
   indexers: SavedIndexerConfig[];
   flagConfigs: IndexerFlagConfig[];
-  onChange: (settings: Settings) => void;
+  /** Takes an updater too: a test or fetch that ends later changes only the field it owns */
+  onChange: (settings: Settings | ((prev: Settings) => Settings)) => void;
   onIndexersChange: (indexers: SavedIndexerConfig[]) => void;
   onFlagConfigsChange: (configs: IndexerFlagConfig[]) => void;
   onValidationChange: (isValid: boolean) => void;
@@ -60,6 +62,7 @@ export function IndexersTab({
     keepIndexersOnConnectionChange,
     cancelConnectionChange,
     configuredIndexersCount,
+    applyServerType,
   } = useIndexersSettings({
     prowlarrUrl: settings.prowlarr.url,
     prowlarrApiKey: settings.prowlarr.apiKey,
@@ -67,9 +70,18 @@ export function IndexersTab({
     originalProwlarrApiKey: originalSettings?.prowlarr.apiKey ?? '',
     configuredIndexersCount: indexers.length,
     indexersLoaded,
+    savedServerType: settings.prowlarr.serverType,
+    redetect: settings.prowlarr.redetect,
+    // Kept off the settings object when false, so a test alone leaves no unsaved change. Applied to
+    // the latest settings, so an edit made while the request ran is kept
+    onRedetectChange: (redetect) =>
+      onChange((prev) => (!!prev.prowlarr.redetect === redetect
+        ? prev
+        : { ...prev, prowlarr: { ...prev.prowlarr, redetect: redetect || undefined } })),
     onValidationChange,
     onRefreshIndexers,
     onClearIndexers: onClearIndexers ?? (() => onIndexersChange([])),
+    savedSnapshot: originalSettings,
   });
 
   // Auto-load indexers when component mounts if prowlarr is configured
@@ -107,6 +119,9 @@ export function IndexersTab({
           }}
           placeholder="http://localhost:9696"
         />
+        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 text-balance">
+          {NEWZNAB_HINT}
+        </p>
       </div>
 
       <div>
@@ -205,6 +220,8 @@ export function IndexersTab({
             // Prowlarr answered: try loading the saved list too, which unlocks editing
             if (!indexersLoaded) void onRefreshIndexers?.();
           }}
+          onServerTypeFetched={applyServerType}
+          serverType={listServerType(settings.prowlarr.serverType, settings.prowlarr.redetect)}
         />
       </div>
 

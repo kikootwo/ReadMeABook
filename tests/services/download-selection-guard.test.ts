@@ -6,19 +6,41 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseProwlarrBase } from '@/lib/utils/prowlarr-url';
 
-const connection = vi.hoisted(() => ({ baseUrl: 'http://prowlarr:9696' }));
+const connection = vi.hoisted(() => ({ baseUrl: 'http://prowlarr:9696', serverType: 'prowlarr' as 'prowlarr' | 'newznab' }));
 vi.mock('@/lib/integrations/prowlarr-connection', async () => {
   const { parseProwlarrBase: parse } = await import('@/lib/utils/prowlarr-url');
   return {
-    getProwlarrConnection: async () => ({ baseUrl: connection.baseUrl, apiKey: 'k', base: parse(connection.baseUrl) }),
+    getProwlarrConnection: async () => ({ baseUrl: connection.baseUrl, apiKey: 'k', base: parse(connection.baseUrl), serverType: connection.serverType }),
   };
 });
 
 import { checkClientDownloadUrl, guardTorrentSelection } from '@/lib/services/download-selection-guard';
 
+describe('checkClientDownloadUrl on a Newznab install', () => {
+  beforeEach(() => {
+    connection.baseUrl = 'http://u:p@hydra.test:5076';
+    connection.serverType = 'newznab';
+  });
+
+  it('accepts a t=get pick on the configured server and rebuilds it without credentials', async () => {
+    expect(await checkClientDownloadUrl('http://HYDRA.test:5076/api?id=a%2Fb&t=get')).toEqual({
+      ok: true,
+      value: 'http://hydra.test:5076/api?t=get&id=a%2Fb',
+    });
+  });
+
+  it('refuses a t=get pick on another host and a Prowlarr download link', async () => {
+    for (const url of ['http://other.test:5076/api?t=get&id=abc', 'http://hydra.test:5076/1/download?link=abc']) {
+      const result = await checkClientDownloadUrl(url);
+      expect(result.ok).toBe(false);
+    }
+  });
+});
+
 describe('checkClientDownloadUrl against the configured Prowlarr base', () => {
   beforeEach(() => {
     connection.baseUrl = 'http://prowlarr:9696';
+    connection.serverType = 'prowlarr';
   });
 
   it.each([

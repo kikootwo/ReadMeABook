@@ -1,0 +1,75 @@
+{
+  "multi": [
+    {
+      "indexer": "Indexer A",
+      "indexerId": 5,
+      "title": "Author A - Book One [M4B 64kbps]",
+      "size": 123456789,
+      "seeders": 12,
+      "leechers": 8,
+      "publishDate": "2024-01-01T10:00:00.000Z",
+      "downloadUrl": "http://prowlarr.test:9696/5/download?apikey=key-123&link=abc",
+      "infoUrl": "https://tracker-a.test/details/101",
+      "infoHash": "0123456789abcdef0123456789abcdef01234567",
+      "guid": "https://tracker-a.test/details/101",
+      "format": "M4B",
+      "bitrate": "64kbps",
+      "hasChapters": true
+    },
+    {
+      "indexer": "Indexer A",
+      "indexerId": 5,
+      "title": "Author B - Book Two (MP3)",
+      "size": 2048,
+      "seeders": 3,
+      "leechers": 0,
+      "publishDate": "2024-01-02T11:30:00.000Z",
+      "downloadUrl": "http://prowlarr.test:9696/5/download?link=def",
+      "guid": {
+        "#text": "https://tracker-a.test/details/102",
+        "@_isPermaLink": "true"
+      },
+      "format": "MP3"
+    },
+    {
+      "indexer": "Indexer B",
+      "indexerId": 5,
+      "title": "Author C - Book Four FLAC",
+      "size": 8192,
+      "seeders": 0,
+      "leechers": 0,
+      "publishDate": "2024-01-04T13:00:00.000Z",
+      "downloadUrl": "http://prowlarr.test:9696/7/download?link=jkl",
+      "guid": 104,
+      "format": "FLAC"
+    },
+    {
+      "indexer": "Unknown",
+      "indexerId": 5,
+      "title": "Author E - Book Six M4A",
+      "size": 0,
+      "seeders": 0,
+      "leechers": 4,
+      "publishDate": "2024-01-06T15:00:00.000Z",
+      "downloadUrl": "http://prowlarr.test:9696/7/download?link=mno",
+      "guid": "https://tracker-b.test/details/106",
+      "format": "M4A"
+    }
+  ],
+  "single": [
+    {
+      "indexer": "Usenet A",
+      "indexerId": 9,
+      "title": "Author F - Usenet Book 128kbps",
+      "size": 555,
+      "seeders": 0,
+      "leechers": 0,
+      "publishDate": "2024-01-07T16:00:00.000Z",
+      "downloadUrl": "http://prowlarr.test:9696/9/download?link=pqr",
+      "guid": "https://usenet-a.test/details/abc",
+      "bitrate": "128kbps"
+    }
+  ],
+  "error": [],
+  "html": []
+}

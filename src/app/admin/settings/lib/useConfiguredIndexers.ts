@@ -35,7 +35,12 @@ const LOAD_ERROR_TEXT = 'Failed to load Prowlarr indexers. Check your Prowlarr U
 export const isIndexerLoadFailureMessage = (message: Message | null): boolean =>
   message?.type === 'error' && (message.text === LOAD_FAILED_TEXT || message.text === LOAD_ERROR_TEXT);
 
-export function useConfiguredIndexers(setMessage: (message: Message) => void) {
+/**
+ * `redetectPending`: the last test found a type other than the saved one. The list on screen then
+ * belongs to the found type and is sent with every save, so a save that confirms the type (and
+ * clears the stored list) stores it.
+ */
+export function useConfiguredIndexers(setMessage: (message: Message) => void, redetectPending = false) {
   const [configuredIndexers, setConfiguredIndexers] = useState<SavedIndexerConfig[]>([]);
   const [originalConfiguredIndexers, setOriginalConfiguredIndexers] = useState<SavedIndexerConfig[]>([]);
   const [flagConfigs, setFlagConfigs] = useState<IndexerFlagConfig[]>([]);
@@ -94,7 +99,7 @@ export function useConfiguredIndexers(setMessage: (message: Message) => void) {
   const flagConfigsChanged = JSON.stringify(flagConfigs) !== JSON.stringify(originalFlagConfigs);
 
   const savePlan: IndexerSavePlan = {
-    saveIndexers: indexersLoaded && (indexersCleared || indexersChanged || flagConfigsChanged),
+    saveIndexers: indexersLoaded && (indexersCleared || indexersChanged || flagConfigsChanged || (redetectPending && configuredIndexers.length > 0)),
     allowEmpty: indexersCleared || (originalConfiguredIndexers.length > 0 && configuredIndexers.length === 0),
     saveFlags: flagsLoaded,
   };

@@ -20,7 +20,10 @@ vi.mock('@/lib/middleware/auth', () => ({
   requireAuth: (req: unknown, handler: (r: unknown) => unknown) => handler(req),
   requireAdmin: (_req: unknown, handler: () => unknown) => handler(),
 }));
-vi.mock('@/lib/db', () => ({ prisma: { configuration: { upsert: upsertMock } } }));
+vi.mock('@/lib/db', () => ({
+  prisma: { configuration: { upsert: upsertMock }, $transaction: async (ops: unknown[]) => Promise.all(ops) },
+}));
+vi.mock('@/lib/integrations/indexer-server-detect', () => ({ detectIndexerServer: async () => ({ serverType: 'prowlarr', answered: true }) }));
 vi.mock('@/lib/services/config.service', () => ({
   getConfigService: () => ({ get: async (key: string) => config.values[key] ?? null, setMany: setManyMock, clearCache: clearCacheMock }),
 }));

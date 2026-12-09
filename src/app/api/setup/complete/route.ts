@@ -16,6 +16,10 @@ import { getSchedulerService } from '@/lib/services/scheduler.service';
 import { RMABLogger } from '@/lib/utils/logger';
 import { toSavedIndexerConfig, type IndexerConfigInput } from '@/lib/utils/indexer-config';
 import { readJsonBody } from '@/lib/utils/request-body';
+import { indexerUrlProblem } from '@/lib/utils/prowlarr-url';
+import { saveSetupIndexerServer } from '@/lib/integrations/indexer-server-config';
+import { detectIndexerServer } from '@/lib/integrations/indexer-server-detect';
+import { DOWNLOAD_CLIENT_TIMEOUT } from '@/lib/constants/download-timeouts';
 import { resolveSetupCategories, withSetupCategory } from '@/lib/services/setup-download-categories';
 
 const logger = RMABLogger.create('API.Setup.Complete');
@@ -131,6 +135,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const prowlarrUrlProblem = typeof prowlarr.url === 'string' && typeof prowlarr.api_key === 'string'
+      ? indexerUrlProblem(prowlarr.url)
+      : 'Prowlarr URL and API key must be text';
+    if (prowlarrUrlProblem) {
+      return NextResponse.json({ success: false, error: prowlarrUrlProblem }, { status: 400 });
+    }
+
     // Validate download client(s)
     if (!downloadClient) {
       return NextResponse.json(
@@ -171,6 +182,17 @@ export async function POST(request: NextRequest) {
     const categoryChoices = await resolveSetupCategories(clients);
     if (!categoryChoices.ok) {
       return NextResponse.json({ success: false, error: categoryChoices.error }, { status: 400 });
+    }
+
+    // Indexer server type, before anything is written: no answer means no save. An answer that
+    // confirms no type saves as Prowlarr with the unconfirmed marker, so the next admin save probes
+    // again. Prowlarr's list gets the client's usual time, as the wizard's Test gave it.
+    const indexerServer = await detectIndexerServer(prowlarr.url, prowlarr.api_key, { prowlarrTimeout: DOWNLOAD_CLIENT_TIMEOUT });
+    if (!indexerServer.answered) {
+      return NextResponse.json(
+        { success: false, error: 'The indexer server did not answer. Check that it is running, then try again.' },
+        { status: 502 }
+      );
     }
 
     // Create admin user (for Plex mode or ABS + Manual auth)
@@ -419,28 +441,13 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Prowlarr configuration
-    await prisma.configuration.upsert({
-      where: { key: 'prowlarr_url' },
-      update: { value: prowlarr.url },
-      create: { key: 'prowlarr_url', value: prowlarr.url },
-    });
-
-    const encryptedProwlarrApiKey = encryptionService.encrypt(prowlarr.api_key);
-    await prisma.configuration.upsert({
-      where: { key: 'prowlarr_api_key' },
-      update: { value: encryptedProwlarrApiKey, encrypted: true },
-      create: { key: 'prowlarr_api_key', value: encryptedProwlarrApiKey, encrypted: true },
-    });
-
-    // Same persisted shape as the Indexers settings tab saves
-    const savedIndexers = JSON.stringify(
-      prowlarr.indexers.map((indexer: IndexerConfigInput) => toSavedIndexerConfig(indexer))
-    );
-    await prisma.configuration.upsert({
-      where: { key: 'prowlarr_indexers' },
-      update: { value: savedIndexers },
-      create: { key: 'prowlarr_indexers', value: savedIndexers },
+    // Prowlarr (or Newznab server) configuration: URL, key, indexers and the detected server type.
+    // Same persisted indexer shape as the Indexers settings tab saves
+    await saveSetupIndexerServer({
+      url: prowlarr.url,
+      apiKey: prowlarr.api_key,
+      indexers: prowlarr.indexers.map((indexer: IndexerConfigInput) => toSavedIndexerConfig(indexer)),
+      detected: indexerServer.serverType,
     });
 
     // Download clients configuration (multi-client support)

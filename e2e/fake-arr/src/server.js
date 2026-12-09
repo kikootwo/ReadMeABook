@@ -2,7 +2,7 @@
  * Component: E2E fake-arr entrypoint (one process, one listener per faked service)
  * Documentation: documentation/testing/e2e-harness.md
  *
- * Listeners: prowlarr (+ relative-redirect hops), tracker (foreign origin for redirect hops),
+ * Listeners: prowlarr (+ relative-redirect hops), newznab (one-indexer Newznab server, + hops), tracker (foreign origin for redirect hops),
  * qbit, sab, plex, metadata (answering proxy for Audible/Audnexus, see metadata.js), control,
  * sinkhole (raw TCP :443 for the Discord hosts, see sinkhole.js). Every non-control request is recorded with its listener port and
  * all headers so specs can assert where credentials travelled.
@@ -14,6 +14,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadConfig, State } from './state.js';
 import { handleProwlarr, handleTrackerHop } from './prowlarr.js';
+import { handleNewznab } from './newznab.js';
 import { handleQbit } from './qbit.js';
 import { handleSab } from './sab.js';
 import { handlePlex } from './plex.js';
@@ -45,6 +46,9 @@ function routerFor(service, state) {
       case 'prowlarr':
         if (handleTrackerHop(state, req, res, url)) return;
         return handleProwlarr(state, req, res, url);
+      case 'newznab':
+        if (handleTrackerHop(state, req, res, url)) return;
+        return handleNewznab(state, req, res, url);
       case 'tracker':
         if (url.pathname === '/announce') return sendText(res, 200, 'd8:intervali1800e5:peerslee');
         if (handleTrackerHop(state, req, res, url)) return;

@@ -88,6 +88,7 @@
 ## Automation Pipeline
 - **Full pipeline overview** → [phase3/README.md](phase3/README.md)
 - **Search via Prowlarr (torrents + NZBs)** → [phase3/prowlarr.md](phase3/prowlarr.md)
+- **Newznab server (one indexer or NZBHydra2) in place of Prowlarr, Usenet only; server type detection, `prowlarr_server_type`, `t=get` links** → [phase3/newznab.md](phase3/newznab.md)
 - **Torrent ranking/selection** → [phase3/ranking-algorithm.md](phase3/ranking-algorithm.md)
 - **Automatic-search match gates (one-word titles, required numbers, author whole words, volume conflict, #223)** → [phase3/match-gates.md](phase3/match-gates.md)
 - **Multi-download-client support (qBittorrent, Transmission, Deluge, SABnzbd, NZBGet; base32 magnets, torrent IDs)** → [phase3/download-clients.md](phase3/download-clients.md)
