@@ -1,0 +1,127 @@
+/**
+ * Component: Request delete guard for access requests (#624)
+ * Documentation: documentation/admin-features/request-deletion.md
+ *
+ * Deleting an access request that never downloaded removes its row only: no file, Audiobookshelf,
+ * download-client or library-record call, no book reset. Linked ebook requests keep today's rule
+ * (undelivered soft-deleted, delivered unlinked); parentless ebook requests on the book are untouched.
+ */
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPrismaMock } from '../helpers/prisma';
+
+const prismaMock = createPrismaMock();
+const forbidden = vi.hoisted(() => {
+  const fail = (name: string) => vi.fn(async () => { throw new Error(`${name} must not run for an access request`); });
+  return {
+    removeAudiobookFolder: fail('removeAudiobookFolder'),
+    deleteBackendItem: fail('deleteBackendItem'),
+    deleteLibraryRecords: fail('deleteLibraryRecords'),
+    removeEbookFiles: fail('removeEbookFiles'),
+    cleanUpRequestDownload: fail('cleanUpRequestDownload'),
+    fsCall: fail('fs'),
+    absCall: fail('Audiobookshelf'),
+  };
+});
+const refreshMock = vi.hoisted(() => vi.fn());
+
+vi.mock('@/lib/db', () => ({ prisma: prismaMock }));
+vi.mock('@/lib/utils/logger', () => ({ RMABLogger: { create: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }) } }));
+vi.mock('@/lib/services/request-delete-files', () => ({
+  removeAudiobookFolder: forbidden.removeAudiobookFolder,
+  deleteBackendItem: forbidden.deleteBackendItem,
+  deleteLibraryRecords: forbidden.deleteLibraryRecords,
+  removeEbookFiles: forbidden.removeEbookFiles,
+  describeKept: () => '',
+}));
+vi.mock('@/lib/services/request-delete-download', () => ({
+  cleanUpRequestDownload: forbidden.cleanUpRequestDownload,
+  emptyDownloadCleanupCounts: () => ({ torrentsRemoved: 0, torrentsKeptSeeding: 0, torrentsKeptUnlimited: 0, torrentsKeptShared: 0, torrentsKeptNotOwned: 0 }),
+}));
+// Any export read from these modules is a call that fails the test (`then` excluded: the module is not a promise)
+const trap = (fn: unknown) => new Proxy({}, { get: (_t, key) => (key === 'then' ? undefined : key === 'default' ? trap(fn) : fn) });
+vi.mock('fs/promises', () => trap(forbidden.fsCall));
+vi.mock('@/lib/services/audiobookshelf/api', () => trap(forbidden.absCall));
+vi.mock('@/lib/services/discord/discord-runtime', () => ({ refreshDiscordRequestCards: refreshMock }));
+
+const BOOK = { id: 'ab-1', title: 'Held', author: 'A', narrator: null, audibleAsin: 'B0HELD', plexGuid: null, absItemId: 'abs-1', filePath: '/media/A/Held', fileFormat: 'm4b', filesHash: 'h' };
+const accessRow = (over: Record<string, unknown> = {}) => ({
+  id: 'req-access', userId: 'carol', audiobookId: 'ab-1', type: 'audiobook', status: 'available', accessRequest: true,
+  completedAt: new Date(), placedEbookFiles: null, audiobook: BOOK, downloadHistory: [], _count: { downloadHistory: 0 }, ...over,
+});
+
+async function remove(options = {}) {
+  const { deleteRequest } = await import('@/lib/services/request-delete.service');
+  return deleteRequest('req-access', 'admin-1', options);
+}
+
+describe('deleting an access request (#624)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    prismaMock.request.findFirst.mockResolvedValue(accessRow());
+    prismaMock.request.findMany.mockResolvedValue([]);
+    prismaMock.request.update.mockResolvedValue({});
+    prismaMock.request.updateMany.mockResolvedValue({ count: 0 });
+    prismaMock.request.count.mockResolvedValue(0);
+  });
+
+  it.each(['available', 'awaiting_approval', 'denied', 'cancelled'])('%s, never downloaded: only the row is soft-deleted; no file, ABS, download or library call', async (status) => {
+    prismaMock.request.findFirst.mockResolvedValue(accessRow({ status }));
+    const result = await remove();
+
+    expect(result).toEqual({
+      success: true,
+      message: 'Request deleted; files kept: it is an access request: the book stays in the library',
+      filesDeleted: false,
+      filesKeptReason: 'it is an access request: the book stays in the library',
+      torrentsRemoved: 0, torrentsKeptSeeding: 0, torrentsKeptUnlimited: 0, torrentsKeptShared: 0, torrentsKeptNotOwned: 0,
+    });
+    for (const fn of Object.values(forbidden)) expect(fn).not.toHaveBeenCalled();
+    expect(prismaMock.audiobook.update).not.toHaveBeenCalled();
+    expect(prismaMock.plexLibrary.deleteMany).not.toHaveBeenCalled();
+    expect(prismaMock.request.update).toHaveBeenCalledTimes(1);
+    expect(prismaMock.request.update).toHaveBeenCalledWith({ where: { id: 'req-access' }, data: { deletedAt: expect.any(Date), deletedBy: 'admin-1' } });
+    expect(refreshMock).toHaveBeenCalledWith('req-access');
+  });
+
+  it('reads the flag and the download count on its own load', async () => {
+    await remove();
+    expect(prismaMock.request.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      omit: { accessRequest: false },
+      include: expect.objectContaining({ _count: { select: { downloadHistory: true } } }),
+    }));
+  });
+
+  it('linked ebook requests: undelivered soft-deleted, delivered unlinked; parentless ones never queried', async () => {
+    prismaMock.request.findMany.mockResolvedValue([
+      { id: 'eb-waiting', status: 'searching', completedAt: null, placedEbookFiles: null },
+      { id: 'eb-done', status: 'downloaded', completedAt: new Date(), placedEbookFiles: null },
+    ]);
+    await remove();
+
+    expect(prismaMock.request.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { deletedAt: null, parentRequestId: 'req-access' } }));
+    expect(prismaMock.request.updateMany).toHaveBeenCalledWith({ where: { id: { in: ['eb-waiting'] } }, data: { deletedAt: expect.any(Date), deletedBy: 'admin-1' } });
+    expect(prismaMock.request.updateMany).toHaveBeenCalledWith({ where: { id: { in: ['eb-done'] } }, data: { parentRequestId: null } });
+    expect(refreshMock).toHaveBeenCalledWith('eb-waiting');
+    for (const fn of Object.values(forbidden)) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it('bulk delete still refuses it (InLibrary), nothing written', async () => {
+    const result = await remove({ refuseInLibrary: true });
+    expect(result).toMatchObject({ success: false, error: 'InLibrary' });
+    expect(prismaMock.request.update).not.toHaveBeenCalled();
+    expect(prismaMock.request.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("an access request with a download record takes today's path", async () => {
+    prismaMock.request.findFirst.mockResolvedValue(accessRow({ _count: { downloadHistory: 1 } }));
+    await remove();
+    expect(forbidden.removeAudiobookFolder).toHaveBeenCalled();
+  });
+
+  it("a normal request on the same book takes today's path", async () => {
+    prismaMock.request.findFirst.mockResolvedValue(accessRow({ accessRequest: false }));
+    await remove();
+    expect(forbidden.removeAudiobookFolder).toHaveBeenCalled();
+  });
+});

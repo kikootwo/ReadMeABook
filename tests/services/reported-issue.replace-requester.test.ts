@@ -52,7 +52,7 @@ describe('replaceAudiobook: who the replacement request belongs to', () => {
     await replaceAudiobook('issue-1', 'admin-1', { guid: 't' });
 
     expect(prismaMock.request.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-      where: { audiobookId: 'book-1', type: 'audiobook', deletedAt: null },
+      where: { audiobookId: 'book-1', type: 'audiobook', deletedAt: null, accessRequest: false },
       include: { user: { select: { id: true, deletedAt: true, registrationStatus: true } } },
     }));
   });

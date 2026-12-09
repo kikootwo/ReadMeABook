@@ -794,6 +794,7 @@ describe('Request Approval Workflow', () => {
             },
           },
         },
+        omit: { accessRequest: false },
         orderBy: { createdAt: 'desc' },
       });
     });
