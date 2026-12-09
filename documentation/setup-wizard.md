@@ -139,7 +139,7 @@ interface SetupState {
 **4b. Newznab server on the Prowlarr step (#635)**
 - One hint under the URL helper text (`NEWZNAB_HINT`); labels stay Prowlarr
 - Fetch Indexers: `serverType: 'newznab'` shows "Newznab server detected (Usenet only)" and lists its one indexer (id 1); a fetch of another type than the last one clears the configured indexers, and a Newznab fetch drops kept entries that are not its indexer (id + name), with a note
-- `setup/complete` detects and stores the type server-side (no client field)
+- `setup/complete` detects and stores the type server-side (no client field); no answer → 502 `{success:false, error}` ("The indexer server did not answer. Check that it is running, then try again."), shown on the Review step, which stays open for a retry (`page.tsx` reads `error`, then `message`)
 
 **5. Initial Job Execution**
 - Feature: Added FinalizeStep (step 9)
