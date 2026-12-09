@@ -292,11 +292,13 @@ Update user (includes autoApproveRequests field)
 - Shows only when pending approval requests exist
 - Grid layout with book cards (3 columns on desktop)
 - Each card displays:
-  - Book cover image
-  - Title and author
-  - User avatar and username
-  - Request timestamp (relative: "2 hours ago")
-  - Info button (ⓘ, top-right corner) — opens AudiobookDetailsModal for full book details
+  - Book block: `ApprovalCardBook` (`src/app/admin/components/ApprovalCardBook.tsx`, #625)
+  - Cover follows the square-covers preference: square `w-[5.5rem]`, else 2:3 `w-16`
+  - Text column `flex-col justify-between`: title row (title `truncate` semibold, `title` = full title; then **Ebook** pill on ebook requests or rose **Explicit** pill on a marked audiobook request while `useExplicitMarkEnabled()`; then the ⓘ, 28 px, only when `audibleAsin` is set)
+  - Authors (`summarizeCredits`, as My Requests; `title` = stored string) + " · <year>" (`audiobooks.year`; the authors truncate first); "Narrated by …" when the book has a narrator
+  - Requester avatar + username · relative time ("2 hours ago") on one line, `text-xs gray-500`/dark `gray-400`, level with the cover's bottom
+  - Full credits: the ⓘ details window (author and narrator as stored); a book without an ASIN has no ⓘ, so only the hover `title` holds them
+  - Payload fields used: `explicit`, `audiobook.narrator`, `audiobook.year` (already in GET pending-approval)
   - Approve button (green, checkmark icon)
   - Search button (blue, magnifier icon) — opens InteractiveTorrentSearchModal
   - Deny button (red, X icon)

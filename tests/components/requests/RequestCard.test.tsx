@@ -68,7 +68,7 @@ describe('RequestCard', () => {
     vi.unstubAllGlobals();
   });
 
-  it('shows progress and active indicator for downloads', async () => {
+  it('shows progress for downloads, with no separate Active note beside the bar', async () => {
     const { RequestCard } = await import('@/components/requests/RequestCard');
 
     render(
@@ -82,7 +82,7 @@ describe('RequestCard', () => {
     );
 
     expect(screen.getByText('Downloading')).toBeInTheDocument();
-    expect(screen.getByText('Active')).toBeInTheDocument();
+    expect(screen.queryByText('Active')).toBeNull();
     expect(screen.getByText('45%')).toBeInTheDocument();
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '45');
   });

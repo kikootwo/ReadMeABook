@@ -73,13 +73,14 @@ export function RequestCardHeader({ book, badges, note }: RequestCardHeaderProps
         {badges}
       </div>
 
+      {/* The chevron follows the authors' text (a cut-off line fills the row and pushes it to the end) */}
       <div className="sm:col-span-2 flex items-start gap-1 min-w-0">
         <p
           ref={authorsRef}
           id={authorsId}
           data-testid="request-book-authors"
           className={cn(
-            'flex-1 min-w-0 text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200',
+            'min-w-0 text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200',
             expanded ? 'whitespace-normal break-words' : 'truncate'
           )}
         >

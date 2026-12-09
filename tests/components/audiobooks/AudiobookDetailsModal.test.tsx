@@ -618,4 +618,17 @@ describe('AudiobookDetailsModal', () => {
       });
     });
   });
+
+  it.each([
+    ['Book 1', 'Glass Harbor, Book 1'],
+    ['1.5', 'Glass Harbor, Book 1.5'],
+  ])('prints the series part %j once ("Book N" only for a bare number)', async (seriesPart, line) => {
+    useAudiobookDetailsMock.mockReturnValue({ audiobook: { ...audiobookDetails, series: 'Glass Harbor', seriesPart }, isLoading: false, error: null });
+    const { AudiobookDetailsModal } = await import('@/components/audiobooks/AudiobookDetailsModal');
+    render(<AudiobookDetailsModal asin="ASIN123" isOpen={true} onClose={vi.fn()} />);
+    await act(async () => {});
+
+    expect(screen.getByText(line)).toBeInTheDocument();
+    expect(screen.queryByText(/Book Book/)).toBeNull();
+  });
 });

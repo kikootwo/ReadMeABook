@@ -106,6 +106,8 @@ async function context(browser: Browser, storage: UserSession['storage'] | strin
 
 /** Full-page JPEG once images have loaded and transitions ended (the spinners loop forever). */
 async function fullShot(page: Page, name: string) {
+  // From the top, or the sticky nav lands mid-page in the full-page image
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForFunction(() => Array.from(document.images).every((i) => i.complete)
     && document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity));
   await page.waitForTimeout(400);
@@ -160,11 +162,11 @@ test('625: request cards and approval cards, every state, both widths, both them
             found[`overflowX-${width}`] = await r.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
           }
           if (width === 1280 && !dark && square) {
-            found.harborDetails = await cardOf(r.page, 'Harbor of Glass').getByTestId('request-book-details').innerText();
-            found.saltDetails = await cardOf(r.page, 'Salt and Starlight').getByTestId('request-book-details').innerText();
-            found.saltAuthors = await cardOf(r.page, 'Salt and Starlight').getByTestId('request-book-authors').innerText();
-            found.smithAuthors = await cardOf(r.page, 'Quiet Engines').getByTestId('request-book-authors').innerText();
-            found.northDetails = await cardOf(r.page, 'Northbound').getByTestId('request-book-details').innerText();
+            found.harborDetails = await cardOf(r.page, 'Harbor of Glass').getByTestId('request-book-details').innerText({ timeout: 5_000 }).catch(() => null);
+            found.saltDetails = await cardOf(r.page, 'Salt and Starlight').getByTestId('request-book-details').innerText({ timeout: 5_000 }).catch(() => null);
+            found.saltAuthors = await cardOf(r.page, 'Salt and Starlight').getByTestId('request-book-authors').innerText({ timeout: 5_000 }).catch(() => null);
+            found.smithAuthors = await cardOf(r.page, 'Quiet Engines').getByTestId('request-book-authors').innerText({ timeout: 5_000 }).catch(() => null);
+            found.northDetails = await cardOf(r.page, 'Northbound').getByTestId('request-book-details').innerText({ timeout: 5_000 }).catch(() => null);
             found.draftDetails = await cardOf(r.page, 'Untitled Draft').getByTestId('request-book-details').count();
             found.activeNote = await cardOf(r.page, LONG_TITLE).getByText('Active', { exact: true }).count();
             found.bookBook = await r.page.getByText(/Book Book/).count();
@@ -186,8 +188,8 @@ test('625: request cards and approval cards, every state, both widths, both them
             found.approvalEbook = await approvalCardOf(a.page, 'Paper Tides').getByText('Ebook', { exact: true }).isVisible();
             found.approvalInfoNoAsin = await approvalCardOf(a.page, 'Untitled Draft').getByRole('button', { name: 'View book details' }).count();
             found.approvalInfoAsin = await approvalCardOf(a.page, 'Harbor of Glass').getByRole('button', { name: 'View book details' }).count();
-            found.approvalAuthors = await approvalCardOf(a.page, 'Harbor of Glass').getByTestId('approval-authors').innerText();
-            found.approvalRequester = await approvalCardOf(a.page, 'Harbor of Glass').getByTestId('approval-requester').innerText();
+            found.approvalAuthors = await approvalCardOf(a.page, 'Harbor of Glass').getByTestId('approval-authors').textContent({ timeout: 5_000 }).catch(() => null);
+            found.approvalRequester = await approvalCardOf(a.page, 'Harbor of Glass').getByTestId('approval-requester').textContent({ timeout: 5_000 }).catch(() => null);
             const info = await approvalCardOf(a.page, 'Harbor of Glass').getByRole('button', { name: 'View book details' }).boundingBox();
             found.approvalInfoSize = info ? [Math.round(info.width), Math.round(info.height)] : null;
           }
@@ -204,22 +206,23 @@ test('625: request cards and approval cards, every state, both widths, both them
     const salt = cardOf(r.page, 'Salt and Starlight');
     await expect(salt).toBeVisible({ timeout: 60_000 });
     const chevron = salt.getByRole('button', { name: 'Show full credits' });
-    await chevron.scrollIntoViewIfNeeded();
+    await salt.scrollIntoViewIfNeeded();
+    const hasChevron = (await chevron.count()) > 0; // an older build has none: shots only
     await r.page.keyboard.press('Tab');
-    await chevron.focus();
-    found.chevronExpandedBefore = await chevron.getAttribute('aria-expanded');
+    if (hasChevron) await chevron.focus();
+    found.chevronExpandedBefore = hasChevron ? await chevron.getAttribute('aria-expanded') : null;
     await r.page.waitForTimeout(300);
     await salt.screenshot({ path: evidencePath(DIR, 'credits-375-collapsed.jpg'), type: 'jpeg', quality: 85 });
-    await chevron.click();
+    if (hasChevron) await chevron.click();
     const hide = salt.getByRole('button', { name: 'Hide full credits' });
-    found.chevronExpandedAfter = await hide.getAttribute('aria-expanded');
-    found.saltAuthorsExpanded = await salt.getByTestId('request-book-authors').innerText();
+    found.chevronExpandedAfter = hasChevron ? await hide.getAttribute('aria-expanded') : null;
+    found.saltAuthorsExpanded = await salt.getByTestId('request-book-authors').innerText({ timeout: 5_000 }).catch(() => null);
     found.smithChevron = await cardOf(r.page, 'Quiet Engines').getByRole('button', { name: 'Show full credits' }).count();
     await r.page.waitForTimeout(300);
     await salt.screenshot({ path: evidencePath(DIR, 'credits-375-expanded.jpg'), type: 'jpeg', quality: 85 });
     const north = cardOf(r.page, 'Northbound');
-    await north.getByRole('button', { name: 'Show full credits' }).click();
-    found.northExpanded = await north.getByTestId('request-book-details').innerText();
+    if (hasChevron) await north.getByRole('button', { name: 'Show full credits' }).click();
+    found.northExpanded = await north.getByTestId('request-book-details').innerText({ timeout: 5_000 }).catch(() => null);
     await north.screenshot({ path: evidencePath(DIR, 'narrators-375-expanded.jpg'), type: 'jpeg', quality: 85 });
     await r.ctx.close();
   } finally {
