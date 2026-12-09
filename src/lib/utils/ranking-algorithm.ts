@@ -14,7 +14,6 @@ import {
   authorAppears, colonSubtitleAgrees, dashNamesOtherSubtitle, foldNumberWord, foldReleaseWords, isAuthorPresent, missingRequiredNumber,
   shortTitleStandsAlone, shortTitleWord, splitPositionNumbers, volumeConflict,
 } from './match-gates';
-import { seriesStandsIn } from './series-stand-in';
 
 export interface TorrentResult {
   indexer: string;
@@ -490,9 +489,7 @@ export class RankingAlgorithm {
 
     // ========== STAGE 1.5: AUTHOR PRESENCE CHECK (AUTOMATIC MODE) ==========
     // Interactive search (requireAuthor: false) shows all results. Rules: match-gates.md (G3)
-    // The catalog series name and number may stand in for the author; no author score is added
-    if (requireAuthor && !isAuthorPresent(torrentTitle, normalizedAuthors) &&
-      !seriesStandsIn(audiobook.title, release, stopWords, characterReplacements, catalog)) return 0;
+    if (requireAuthor && !isAuthorPresent(torrentTitle, normalizedAuthors)) return 0;
     // G4c: the request (title or catalog series part) names one position and the release names another
     if (requireAuthor && volumeConflict(audiobook.title, release, stopWords, characterReplacements, catalog)) return 0;
     // G4b: a one-word title must start a name element of the release (left boundary only)

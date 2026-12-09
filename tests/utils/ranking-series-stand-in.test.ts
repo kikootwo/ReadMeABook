@@ -54,6 +54,10 @@ describe('series stand-in: automatic search accepts a release that names the cat
     expect(rank('Die drei !!! #60 - Liebes-Chaos', LIEBES_CHAOS, { lang: 'de' }).match).toBeGreaterThan(0);
   });
 
+  it('ignores numbers after the catalog number', () => {
+    expect(grabbed(rank('Die drei !!! 060 - Liebes-Chaos MP3 128', LIEBES_CHAOS, { lang: 'de' }))).toBe(true);
+  });
+
   it('adds no author score: the match equals the interactive match', () => {
     const automatic = rank(REPORTED, LIEBES_CHAOS, { lang: 'de' }).match;
     expect(automatic).toBeCloseTo(rank(REPORTED, LIEBES_CHAOS, { lang: 'de', requireAuthor: false }).match, 10);
@@ -71,8 +75,22 @@ describe('series stand-in: automatic search still rejects', () => {
     rejected('Die.drei.Ausrufezeichen.061.-.Liebes-Chaos', LIEBES_CHAOS, 'de');
   });
 
-  it('the right series and number with the wrong title', () => {
-    rejected('Die.drei.Ausrufezeichen.060.-.Tanz.der.Hexen', LIEBES_CHAOS, 'de');
+  it('a year before the catalog number', () => {
+    rejected('Die.drei.Ausrufezeichen.2012.060.-.Liebes-Chaos', LIEBES_CHAOS, 'de');
+  });
+
+  it('another episode number first, the catalog number later in the name', () => {
+    rejected('Die drei !!! 061 - Liebes-Chaos MP3 60', LIEBES_CHAOS, 'de');
+    rejected('Die drei !!! 061 - Liebes-Chaos Teil 2 (60 Std)', LIEBES_CHAOS, 'de');
+    rejected('Die drei !!! 061 - Liebes-Chaos 60 kbit', LIEBES_CHAOS, 'de');
+    rejected('Die.drei.Fragezeichen.129.Das.Geheimnis.der.Burg.Teil.2.German.MP3.128',
+      { title: 'Das Geheimnis der Burg (Teil 1)', author: 'Ida Brenner', series: 'Die drei ???', seriesPart: '128' }, 'de');
+    rejected('Sherlock.Holmes.Die.Originale.03.Das.gefleckte.Band.German.MP3.12',
+      { title: 'Das gefleckte Band', author: 'Arthur Conan Doyle', series: 'Sherlock Holmes', seriesPart: '12' }, 'de');
+  });
+
+  it('a series name whose own digit is the catalog number, when the release names another', () => {
+    rejected('Phase 2 - Rogue Moon - Book 5', { title: 'Rogue Moon', author: 'Dana Kirk', series: 'Phase 2', seriesPart: '2' });
   });
 
   it('a sibling series that normalizes the same, when the title is only the series and a number', () => {
