@@ -13,6 +13,10 @@ import * as path from 'path';
 import { prisma } from '@/lib/db';
 import { isEbookFile } from '@/lib/utils/import-inventory';
 import { approvalBypassMark } from '@/lib/constants/request-statuses';
+import { getJobQueueService } from '@/lib/services/job-queue.service';
+import { RMABLogger } from '@/lib/utils/logger';
+
+const logger = RMABLogger.create('ManualImport');
 
 export type ImportKind = 'audiobook' | 'ebook';
 
@@ -22,7 +26,7 @@ const ACTIVE_STATUSES = ['searching', 'downloading', 'processing', 'awaiting_imp
 /** Statuses that can be recycled for a new manual import (plus delivered ones: a re-import). */
 const RECYCLABLE_STATUSES = ['failed', 'warn', 'cancelled', 'denied', 'pending', 'awaiting_search', 'awaiting_approval', 'downloaded', 'available'];
 
-type Refusal = { ok: false; status: 400 | 404 | 409; error: string };
+type Refusal = { ok: false; status: 400 | 404 | 409 | 503; error: string };
 const refuse = (status: Refusal['status'], error: string): Refusal => ({ ok: false, status, error });
 
 export interface StoredRequest {
@@ -81,6 +85,15 @@ export async function claimImportRequest(opts: {
     return refuse(409, `This ${kind} is already being processed`);
   }
   if (existing && RECYCLABLE_STATUSES.includes(existing.status)) {
+    // A failed import's Bull retry can wait behind the import cap: never queue a second one beside it (#629)
+    let queued: boolean;
+    try {
+      queued = await getJobQueueService().hasQueuedImport(existing.id);
+    } catch (error) {
+      logger.error(`Could not check for a queued import of request ${existing.id}: ${error instanceof Error ? error.message : String(error)}`);
+      return refuse(503, 'Could not check whether an import for this request is already queued; try again');
+    }
+    if (queued) return refuse(409, 'An import for this request is already queued or running');
     // A named request is the admin's choice: it counts as approval and clears an earlier record.
     // Otherwise another user's unapproved request is recorded as completed without approval
     // (the importing admin's own request never is).

@@ -10,6 +10,7 @@ import path from 'path';
 import { prisma } from '../db';
 import { RMABLogger } from '../utils/logger';
 import { getJobQueueService } from '../services/job-queue.service';
+import { BACKGROUND_IMPORT_PRIORITY } from '../services/organize-queue';
 import { getConfigService } from '../services/config.service';
 import { getDownloadClientManager, DownloadClientManager } from '../services/download-client-manager.service';
 import { PathMapper, PathMappingConfig } from '../utils/path-mapper';
@@ -92,6 +93,22 @@ export async function processRetryFailedImports(payload: RetryFailedImportsPaylo
           where: { id: request.id },
           data: { lastImportAt: new Date() },
         });
+
+        // An import waiting behind the cap (or running) keeps awaiting_import; never queue a second (#629).
+        // Checked after the lastImportAt write, so a queued request does not hold a place in every batch.
+        let queued: boolean;
+        try {
+          queued = await jobQueue.hasQueuedImport(request.id);
+        } catch (checkError) {
+          logger.warn(`Could not check whether an import for request ${request.id} is already queued (${checkError instanceof Error ? checkError.message : String(checkError)}), skipping it this run`);
+          skipped++;
+          continue;
+        }
+        if (queued) {
+          logger.info(`Import for request ${request.id} is already queued or running, not queueing another`);
+          skipped++;
+          continue;
+        }
 
         // Get the download path from the most recent download history
         const downloadHistory = request.downloadHistory[0];
@@ -186,7 +203,8 @@ export async function processRetryFailedImports(payload: RetryFailedImportsPaylo
           undefined,
           undefined,
           undefined,
-          downloadHistory.id
+          downloadHistory.id,
+          { priority: BACKGROUND_IMPORT_PRIORITY } // a user's own import is taken first
         );
         triggered++;
         logger.info(`Triggered organize job for ${request.type || 'audiobook'} request ${request.id}: ${request.audiobook.title}`);

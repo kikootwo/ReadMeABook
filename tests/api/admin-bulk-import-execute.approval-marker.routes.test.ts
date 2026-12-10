@@ -17,7 +17,7 @@ import { createPrismaMock } from '../helpers/prisma';
 type Row = Record<string, unknown>;
 
 const prismaMock = createPrismaMock();
-const jobQueueMock = vi.hoisted(() => ({ addOrganizeJob: vi.fn(() => Promise.resolve()) }));
+const jobQueueMock = vi.hoisted(() => ({ addOrganizeJob: vi.fn(() => Promise.resolve()), hasQueuedImport: vi.fn(async () => false) }));
 const fsMock = vi.hoisted(() => ({ stat: vi.fn(), readdir: vi.fn() }));
 
 vi.mock('@/lib/db', () => ({ prisma: prismaMock }));
