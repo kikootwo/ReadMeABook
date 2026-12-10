@@ -90,11 +90,15 @@ test('download-wire: the download link answers on the wire as main does, with th
     setFolder(zipDir);
     await runZipCases(base, downloadUrl, token);
   } finally {
-    writeEvidence('download-wire/headers.json', heads);
-    writeEvidence('download-wire/timing.json', { requestId, singleDir, zipDir, size: SIZE, fileSha, cases: timing });
-    // Later specs on the same stack read the smoke book: give it back its folder
-    setFolder(dir);
-    asApp(`rm -rf ${q(singleDir)} ${q(zipDir)}`);
+    try {
+      // Later specs on the same stack read the smoke book: give it back its folder first, so a
+      // failed evidence write cannot skip it
+      setFolder(dir);
+      asApp(`rm -rf ${q(singleDir)} ${q(zipDir)}`);
+    } finally {
+      writeEvidence('download-wire/headers.json', heads);
+      writeEvidence('download-wire/timing.json', { requestId, singleDir, zipDir, size: SIZE, fileSha, cases: timing });
+    }
   }
 });
 
