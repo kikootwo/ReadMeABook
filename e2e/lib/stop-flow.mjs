@@ -198,7 +198,8 @@ export async function stopAndStart(id, stopTime, clockId = null) {
  * Phases stop-0 … stop-<cycles>, one timed stop/start between each pair. A reading spoiled by a VM clock
  * step (stop-clock.mjs) is kept (stop/stop-<k>-try-<a>-invalid.json, `valid: false` in `stops`) and the
  * stop is repeated after phase stop-<k-1>-rearm-<a> (E2E_STOP_REARM=<k>) sets its scenario up again.
- * Each reading carries `stopIndex`, its place among all stops of the run (= the container start it ended).
+ * The restart before a repeat runs the jobs the app's scheduler finds overdue, so a spec's rearm phase
+ * waits for them where its stop needs an idle app (540-stop, stop 1). Each reading carries `stopIndex`, its place among all stops of the run (= the container start it ended).
  * Summary `stopDiscards` counts discarded readings (clock step / test switch) and says whether the test
  * switch RMAB_E2E_STOP_FORCE_INVALID was set. `up`, `playwright` and `saveLogs` come from run.mjs.
  */
