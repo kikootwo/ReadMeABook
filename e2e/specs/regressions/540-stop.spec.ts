@@ -12,7 +12,7 @@
  * which a busy disk stretches by seconds, and the docker CLI's wall time are logged only. A merge is held
  * busy by SIGSTOPping its ffmpeg (generated audio, short fixtures), so a job is reliably running when
  * the stop lands.
- *   stop-0  merging on, tagging off, nothing running                     → stop 1 (E1: idle)
+ *   stop-0  merging on, tagging off, waits for an idle app               → stop 1 (E1: idle)
  *   stop-1  E1 log order; martian merge held                             → stop 2 (E2: job running)
  *   stop-2  E2 log lines, rerun → downloaded, temp leftovers; artemis merge held, node SIGKILLed
  *           (crash: no ffmpeg left, app restarted), rerun held again     → stop 3 (second cut)
@@ -25,8 +25,8 @@
  *           kill, PostgreSQL shuts down cleanly, no recovery on the next start
  * A stop reading spoiled by a Docker VM clock step (e2e/lib/stop-clock.mjs) is never asserted: the harness
  * runs phase stop-<k-1>-rearm-<a> (set stop k up again) and repeats the stop, at most 3 times. Stop 1's
- * rearm waits for an idle app (540-helpers.ts waitForIdleApp), and stop 1 checks its shutdown summary
- * (`finished 0, left 0 for retry`).
+ * rearm waits for an idle app like stop-0 (540-helpers.ts waitForIdleApp), and stop 1 checks its shutdown
+ * summary (`finished 0, left 0 for retry`).
  * Values are read first and checked with expect.soft, so a run on main records every difference.
  * Exec bridge required.
  */
@@ -34,7 +34,7 @@
 import { test, expect } from '@playwright/test';
 import { execBridgeAvailable, EXEC_BRIDGE_SKIP, fakeArr, Rmab, stackLogsSync, writeEvidence, type Book } from '../../lib/harness';
 import { psql, setConfig, sh, sqlStr } from './library-delete-helpers';
-import { IDLE_LIMIT_MS, describeBusy, pids, poll, segments, sleep, waitForIdleApp } from './540-helpers';
+import { IDLE_LIMIT_MS, idleWaitProblem, pids, poll, segments, sleep, waitForIdleApp } from './540-helpers';
 
 const phase = process.env.E2E_PHASE ?? '';
 /** stop-<k-1>-rearm-<a>: the harness discarded stop k's reading (VM clock step) and sets stop k up again */
@@ -169,8 +169,7 @@ test('#540 stop phases', async () => {
       const wait = await waitForIdleApp();
       out.rearm = { ...(out.rearm as object), idleWait: wait };
       save();
-      const what = wait.schedulerStarted ? `still running: ${describeBusy(wait.lastBusy)}` : 'the scheduler start-up pass never ended ([Scheduler] Scheduler service started)';
-      expect(wait.idle, `stop 1 rearmed: app idle within ${IDLE_LIMIT_MS / 1000} s of the restart (${what})`).toBe(true);
+      expect(wait.idle, `stop 1 rearmed: app idle within ${IDLE_LIMIT_MS / 1000} s of the restart (${idleWaitProblem(wait)})`).toBe(true);
     }
     if (rearm === 2 || rearm === 3) {
       const id = requestByAsin(rearm === 2 ? MARTIAN : ARTEMIS);
@@ -195,7 +194,12 @@ test('#540 stop phases', async () => {
   if (phase === 'stop-0') {
     setConfig('chapter_merging_enabled', 'true');
     setConfig('metadata_tagging_enabled', 'false');
+    // The first start's scheduler pass runs its overdue jobs too: stop 1 is idle only once they are done
+    const wait = await waitForIdleApp();
+    out.idleWait = wait;
     out.idle = { ffmpeg: pids('ffmpeg').length, activeJobs: psql(`select count(*) from jobs where status = 'active'`) };
+    save();
+    expect(wait.idle, `stop 1: app idle within ${IDLE_LIMIT_MS / 1000} s of the start (${idleWaitProblem(wait)})`).toBe(true);
   }
 
   if (phase === 'stop-1') {
