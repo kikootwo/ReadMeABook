@@ -10,7 +10,7 @@ import { createPrismaMock } from '../helpers/prisma';
 let authRequest: any;
 
 const prismaMock = createPrismaMock();
-const jobQueueMock = vi.hoisted(() => ({ addSearchJob: vi.fn(), addOrganizeJob: vi.fn(), addNotificationJob: vi.fn().mockResolvedValue(undefined) }));
+const jobQueueMock = vi.hoisted(() => ({ addSearchJob: vi.fn(), addOrganizeJob: vi.fn(), addNotificationJob: vi.fn().mockResolvedValue(undefined), hasQueuedImport: vi.fn(async () => false) }));
 const requireAuthMock = vi.hoisted(() => vi.fn());
 const qbtMock = vi.hoisted(() => ({ getTorrent: vi.fn() }));
 const sabnzbdMock = vi.hoisted(() => ({ getNZB: vi.fn() }));
@@ -458,6 +458,47 @@ describe('Request by ID API routes', () => {
 
     expect(response.status).toBe(400);
     expect(payload.error).toBe('ValidationError');
+  });
+
+  // #629: imports wait behind a cap of two, so a request can sit at warn/awaiting_import with its import queued
+  it('Retry answers 409 ImportQueued and queues nothing when an import is queued or running; an access request still gets 409 AccessRequest first', async () => {
+    authRequest.json.mockResolvedValue({ action: 'retry' });
+    prismaMock.request.findFirst.mockResolvedValueOnce({ id: 'req-q', userId: 'user-1', status: 'awaiting_import' });
+    jobQueueMock.hasQueuedImport.mockResolvedValueOnce(true);
+    const { PATCH } = await import('@/app/api/requests/[id]/route');
+
+    const response = await PATCH({} as never, { params: Promise.resolve({ id: 'req-q' }) });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'ImportQueued', message: 'An import for this request is already queued or running' });
+    expect(jobQueueMock.hasQueuedImport).toHaveBeenCalledWith('req-q');
+    expect(prismaMock.request.findFirst).toHaveBeenCalledTimes(1); // no download-history read
+    expect(jobQueueMock.addOrganizeJob).not.toHaveBeenCalled();
+    expect(prismaMock.request.update).not.toHaveBeenCalled();
+
+    // An access request is refused before the check runs
+    jobQueueMock.hasQueuedImport.mockClear();
+    prismaMock.request.findFirst.mockResolvedValueOnce({ id: 'req-access', userId: 'user-1', status: 'awaiting_import' });
+    prismaMock.request.count.mockResolvedValueOnce(1);
+    const access = await PATCH({} as never, { params: Promise.resolve({ id: 'req-access' }) });
+    expect(access.status).toBe(409);
+    expect((await access.json()).error).toBe('AccessRequest');
+    expect(jobQueueMock.hasQueuedImport).not.toHaveBeenCalled();
+  });
+
+  it('Retry answers 503 and queues nothing when the queued-import check fails', async () => {
+    authRequest.json.mockResolvedValue({ action: 'retry' });
+    prismaMock.request.findFirst.mockResolvedValueOnce({ id: 'req-e', userId: 'user-1', status: 'warn' });
+    jobQueueMock.hasQueuedImport.mockRejectedValueOnce(new Error('Redis connection lost'));
+    const { PATCH } = await import('@/app/api/requests/[id]/route');
+
+    const response = await PATCH({} as never, { params: Promise.resolve({ id: 'req-e' }) });
+
+    expect(response.status).toBe(503);
+    expect((await response.json()).error).toBe('ImportCheckFailed');
+    expect(prismaMock.request.findFirst).toHaveBeenCalledTimes(1);
+    expect(jobQueueMock.addOrganizeJob).not.toHaveBeenCalled();
+    expect(prismaMock.request.update).not.toHaveBeenCalled();
   });
 
   it('has no DELETE handler: the raw hard delete is gone (admin delete is /api/admin/requests/:id)', async () => {

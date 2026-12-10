@@ -57,7 +57,7 @@ describe('process-wide singletons survive a second module instance', () => {
     expect(second.scheduler.getSchedulerService()).toBe(schedulerA);
     expect(second.db.prisma).toBe(first.db.prisma);
 
-    expect(queueInstances).toHaveLength(1);
+    expect(queueInstances).toHaveLength(2); // audiobook-jobs and audiobook-organize (#629)
     expect(registrationsAfterFirst).toBeGreaterThan(0);
     expect(processRegistrations.count).toBe(registrationsAfterFirst);
     expect(prismaConstructions.count).toBe(1);

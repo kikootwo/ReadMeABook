@@ -156,17 +156,35 @@ function eventStream(id) {
 }
 
 /**
+ * Repeat hook: a script a spec may leave in the rmab container (629a-stop: 216-merge-hold.ts
+ * holdMergesOnRepeat, which holds every merge again). /tmp is in the container's own layer, so it outlives
+ * a stop. The stop flow runs it right after the start that a repeated stop follows (a discarded reading
+ * with another try left), before the health wait and the rearm phase, so work the stop cut can be held
+ * again before it reruns. A spec that leaves none (540-stop) sees no change.
+ */
+export const REPEAT_HOOK = '/tmp/e2e-repeat-hook.sh';
+
+/** Runs REPEAT_HOOK in container `id` if present → 'ran' | 'none' | 'failed'. `exec(args)` → stdout (docker exec). */
+export function runRepeatHook(id, exec = (args) => run('docker', args, { capture: true, allowFail: true, quiet: true, timeoutMs: 30_000 })) {
+  const out = String(exec(['exec', id, 'sh', '-c', `if [ -f ${REPEAT_HOOK} ]; then bash ${REPEAT_HOOK} && echo ran; else echo none; fi`]) ?? '');
+  const last = out.trim().split(/\s+/).at(-1);
+  return last === 'ran' || last === 'none' ? last : 'failed';
+}
+
+/**
  * Timed stop + start of the rmab container; returns what the next phase and summary.json need. `clockId`
  * (a container that stays up) is probed just before and after the stop for a VM clock step (stop-clock.mjs).
+ * `afterStart(raw)` (raw = { stopSeconds, killToDieSeconds, clock }, what classifyStop reads) runs right
+ * after `docker start`; a non-null result is kept as `repeatHook`.
  */
-export async function stopAndStart(id, stopTime, clockId = null) {
+export async function stopAndStart(id, stopTime, clockId = null, afterStart = null) {
   const startedAt = new Date().toISOString();
   const stream = eventStream(id);
   const streamLive = await stream.live();
   const probeBefore = probeClock(clockId);
   const t0 = process.hrtime.bigint();
   run('docker', ['stop', '--time', String(stopTime), id]);
-  const stopSeconds = Number(process.hrtime.bigint() - t0) / 1e9;
+  const stopSeconds = Math.round((Number(process.hrtime.bigint() - t0) / 1e9) * 100) / 100;
   const clock = clockSkew(probeBefore, probeClock(clockId));
   const [code, started, finished] = inspect(id, '{{.State.ExitCode}} {{.State.StartedAt}} {{.State.FinishedAt}}').split(/\s+/);
   // The die is logged after the exit, seconds late on a busy host; recorded only, so wait for it briefly
@@ -175,6 +193,7 @@ export async function stopAndStart(id, stopTime, clockId = null) {
   const container = parseStopEvents(stream.text(), id, finished);
   const app = parseStopLogs(containerLogs(id, started), container.killNs);
   run('docker', ['start', id]);
+  const repeatHook = afterStart ? afterStart({ stopSeconds, killToDieSeconds: container.killToDieSeconds, clock }) : null;
   const t1 = Date.now();
   const health = [];
   let status = '';
@@ -187,18 +206,21 @@ export async function stopAndStart(id, stopTime, clockId = null) {
   return {
     startedAt, stopTime, appStopSeconds: app.appSeconds, containerStopSeconds: container.seconds,
     pgCheckpointSeconds: app.pgCheckpointSeconds, killToDieSeconds: container.killToDieSeconds,
-    stopSeconds: Math.round(stopSeconds * 100) / 100, clock, exitedAt: rfc3339Ns(finished) === null ? null : finished,
+    stopSeconds, clock, exitedAt: rfc3339Ns(finished) === null ? null : finished,
     appExitLine: app.appLine, stopEvents: container.events, streamLive,
     exitCode: /^\d+$/.test(code ?? '') ? Number(code) : null, // unread is null, never 0
     health, healthySeconds: status === 'healthy' ? Math.round((Date.now() - t1) / 1000) : null,
+    ...(repeatHook === null ? {} : { repeatHook }),
   };
 }
 
 /**
  * Phases stop-0 … stop-<cycles>, one timed stop/start between each pair. A reading spoiled by a VM clock
  * step (stop-clock.mjs) is kept (stop/stop-<k>-try-<a>-invalid.json, `valid: false` in `stops`) and the
- * stop is repeated after phase stop-<k-1>-rearm-<a> (E2E_STOP_REARM=<k>) sets its scenario up again.
- * Each reading carries `stopIndex`, its place among all stops of the run (= the container start it ended).
+ * stop is repeated after phase stop-<k-1>-rearm-<a> (E2E_STOP_REARM=<k>) sets its scenario up again;
+ * right after the start before that phase the spec's REPEAT_HOOK runs, if it left one (`repeatHook` on
+ * the discarded reading: ran | none | failed; absent when no repeat followed). Each reading carries
+ * `stopIndex`, its place among all stops of the run (= the container start it ended).
  * Summary `stopDiscards` counts discarded readings (clock step / test switch) and says whether the test
  * switch RMAB_E2E_STOP_FORCE_INVALID was set. `up`, `playwright` and `saveLogs` come from run.mjs.
  */
@@ -227,7 +249,10 @@ export async function stopFlow(ctx, image, { up, playwright, saveLogs }) {
     const { reading, rearmStatus } = await stopWithRetries({
       cycle,
       forceInvalid: forced.has(cycle),
-      stopOnce: async () => ({ cycle, stopIndex: ++stopIndex, ...(await stopAndStart(id, stopTime, clockId)) }),
+      stopOnce: async (repeats) => ({
+        cycle, stopIndex: ++stopIndex,
+        ...(await stopAndStart(id, stopTime, clockId, (raw) => (repeats(raw) ? runRepeatHook(id) : null))),
+      }),
       rearm: (attempt) => playwright(ctx, specs, `stop-${n}-rearm-${attempt}`, {
         E2E_STOP_RESULTS: JSON.stringify(ctx.summary.stops), E2E_STOP_REARM: String(cycle),
       }),

@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseStopEvents, parseStopLogs, rfc3339Ns } from '../stop-flow.mjs';
+import { REPEAT_HOOK, parseStopEvents, parseStopLogs, rfc3339Ns, runRepeatHook } from '../stop-flow.mjs';
 import {
   GAP_LIMIT_SECONDS, MAX_RETRIES, PROBE_EXEC_LIMIT_SECONDS, SKEW_BACKWARD_BASE_SECONDS, SKEW_BACKWARD_RATE, SKEW_FORWARD_SECONDS,
   FORCED_NOTE, classifyStop, clockSkew, discardSummary, forcedCycles, stopHeadline, stopWithRetries,
@@ -216,15 +216,25 @@ test('clockSkew: a probe exec over 0.5 s is not evidence', () => {
   assert.equal(clockSkew(p(1_000_000, 100, 0.2), p(1_006_300, 107, 0.6)), null, 'after too slow');
 });
 
-/** A fake stop: returns the given readings in turn; logs and rearm calls are recorded */
+/**
+ * A fake stop: returns the given readings in turn; logs and rearm calls are recorded, and so is each try's
+ * repeat verdict (what the stop flow asks right after the start: run the repeat hook?) in the order of
+ * events, so a hook is seen to come before the rearm phase it serves
+ */
 function fakeFlow(readings, opts = {}) {
-  const calls = { stops: 0, rearms: [], records: [], logs: [] };
+  const calls = { stops: 0, rearms: [], records: [], logs: [], repeats: [], order: [] };
   return {
     calls,
     run: () => stopWithRetries({
       cycle: 2,
-      stopOnce: async () => readings[calls.stops++],
-      rearm: async (attempt) => { calls.rearms.push(attempt); return opts.rearmStatus ?? 0; },
+      stopOnce: async (repeats) => {
+        const r = readings[calls.stops++];
+        const hook = repeats(r);
+        calls.repeats.push(hook);
+        calls.order.push(`stop ${calls.stops}${hook ? ' + hook' : ''}`);
+        return r;
+      },
+      rearm: async (attempt) => { calls.rearms.push(attempt); calls.order.push(`rearm ${attempt}`); return opts.rearmStatus ?? 0; },
       record: (r) => calls.records.push(r),
       log: (l) => calls.logs.push(l),
       forceInvalid: opts.forceInvalid,
@@ -317,4 +327,52 @@ test('discardSummary + stopHeadline: counts by cause, the switch recorded, and t
   assert.equal(stopHeadline('PASS', noSwitch), 'PASS');
   assert.equal(stopHeadline('PASS', undefined), 'PASS', 'not a stop run');
   assert.deepEqual([...forcedCycles(' 2, 4,x,0 ')], [2, 4]);
+});
+
+test('stopWithRetries: the repeat hook is asked for only when the try is discarded and another follows, before its rearm', async () => {
+  const once = fakeFlow([PASS]);
+  await once.run();
+  assert.deepEqual(once.calls.repeats, [false], 'valid reading: no hook');
+  const stepped = fakeFlow([STEPPED, PASS]);
+  await stepped.run();
+  assert.deepEqual(stepped.calls.order, ['stop 1 + hook', 'rearm 2', 'stop 2']);
+  const all = fakeFlow([STEPPED, STEPPED, STEPPED, STEPPED]);
+  await all.run();
+  assert.deepEqual(all.calls.repeats, [true, true, true, false], 'the last try is final: merges run free for the next phase');
+  // Verdict before the start = verdict recorded after it, for every try
+  assert.deepEqual(all.calls.repeats, all.calls.records.map((r) => !r.valid && r.attempt <= MAX_RETRIES));
+  const failing = fakeFlow([STEPPED, FAIL_VALID]);
+  await failing.run();
+  assert.deepEqual(failing.calls.repeats, [true, false], 'a valid failing reading is final');
+});
+
+test('stopWithRetries: the test switch asks for the hook on its forced first try only', async () => {
+  const f = fakeFlow([PASS, PASS], { forceInvalid: true });
+  await f.run();
+  assert.deepEqual(f.calls.order, ['stop 1 + hook', 'rearm 2', 'stop 2']);
+  // The verdict reads only what is known before the start (stop and kill → die times, clock probe)
+  const early = [];
+  await stopWithRetries({
+    cycle: 1, forceInvalid: false, record: () => {}, log: () => {}, rearm: async () => 0,
+    stopOnce: async (repeats) => {
+      early.push(repeats({ stopSeconds: STEPPED.stopSeconds, killToDieSeconds: STEPPED.killToDieSeconds, clock: null }));
+      early.push(repeats({ stopSeconds: 6.2, killToDieSeconds: 5.8, clock: { skewSeconds: 2.0, hostSeconds: 7 } }));
+      early.push(repeats({ stopSeconds: 6.2, killToDieSeconds: 5.8, clock: { skewSeconds: -0.7, hostSeconds: 7 } }));
+      return PASS;
+    },
+  });
+  assert.deepEqual(early, [true, true, false], 'gap step, probe step, clean');
+});
+
+test('runRepeatHook: runs the spec-left script in the rmab container if present; ran | none | failed', () => {
+  const seen = [];
+  const exec = (out) => (args) => { seen.push(args); return out; };
+  assert.equal(runRepeatHook('abc', exec('ran')), 'ran');
+  assert.deepEqual(seen[0].slice(0, 4), ['exec', 'abc', 'sh', '-c']);
+  assert.equal(seen[0][4], `if [ -f ${REPEAT_HOOK} ]; then bash ${REPEAT_HOOK} && echo ran; else echo none; fi`);
+  assert.equal(REPEAT_HOOK, '/tmp/e2e-repeat-hook.sh', 'same path as 216-merge-hold.ts holdMergesOnRepeat');
+  assert.equal(runRepeatHook('abc', exec('none\n')), 'none', 'no hook left (540-stop)');
+  assert.equal(runRepeatHook('abc', exec('')), 'failed', 'exec failed or the hook exited non-zero');
+  assert.equal(runRepeatHook('abc', exec(undefined)), 'failed');
+  assert.equal(runRepeatHook('abc', exec('Error response from daemon: container is not running')), 'failed');
 });

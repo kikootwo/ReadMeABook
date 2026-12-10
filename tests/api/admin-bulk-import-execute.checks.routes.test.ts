@@ -18,7 +18,7 @@ type Row = Record<string, unknown>;
 const ACTIVE_STATUSES = ['pending', 'searching', 'downloading', 'processing', 'awaiting_search', 'awaiting_import', 'awaiting_approval', 'downloaded', 'available'];
 
 const prismaMock = createPrismaMock();
-const jobQueueMock = vi.hoisted(() => ({ addOrganizeJob: vi.fn() }));
+const jobQueueMock = vi.hoisted(() => ({ addOrganizeJob: vi.fn(), hasQueuedImport: vi.fn(async () => false) }));
 const audibleMock = vi.hoisted(() => ({ getAudiobookDetails: vi.fn() }));
 const fsMock = vi.hoisted(() => ({ stat: vi.fn(), readdir: vi.fn() }));
 
