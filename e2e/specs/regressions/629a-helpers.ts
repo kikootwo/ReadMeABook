@@ -6,7 +6,8 @@
  * only). Audio is generated pink noise (ffmpeg lavfi), about 12.5 min of MP3 per long book, so a
  * held merge is still running. Bull is reached the way library-delete-helpers.ts does it: node with
  * the app's own `bull` in /app. Queue names and the `organize-<jobs row id>` Bull id are the
- * #629a contract (plan-629a-v2 sections 1 and 4).
+ * #629a contract (plan-629a-v2 sections 1 and 4). 669-job-row-status.spec.ts reuses the Bull and
+ * `jobs` row readers (`waitBull`, `jobRows`, `importRows`, `seededRequests`).
  */
 
 import { stackLogsSync, waitFor } from '../../lib/harness';
@@ -152,6 +153,18 @@ export function bullJobDetails(queue: string, ids: string[]): BullJobDetail[] {
   );
 }
 
+export const bullEnded = (d: BullJobDetail) => d.state === 'completed' || d.state === 'failed';
+
+/** Poll `bullJobDetails` every second until `done` holds or the timeout; the last reading either way. */
+export async function waitBull(queue: string, ids: string[], done: (d: BullJobDetail[]) => boolean, timeoutMs: number): Promise<BullJobDetail[]> {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const d = bullJobDetails(queue, ids);
+    if (done(d) || Date.now() > end) return d;
+    await sleep(1_000);
+  }
+}
+
 /** `redis-cli <args>` in the rmab container, trimmed. */
 export const redis = (...args: string[]) => sh(`redis-cli ${args.map(q).join(' ')}`).trim();
 
@@ -161,6 +174,15 @@ export function seededRequest(audiobookId: string, status: string, progress = 0)
     `insert into requests (id, user_id, audiobook_id, type, status, progress, created_at, updated_at)
      values (gen_random_uuid(), ${sqlStr(adminUserId())}, ${sqlStr(audiobookId)}, 'audiobook', ${sqlStr(status)}, ${progress}, now(), now()) returning id`
   ).split('\n')[0];
+}
+
+/** `n` admin-owned requests for one seeded book in the given status (one psql call); their ids. */
+export function seededRequests(audiobookId: string, status: string, n: number): string[] {
+  return psql(
+    `insert into requests (id, user_id, audiobook_id, type, status, progress, created_at, updated_at)
+     select gen_random_uuid(), ${sqlStr(adminUserId())}, ${sqlStr(audiobookId)}, 'audiobook', ${sqlStr(status)}, 0, now(), now()
+     from generate_series(1, ${Math.trunc(n)}) returning id`
+  ).split('\n').filter(Boolean);
 }
 
 /** A request for a seeded book, written as manual import writes it before queueing (`processing`, 100). */
@@ -209,6 +231,36 @@ export function organizeRows(where: string): OrganizeRow[] {
     `select json_build_object('id', id, 'requestId', coalesce(request_id,''), 'status', status, 'bullJobId', coalesce(bull_job_id,''))::text
      from jobs where type = 'organize_files' and ${where} order by created_at, id`
   ).split('\n').filter(Boolean).map((l) => JSON.parse(l) as OrganizeRow);
+}
+
+/** Import rows for one request, each pointing at its own `organize-<row id>` before the add (as addImportJob writes them). */
+export function importRows(requestId: string, payload: Record<string, unknown>, n: number): string[] {
+  return Array.from({ length: n }, () => {
+    const row = organizeRow(requestId, payload);
+    psql(`update jobs set bull_job_id = ${sqlStr(organizeBullId(row))} where id = ${sqlStr(row)}`);
+    return row;
+  });
+}
+
+export interface JobRow {
+  id: string;
+  requestId: string;
+  type: string;
+  status: string;
+  bullJobId: string;
+  startedAt: string;
+  completedAt: string;
+  errorMessage: string;
+}
+
+/** `jobs` rows of any type matching a SQL condition, oldest first (empty strings for NULLs). */
+export function jobRows(where: string): JobRow[] {
+  return psql(
+    `select json_build_object('id', id, 'requestId', coalesce(request_id,''), 'type', type, 'status', status,
+       'bullJobId', coalesce(bull_job_id,''), 'startedAt', coalesce(started_at::text,''), 'completedAt', coalesce(completed_at::text,''),
+       'errorMessage', coalesce(error_message,''))::text
+     from jobs where ${where} order by created_at, id`
+  ).split('\n').filter(Boolean).map((l) => JSON.parse(l) as JobRow);
 }
 
 export const requestStatus = (id: string) => psql(`select status from requests where id = ${sqlStr(id)}`);
