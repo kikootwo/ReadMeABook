@@ -21,17 +21,17 @@
  * <X> is already imported`) and the library is unchanged. Values first, expect.soft;
  * `629a/duplicate-import.json`. Fails on main: every door queues a second import (no 409, no skip line).
  *
- * The priority proof is test.fixme (bottom): it needs the priority-9 fix for bulk import and the retry job.
+ * The priority proof and the started-together refusal are in 629a-import-run.spec.ts.
  */
 
 import { test, expect } from '@playwright/test';
 import { execBridgeAvailable, EXEC_BRIDGE_SKIP, writeEvidence, Rmab } from '../../lib/harness';
-import { heldPids, holdAllMerges, release, releaseAllHeld } from './216-merge-hold';
+import { holdAllMerges, releaseAllHeld } from './216-merge-hold';
 import { cleanup, eventsSince, failedRequest, markJobs, psql, q, seedBook, sh, sqlStr, withSettings } from './434-helpers';
-import { newJobsWhere, shas, type JobMark } from './242-helpers';
+import { shas, type JobMark } from './242-helpers';
 import {
   APP_JOB_OPTS, DELIVERED, ORGANIZE_QUEUE, addBullJob, bullJobs, copyBook, genMp3, libraryCopies, organizeBullId, organizeRow, organizeRows,
-  requestStatus, rootFor, sampleQueue, sampleUntil, seededRequest, waitDelivered, type LibraryCopy, type OrganizeRow, type QueueSample,
+  requestStatus, rootFor, sampleUntil, seededRequest, waitDelivered, type LibraryCopy, type OrganizeRow, type QueueSample,
 } from './629a-helpers';
 
 test.skip(!execBridgeAvailable(), EXEC_BRIDGE_SKIP);
@@ -44,7 +44,6 @@ const X = { asin: 'B0E2E629AX', title: 'E2E Import Retry 629a X' };
 const Y = { asin: 'B0E2E629AY', title: 'E2E Import Refused 629a Y' };
 const Z = { asin: 'B0E2E629AZ', title: 'E2E Import Bulk Other 629a Z' };
 const ASINS = [...FILLERS, X, Y, Z].map((b) => b.asin);
-const PRIORITY_ASINS = ['B0E2E629P1', 'B0E2E629P2', 'B0E2E629P3', 'B0E2E629P4', 'B0E2E629PR', 'B0E2E629PU'];
 const SHORT = [30, 31, 32];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -55,7 +54,7 @@ test.afterAll(() => {
     /* best effort */
   }
   sh(`rm -rf ${q(ROOT)} /tmp/e2e-ffpids /tmp/e2e-hold-all.sh`);
-  cleanup([...ASINS, ...PRIORITY_ASINS]);
+  cleanup(ASINS);
 });
 
 /** What a refusal must leave as it was: the request's rows and status, every job on the import queue. */
@@ -289,71 +288,4 @@ test('#629a duplicate imports: the retry job, Retry, manual import and bulk impo
     expect.soft(claim.shasEqual, 'library unchanged').toBe(true);
     expect.soft(claim.xCopies.length, 'X still one library folder').toBe(1);
   }
-});
-
-test.fixme('#629a priority: a user import queued after bulk and retry imports runs before them', async () => {
-  // Needs the priority fix: bulk import and retry_failed_imports queue at 9, a user's finished download at 8.
-  test.setTimeout(30 * 60_000);
-  await withSettings(SETTINGS, async () => {
-    const src = `${ROOT}/_src/Long Book`;
-    genMp3(src);
-    const bulk = [1, 2, 3, 4].map((n) => ({ asin: `B0E2E629P${n}`, title: `E2E Import Priority 629a ${n}` }));
-    const folders = bulk.map((b) => `${ROOT}/prio/${b.title} [${b.asin}]`);
-    folders.forEach((f) => copyBook(src, f));
-    bulk.forEach((b) => seedBook(b.asin, b.title));
-    const rmab = await Rmab.loginAdmin();
-    const samples: QueueSample[] = [];
-
-    // 1. Two bulk imports fill both slots (held); two more bulk imports wait at priority 9
-    holdAllMerges(1_800);
-    const res = await rmab.raw('POST', '/api/admin/bulk-import/execute', { imports: bulk.map((b, i) => ({ folderPath: folders[i], asin: b.asin })) });
-    const bulkIds: string[] = ((await res.json()).results || []).map((r: { requestId?: string }) => r.requestId).filter(Boolean);
-    await sampleUntil(samples, 'false', (s) => s.heldConcat >= 2, { timeoutMs: 5 * 60_000, what: 'two held merges' });
-
-    // 2. A retry_failed_imports import (R, awaiting_import + direct download row) waits at priority 9
-    const rBook = seedBook('B0E2E629PR', 'E2E Import Priority 629a R');
-    const rId = seededRequest(rBook, 'awaiting_import', 100);
-    genMp3(`${ROOT}/prio-r`, SHORT, 951);
-    psql(`insert into download_history (id, request_id, indexer_name, torrent_name, selected, download_client, download_status, download_path, completed_at, created_at)
-          values (gen_random_uuid(), ${sqlStr(rId)}, 'E2E Direct', 'R', true, 'direct', 'completed', ${sqlStr(`${ROOT}/prio-r`)}, now(), now())`);
-    const mark = markJobs();
-    await rmab.triggerScheduledJob('retry_failed_imports');
-    await retryRunDone(mark);
-
-    // 3. A user's finished download (U, `downloading` 100): its import added as monitor_download adds it, priority 8
-    const uBook = seedBook('B0E2E629PU', 'E2E Import Priority 629a U');
-    const uId = seededRequest(uBook, 'downloading', 100);
-    genMp3(`${ROOT}/prio-u`, SHORT, 961);
-    const uPayload = { requestId: uId, audiobookId: uBook, downloadPath: `${ROOT}/prio-u`, cleanupSource: false };
-    const uRow = organizeRow(uId, uPayload);
-    psql(`update jobs set bull_job_id = ${sqlStr(organizeBullId(uRow))} where id = ${sqlStr(uRow)}`);
-    addBullJob(ORGANIZE_QUEUE, 'organize_files', { ...uPayload, jobId: uRow }, { ...APP_JOB_OPTS, priority: 8, jobId: organizeBullId(uRow) });
-
-    const waiting = bullJobs(ORGANIZE_QUEUE, ['waiting']);
-    const prio = Object.fromEntries(waiting.map((j) => [String(j.data.requestId), j.priority]));
-    for (const id of bulkIds.slice(2)) expect.soft(prio[id], `waiting bulk import ${id} at priority 9`).toBe(9);
-    expect.soft(prio[rId], 'retry_failed_imports import at priority 9').toBe(9);
-    expect.soft(prio[uId], "the user's import at priority 8").toBe(8);
-
-    // 4. Free one slot: U's import is taken first, the three priority-9 imports still wait
-    release(heldPids()[0]);
-    const end = Date.now() + 4 * 60_000;
-    let uActive = false;
-    while (!uActive && Date.now() < end) {
-      const s = sampleQueue('false');
-      samples.push(s);
-      uActive = psql(`select status from jobs where id = ${sqlStr(uRow)}`) !== 'pending';
-      if (!uActive) await sleep(1_000);
-    }
-    const stillWaiting = bullJobs(ORGANIZE_QUEUE, ['waiting']).map((j) => String(j.data.requestId)).sort();
-    expect.soft(uActive, "U's import started at the first free slot").toBe(true);
-    expect.soft(stillWaiting, 'the priority-9 imports still wait').toEqual([...bulkIds.slice(2), rId].sort());
-    expect.soft(Number(psql(`select count(*) from jobs where type = 'organize_files' and status = 'active' and ${newJobsWhere(mark)} and request_id <> ${sqlStr(uId)}`)), 'no priority-9 import started').toBe(0);
-
-    // 5. Drain
-    releaseAllHeld();
-    const done = await waitDelivered([...bulkIds, rId, uId], 10 * 60_000);
-    for (const id of [...bulkIds, rId, uId]) expect.soft(DELIVERED, `${id} delivered`).toContain(done[id]);
-    cleanup([...bulk.map((b) => b.asin), 'B0E2E629PR', 'B0E2E629PU']);
-  });
 });
