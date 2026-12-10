@@ -13,6 +13,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, requireAdmin, AuthenticatedRequest } from '@/lib/middleware/auth';
 import { prisma } from '@/lib/db';
 import { getJobQueueService } from '@/lib/services/job-queue.service';
+import { BACKGROUND_IMPORT_PRIORITY } from '@/lib/services/organize-queue';
 import { RMABLogger } from '@/lib/utils/logger';
 import { AUDIO_EXTENSIONS } from '@/lib/constants/audio-formats';
 import { approvalBypassMark, IMPORT_BLOCKING_STATUSES } from '@/lib/constants/request-statuses';
@@ -219,6 +220,19 @@ export async function POST(request: NextRequest) {
               }
 
               if (RECYCLABLE_STATUSES.includes(existingRequest.status)) {
+                // A failed import's Bull retry can wait behind the import cap: never queue a second one beside it (#629)
+                let queued: boolean;
+                try {
+                  queued = await jobQueue.hasQueuedImport(existingRequest.id);
+                } catch (checkError) {
+                  logger.error(`Bulk import could not check for a queued import: request=${existingRequest.id}`, { error: checkError instanceof Error ? checkError.message : String(checkError) });
+                  results.push({ folderPath, asin, success: false, error: 'Could not check whether an import for this book is already queued; try again' });
+                  continue;
+                }
+                if (queued) {
+                  results.push({ folderPath, asin, success: false, error: 'An import for this book is already queued or running' });
+                  continue;
+                }
                 // Another user's unapproved request is recorded as completed without approval
                 // (the importing admin's own request never is)
                 const bypass = existingRequest.userId !== userId
@@ -273,7 +287,9 @@ export async function POST(request: NextRequest) {
               normalizedPath,
               undefined,
               false,
-              itemAudioFiles && itemAudioFiles.length > 0 ? itemAudioFiles : undefined
+              itemAudioFiles && itemAudioFiles.length > 0 ? itemAudioFiles : undefined,
+              undefined,
+              { priority: BACKGROUND_IMPORT_PRIORITY } // a user's own import is taken before a batch
             );
 
             results.push({ folderPath, asin, success: true, requestId });
