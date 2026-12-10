@@ -9,7 +9,7 @@
  * runner to the app:
  * - W1 GET with Accept-Encoding gzip/deflate/br: 200, content-length = size = bytes received, same
  *   sha256, no transfer-encoding or content-encoding. A browser needs that length to show progress.
- * - W2 HEAD: the W1 header map (less date and keep-alive), no body.
+ * - W2 HEAD: content-length = size, the W1 header map (less date and keep-alive), no body.
  * - W3 Range bytes=0-99: 200 and the full file, no accept-ranges or content-range. Resume does not
  *   exist; this only pins today's answer.
  * - W4 OPTIONS, POST, TRACE, PROPFIND with the token: 204 + allow / 405 / 500 (Next refuses TRACE before the route) / 400; only the 500 has a body.
@@ -96,6 +96,7 @@ async function runCases(base: string, requestId: string, downloadUrl: string, to
   const w2 = await rawRequest(base, 'HEAD', downloadUrl, GZIP_ACCEPT);
   record('W2-head', w2, token);
   expect.soft(w2.status, 'W2 status').toBe(200);
+  expect.soft(header(w2, 'content-length'), 'W2 content-length').toBe(String(SIZE));
   expect.soft(headerMap(w2), 'W2 header map equals W1').toEqual(headerMap(w1));
   expect.soft(w2.wireBodyBytes, 'W2 body bytes').toBe(0);
 
