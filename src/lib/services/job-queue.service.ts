@@ -15,7 +15,7 @@ import { markRequestFailedUnlessStopped } from '../utils/request-stop-guard';
 import { markJobQueued } from '../utils/job-queued-error';
 import { createQueueShutdownTarget, JOB_QUEUE_SINGLETON_KEY, JobActivityTracker, QueueShutdownTarget } from './job-activity-tracker';
 import { handleStallLimitFailure } from './job-stall-failure';
-import { addImportJob, createOrganizeQueue, findQueuedImport, isOrganizeBullJobId, JOB_DEFAULT_OPTIONS, MAIN_QUEUE_NAME, OrganizeFilesPayload, startOrganizeProcessors } from './organize-queue';
+import { addImportJob, createOrganizeQueue, DEFAULT_IMPORT_PRIORITY, findQueuedImport, isOrganizeBullJobId, JOB_DEFAULT_OPTIONS, MAIN_QUEUE_NAME, OrganizeFilesPayload, startOrganizeProcessors } from './organize-queue';
 import type { NotificationEvent } from '@/lib/constants/notification-events';
 
 const logger = RMABLogger.create('JobQueue');
@@ -724,7 +724,8 @@ export class JobQueueService {
     targetPath?: string,
     cleanupSource?: boolean,
     selectedFiles?: string[],
-    downloadHistoryId?: string
+    downloadHistoryId?: string,
+    opts?: { priority?: number }
   ): Promise<string> {
     return await addImportJob(
       this.organizeQueue,
@@ -737,9 +738,7 @@ export class JobQueueService {
         selectedFiles,
         downloadHistoryId,
       } as OrganizeFilesPayload,
-      {
-        priority: 8,
-      }
+      { priority: opts?.priority ?? DEFAULT_IMPORT_PRIORITY }
     );
   }
 

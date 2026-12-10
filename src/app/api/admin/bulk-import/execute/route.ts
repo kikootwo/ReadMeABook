@@ -13,6 +13,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, requireAdmin, AuthenticatedRequest } from '@/lib/middleware/auth';
 import { prisma } from '@/lib/db';
 import { getJobQueueService } from '@/lib/services/job-queue.service';
+import { BACKGROUND_IMPORT_PRIORITY } from '@/lib/services/organize-queue';
 import { RMABLogger } from '@/lib/utils/logger';
 import { AUDIO_EXTENSIONS } from '@/lib/constants/audio-formats';
 import { approvalBypassMark, IMPORT_BLOCKING_STATUSES } from '@/lib/constants/request-statuses';
@@ -286,7 +287,9 @@ export async function POST(request: NextRequest) {
               normalizedPath,
               undefined,
               false,
-              itemAudioFiles && itemAudioFiles.length > 0 ? itemAudioFiles : undefined
+              itemAudioFiles && itemAudioFiles.length > 0 ? itemAudioFiles : undefined,
+              undefined,
+              { priority: BACKGROUND_IMPORT_PRIORITY } // a user's own import is taken before a batch
             );
 
             results.push({ folderPath, asin, success: true, requestId });

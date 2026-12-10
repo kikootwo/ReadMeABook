@@ -22,7 +22,9 @@ export const ORGANIZE_QUEUE_NAME = 'audiobook-organize';
 /** Imports that may run at once (one fetch loop each on the import queue) */
 export const ORGANIZE_CONCURRENCY = 2;
 /** Priority of an import queued with none given (Bull: 1 is the highest) */
-const DEFAULT_IMPORT_PRIORITY = 8;
+export const DEFAULT_IMPORT_PRIORITY = 8;
+/** Bulk import and the scheduled retry: a lower number runs first in Bull, so a user's import (8) is taken before these */
+export const BACKGROUND_IMPORT_PRIORITY = 9;
 
 /** Options every job on both queues starts from */
 export const JOB_DEFAULT_OPTIONS: JobOptions = {

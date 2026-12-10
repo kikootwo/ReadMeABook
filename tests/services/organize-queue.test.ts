@@ -127,6 +127,20 @@ describe('import queue (#629)', () => {
     expect(wheres).toEqual([{ bullJobId }, { bullJobId }]);
   });
 
+  it('an import is queued at priority 8 by default; an explicit priority (bulk import and the retry job: 9) reaches Bull and the row', async () => {
+    prismaMock.job.create.mockImplementation(async ({ data }: { data: { id: string } }) => ({ id: data.id }));
+    organizeQueueMock.add.mockResolvedValue({});
+    const service = await startService();
+    const { BACKGROUND_IMPORT_PRIORITY } = await import('@/lib/services/organize-queue');
+    expect(BACKGROUND_IMPORT_PRIORITY).toBe(9);
+
+    await service.addOrganizeJob('req-1', 'book-1', '/downloads/one');
+    await service.addOrganizeJob('req-2', 'book-2', '/downloads/two', undefined, false, undefined, undefined, { priority: BACKGROUND_IMPORT_PRIORITY });
+
+    expect(organizeQueueMock.add.mock.calls.map(([, data, opts]) => [data.requestId, opts.priority])).toEqual([['req-1', 8], ['req-2', 9]]);
+    expect(prismaMock.job.create.mock.calls.map(([{ data }]) => [data.requestId, data.priority])).toEqual([['req-1', 8], ['req-2', 9]]);
+  });
+
   it('forwards a legacy job: re-points the row before adding, keeps priority and remaining attempts; a rerun adds nothing new and leaves a finished row alone; a crash between re-point and add still adds once', async () => {
     const forward = await forwarder();
     prismaMock.job.findUnique.mockResolvedValue({ bullJobId: '41', status: 'pending' });

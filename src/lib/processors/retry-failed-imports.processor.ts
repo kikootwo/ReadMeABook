@@ -10,6 +10,7 @@ import path from 'path';
 import { prisma } from '../db';
 import { RMABLogger } from '../utils/logger';
 import { getJobQueueService } from '../services/job-queue.service';
+import { BACKGROUND_IMPORT_PRIORITY } from '../services/organize-queue';
 import { getConfigService } from '../services/config.service';
 import { getDownloadClientManager, DownloadClientManager } from '../services/download-client-manager.service';
 import { PathMapper, PathMappingConfig } from '../utils/path-mapper';
@@ -202,7 +203,8 @@ export async function processRetryFailedImports(payload: RetryFailedImportsPaylo
           undefined,
           undefined,
           undefined,
-          downloadHistory.id
+          downloadHistory.id,
+          { priority: BACKGROUND_IMPORT_PRIORITY } // a user's own import is taken first
         );
         triggered++;
         logger.info(`Triggered organize job for ${request.type || 'audiobook'} request ${request.id}: ${request.audiobook.title}`);

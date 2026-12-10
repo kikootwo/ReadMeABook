@@ -107,6 +107,36 @@ describe('Admin bulk-import execute route: request size limit (32 MB)', () => {
     });
   });
 
+  // #629: two imports run at a time, so a batch queues below a user's own import (priority 8)
+  it('bulk import queues each book at priority 9', async () => {
+    prismaMock.configuration.findUnique.mockImplementation(async ({ where }: { where: { key: string } }) =>
+      (where.key === 'download_dir' ? { key: 'download_dir', value: '/downloads' } : null));
+    fsMock.stat.mockResolvedValue({ isDirectory: () => true });
+    prismaMock.audiobook.findFirst.mockResolvedValue({ id: 'ab-1', audibleAsin: 'B000000629' });
+    prismaMock.request.findFirst
+      .mockResolvedValueOnce({ id: 'req-old', status: 'failed', userId: 'admin-1' }) // recycled in place
+      .mockResolvedValueOnce(null); // a new request
+    prismaMock.request.updateMany.mockResolvedValue({ count: 1 });
+    prismaMock.request.create.mockResolvedValue({ id: 'req-new' });
+    prismaMock.plexLibrary.findMany.mockResolvedValue([]);
+    prismaMock.request.findMany.mockResolvedValue([]);
+    const { POST } = await import('@/app/api/admin/bulk-import/execute/route');
+
+    const response = await POST(post(JSON.stringify({
+      imports: [
+        { folderPath: '/downloads/Author/Book One', asin: 'B000000629', audioFiles: ['One.m4b'] },
+        { folderPath: '/downloads/Author/Book Two', asin: 'B000000630', audioFiles: ['Two.m4b'] },
+      ],
+    })));
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).summary).toMatchObject({ succeeded: 2, failed: 0 });
+    expect(jobQueueMock.addOrganizeJob.mock.calls.map(([requestId]) => requestId)).toEqual(['req-old', 'req-new']);
+    for (const args of jobQueueMock.addOrganizeJob.mock.calls) {
+      expect(args[7]).toEqual({ priority: 9 });
+    }
+  });
+
   // #629: a failed import's Bull retry can wait behind the cap of two; recycling the request would queue a second import beside it
   it.each([
     ['its import is queued or running', () => jobQueueMock.hasQueuedImport.mockResolvedValueOnce(true), 'An import for this book is already queued or running'],
