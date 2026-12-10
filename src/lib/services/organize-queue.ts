@@ -122,11 +122,23 @@ export async function forwardLegacyOrganizeJob(
     });
   }
 
-  await organize.add('organize_files', job.data, {
-    jobId: newId,
-    priority: job.opts?.priority ?? DEFAULT_IMPORT_PRIORITY,
-    attempts: Math.max(1, (job.opts?.attempts ?? 3) - (job.attemptsMade ?? 0)),
-  });
+  try {
+    await organize.add('organize_files', job.data, {
+      jobId: newId,
+      priority: job.opts?.priority ?? DEFAULT_IMPORT_PRIORITY,
+      attempts: Math.max(1, (job.opts?.attempts ?? 3) - (job.attemptsMade ?? 0)),
+    });
+  } catch (addError) {
+    // Point the row back at the legacy id, so the main queue's failed handler still finds it
+    if (rowId) {
+      try {
+        await prisma.job.updateMany({ where: { id: rowId, bullJobId: newId }, data: { bullJobId: String(job.id) } });
+      } catch (restoreError) {
+        logger.error(`Could not point job row ${rowId} back at legacy organize_files job ${job.id}: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`);
+      }
+    }
+    throw addError;
+  }
   logger.info(`Forwarded legacy organize_files job ${job.id} to ${ORGANIZE_QUEUE_NAME} as ${newId} (request ${job.data?.requestId})`);
   return { forwardedTo: newId };
 }

@@ -78,7 +78,14 @@ export async function processOrganizeFiles(payload: OrganizeFilesPayload): Promi
     // unless the user cancelled or deleted it while this job waited in the queue, or
     // another import already delivered it (a second job for the same request, #629)
     if (!(await updateRequestUnlessStopped(requestId, { status: 'processing', progress: 100 }, { notIn: COMPLETED_STATUSES }))) {
-      const current = await prisma.request.findUnique({ where: { id: requestId }, select: { status: true, deletedAt: true } });
+      // Only picks the log line: a failed read must not reach the catch below, which would mark the request failed
+      let current: { status: string; deletedAt: Date | null } | null;
+      try {
+        current = await prisma.request.findUnique({ where: { id: requestId }, select: { status: true, deletedAt: true } });
+      } catch (readError) {
+        logger.warn(`Request ${requestId} was not claimed and its status could not be read (${readError instanceof Error ? readError.message : String(readError)}), not importing`);
+        return { success: true, message: 'Request cancelled or deleted, not imported', requestId };
+      }
       if (current && !current.deletedAt && (COMPLETED_STATUSES as readonly string[]).includes(current.status)) {
         logger.info(`Request ${requestId} is already imported (${current.status}), not importing again; post-import steps not repeated`);
         return { success: true, message: 'Request already imported, not imported again', requestId };

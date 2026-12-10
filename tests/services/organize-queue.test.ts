@@ -176,6 +176,26 @@ describe('import queue (#629)', () => {
     expect(organizeQueueMock.add).toHaveBeenLastCalledWith('organize_files', legacyData, { jobId: 'organize-row-1', priority: 8, attempts: 1 });
   });
 
+  it('a forward whose add fails points the row back at the legacy id (so the main queue can still fail it) and the error propagates', async () => {
+    const forward = await forwarder();
+    prismaMock.job.findUnique.mockResolvedValue({ bullJobId: '41', status: 'pending' });
+    prismaMock.job.updateMany.mockResolvedValue({ count: 1 });
+    organizeQueueMock.add.mockRejectedValueOnce(new Error('Redis connection lost'));
+
+    await expect(forward(legacyJob())).rejects.toThrow('Redis connection lost');
+
+    expect(prismaMock.job.updateMany.mock.calls.map(([args]) => args)).toEqual([
+      { where: { id: 'row-1', OR: [{ bullJobId: null }, { bullJobId: { not: 'organize-row-1' } }] }, data: { bullJobId: 'organize-row-1', status: 'pending' } },
+      { where: { id: 'row-1', bullJobId: 'organize-row-1' }, data: { bullJobId: '41' } },
+    ]);
+    expect(prismaMock.job.updateMany.mock.invocationCallOrder[1]).toBeGreaterThan(organizeQueueMock.add.mock.invocationCallOrder[0]);
+
+    // The restore write failing too: the add's error still reaches Bull
+    organizeQueueMock.add.mockRejectedValueOnce(new Error('Redis connection lost'));
+    prismaMock.job.updateMany.mockResolvedValueOnce({ count: 1 }).mockRejectedValueOnce(new Error('database down'));
+    await expect(forward(legacyJob())).rejects.toThrow('Redis connection lost');
+  });
+
   it('the re-point matches a row whose bull id is NULL', async () => {
     const forward = await forwarder();
     prismaMock.job.findUnique.mockResolvedValue({ bullJobId: null, status: 'pending' });
