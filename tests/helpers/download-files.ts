@@ -4,7 +4,7 @@
  *
  * Wraps fs.open, fs.read and fs.close, which every fs.ReadStream calls, to count the files a route
  * opens under one folder and the bytes it reads from them, and to make an open or a read fail, or
- * to change the file just before it is opened (after the route's checks ran).
+ * to act just before a file is opened (after the route's checks ran), holding the open if needed.
  */
 
 import fs from 'fs';
@@ -25,8 +25,8 @@ export const files = {
   failReadsAfter: null as number | null,
   /** Every open fails with this error */
   failOpen: null as Error | null,
-  /** Runs once, right before the next open */
-  beforeOpen: null as (() => void) | null,
+  /** Runs once, right before the next open; if it returns a promise, the open waits for it */
+  beforeOpen: null as (() => void | Promise<unknown>) | null,
 };
 
 /** Tracks every file opened under `dir` until untrackFiles */
@@ -42,15 +42,18 @@ export function trackFiles(dir: string) {
     if (typeof file === 'string' && path.resolve(file).startsWith(dir) && typeof cb === 'function') {
       const before = files.beforeOpen;
       files.beforeOpen = null;
-      before?.();
-      if (files.failOpen) {
-        process.nextTick(cb as Callback, files.failOpen);
-        return undefined;
-      }
-      rest[rest.length - 1] = (err: unknown, fd: number) => {
-        if (!err) files.openFds.add(fd);
-        (cb as Callback)(err, fd);
+      const held = before?.();
+      const open = () => {
+        if (files.failOpen) return void process.nextTick(cb as Callback, files.failOpen);
+        rest[rest.length - 1] = (err: unknown, fd: number) => {
+          if (!err) files.openFds.add(fd);
+          (cb as Callback)(err, fd);
+        };
+        realFs.open.call(fs, file, ...rest);
       };
+      if (held instanceof Promise) void held.then(open, open);
+      else open();
+      return undefined;
     }
     return realFs.open.call(fs, file, ...rest);
   };

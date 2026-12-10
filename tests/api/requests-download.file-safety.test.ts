@@ -1,6 +1,6 @@
 /**
- * Component: Request File Download Route Tests (client gone during the checks, file size changed
- * after the checks, empty file, file that cannot be opened)
+ * Component: Request File Download Route Tests (client gone during the checks or while the file
+ * opens, file size changed after the checks, empty file, file that cannot be opened)
  * Documentation: documentation/backend/services/auth.md
  *
  * Runs the real route through Next's apiResolver over a real socket, with a real temp file whose
@@ -10,6 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import crypto from 'crypto';
 import fs from 'fs';
+import http from 'http';
 import net from 'net';
 import os from 'os';
 import path from 'path';
@@ -52,13 +53,19 @@ async function downloadUrl() {
   return `/api/requests/req-1/download?token=${generateDownloadToken('user-1', 'req-1')}`;
 }
 
-/** Sends a GET on its own socket and closes the socket after `ms`, before any answer */
-async function leaveAfter(ms: number) {
+/** Sends a GET on its own socket, which reads nothing; the caller closes it */
+async function sendGet() {
   const { port } = new URL(await api.origin());
   const url = await downloadUrl();
   const socket = net.connect(Number(port), '127.0.0.1');
   socket.on('error', () => {});
   socket.on('connect', () => socket.write(`GET ${url} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`));
+  return socket;
+}
+
+/** Sends a GET on its own socket and closes the socket after `ms`, before any answer */
+async function leaveAfter(ms: number) {
+  const socket = await sendGet();
   await sleep(ms);
   socket.destroy();
 }
@@ -157,7 +164,7 @@ describe('GET /api/requests/[id]/download (files kept safe)', () => {
     const consoleSpies = (['warn', 'error', 'log'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
 
     await leaveAfter(50);
-    await waitFor(() => checked, 3000);
+    expect(await waitFor(() => checked, 3000)).toBe(true);
     await sleep(300);
 
     const consoleLines = consoleSpies.flatMap((spy) => spy.mock.calls.map((args) => args.map(String).join(' ')));
@@ -169,6 +176,46 @@ describe('GET /api/requests/[id]/download (files kept safe)', () => {
       // Next warns, outside production, about a handler that sent nothing, with the URL and its token
       consoleWithToken: consoleLines.filter((line) => line.includes('token=')),
     }).toEqual({ stillOpen: 0, notDestroyed: 0, errors: [], uncaught: [], consoleWithToken: [] });
+  });
+
+  it('writes no head and closes the file when the client leaves while the file opens, and logs nothing with the token', async () => {
+    write('book.m4b', crypto.randomBytes(4 * MB));
+    const created = recordStreams();
+    const heads = vi.spyOn(http.ServerResponse.prototype, 'writeHead');
+    const consoleSpies = (['warn', 'error', 'log'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
+    let socket: net.Socket | null = null;
+    let openStarted = false;
+    let goneSeenBeforeOpen = false;
+    // The client leaves once the open has started, and the open completes only after the route saw
+    // it go (its close listener destroys the stream), so the route meets a gone client after the open
+    files.beforeOpen = () => {
+      openStarted = true;
+      socket?.destroy();
+      return waitFor(() => created[0]?.destroyed === true, 3000).then((gone) => {
+        goneSeenBeforeOpen = gone;
+      });
+    };
+
+    socket = await sendGet();
+    expect(await waitFor(() => openStarted, 3000)).toBe(true);
+    await waitFor(() => goneSeenBeforeOpen && files.openFds.size === 0, 3000);
+    await sleep(300);
+
+    const consoleLines = consoleSpies.flatMap((spy) => spy.mock.calls.map((args) => args.map(String).join(' ')));
+    expect({
+      goneSeenBeforeOpen,
+      // The file's head carries its headers; end() on a response with no head calls writeHead with
+      // the status alone, which sends nothing on a destroyed response
+      fileHeads: heads.mock.calls.filter(([, headers]) => headers !== undefined).length,
+      streams: created.length,
+      notDestroyed: created.filter((stream) => !stream.destroyed).length,
+      stillOpen: files.openFds.size,
+      errors: errors(),
+      uncaught: uncaught.map(String),
+      consoleWithToken: consoleLines.filter((line) => line.includes('token=')),
+    }).toEqual({
+      goneSeenBeforeOpen: true, fileHeads: 0, streams: 1, notDestroyed: 0, stillOpen: 0, errors: [], uncaught: [], consoleWithToken: [],
+    });
   });
 
   it('sends exactly Content-Length bytes of a file that grew after the checks, and the connection carries the next answer', async () => {

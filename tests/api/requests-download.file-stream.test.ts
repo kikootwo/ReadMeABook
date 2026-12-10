@@ -5,8 +5,11 @@
  *
  * Runs the real route through Next's apiResolver over a real socket. The slow-reader test counts the
  * chunks a synchronous source makes; the other tests use a real temp file and count file handles and
- * bytes read (tests/helpers/download-files.ts). Sockets buffer more than web streams, so the
- * slow-reader bounds are "under 4 MiB of 64 MiB" (measured: under 1 MiB).
+ * bytes read (tests/helpers/download-files.ts). While the client is paused, socket buffers on both
+ * ends still take some of the file, and how much depends on the platform. Measured with a 128 MiB
+ * file: Linux / Node 24 (the image's node:24-bookworm base; CI runs on Linux) 7.5-8.2 MiB;
+ * Windows / Node 22 0.56-0.75 MiB. So the bound is 16 MiB of 128 MiB: twice the Linux figure, and
+ * an eighth of the file, which a source with no backpressure hands over in full.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -52,6 +55,8 @@ vi.mock('@/lib/utils/logger', () => {
 
 const KB = 1024;
 const MB = 1024 * KB;
+const FILE_SIZE = 128 * MB;
+const PAUSED_BOUND = 16 * MB;
 
 const api = servePagesApi('/api/requests/[id]/download', () => import('@/pages/api/requests/[id]/download'));
 
@@ -142,7 +147,7 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
 
   it('makes no more of the file than the client takes while it is paused, then carries on', async () => {
     const chunkSize = 64 * KB;
-    const chunkCount = 1024; // 64 MiB
+    const chunkCount = FILE_SIZE / chunkSize;
     fs.writeFileSync(filePath, Buffer.alloc(chunkSize * chunkCount));
     // A source that makes each chunk the moment it is asked: with no backpressure, a flowing
     // stream drains all of it in one tick
@@ -167,7 +172,7 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
     await sleep(500); // the client stops reading
     const madeWhilePaused = made;
 
-    expect(madeWhilePaused * chunkSize).toBeLessThan(4 * MB);
+    expect(madeWhilePaused * chunkSize).toBeLessThan(PAUSED_BOUND);
 
     // The client reads on: every chunk arrives, in order
     const parts: Buffer[] = [Buffer.from(first.value!)];
@@ -184,14 +189,14 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
   });
 
   it('reads a real file only as fast as the client reads it', async () => {
-    fs.writeFileSync(filePath, crypto.randomBytes(64 * MB));
-    reader = await startDownload(64 * MB);
+    fs.writeFileSync(filePath, Buffer.alloc(FILE_SIZE));
+    reader = await startDownload(FILE_SIZE);
 
     await reader.read();
     await sleep(500); // the client stops reading
     const readWhilePaused = files.bytesRead;
 
-    expect(readWhilePaused).toBeLessThan(4 * MB);
+    expect(readWhilePaused).toBeLessThan(PAUSED_BOUND);
 
     let received = 0;
     while (received < 2 * MB) received += (await reader.read()).value?.byteLength ?? 0;

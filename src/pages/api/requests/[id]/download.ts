@@ -53,7 +53,8 @@ const clientGone = (req: NextApiRequest, res: NextApiResponse) => req.destroyed 
 /**
  * Closes the response of a client that left. end() after destroy() sends nothing; it marks the
  * response finished, since outside production Next warns about a handler that sent nothing, with
- * req.url, which holds the token
+ * req.url, which holds the token. Only for a response whose head was never written: once
+ * strictContentLength is set and fewer bytes than announced went out, end() after destroy() throws
  */
 function endForGoneClient(res: NextApiResponse) {
   res.destroy();
