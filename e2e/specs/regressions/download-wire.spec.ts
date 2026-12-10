@@ -129,7 +129,8 @@ async function runCases(base: string, requestId: string, downloadUrl: string, to
   const tokenLines = log.filter((l) => l.includes(tokenTail) || l.includes('/download?token='));
   const sizeWarnings = log.filter((l) => l.includes('exceeds 4 MB'));
   const anyTokenParam = log.filter((l) => l.includes('token='));
-  const redactLine = (l: string) => l.split(tokenTail).join('<token-tail>').slice(0, 300);
+  // Lines with any token= are kept as evidence with every value cut out
+  const redactLine = (l: string) => l.split(tokenTail).join('<token-tail>').replace(/token=[^&\s"'\\]*/g, 'token=<redacted>').slice(0, 300);
   timing.W5 = { logLines: log.length, tokenLines: tokenLines.length, sizeWarnings: sizeWarnings.length, anyTokenParam: anyTokenParam.map(redactLine) };
   expect.soft(tokenLines.length, 'W5 log lines holding the download token').toBe(0);
   expect.soft(sizeWarnings.length, 'W5 log lines with "exceeds 4 MB"').toBe(0);
