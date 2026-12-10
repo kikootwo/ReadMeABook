@@ -15,7 +15,7 @@
  */
 
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
-import { evidencePath, execBridgeAvailable, EXEC_BRIDGE_SKIP, snap, writeEvidence } from '../../lib/harness';
+import { evidencePath, execBridgeAvailable, EXEC_BRIDGE_SKIP, snap, writeEvidence, settleAnimations } from '../../lib/harness';
 import { psql, sqlStr, adminUserId } from './library-delete-helpers';
 import { ALREADY_THERE_REASON } from './497-helpers';
 
@@ -83,7 +83,7 @@ async function deleteFromTable(page: Page, title: string): Promise<Locator> {
   const toast = page.locator('div.fixed.top-4.right-4 > div').first();
   await expect(toast).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+  await settleAnimations(page);
   return toast;
 }
 
