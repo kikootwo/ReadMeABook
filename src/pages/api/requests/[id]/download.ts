@@ -4,7 +4,7 @@
  *
  * GET/HEAD /api/requests/[id]/download?token=<JWT>: token-authenticated file download, no session
  * cookie. A Pages API route writes straight to the Node response, so Content-Length reaches the
- * client (Next >= 16.4.5 strips it from App route responses). The checks and headers live in
+ * client (Next 16.4.5 and later strip it from App route responses). The checks and headers live in
  * request-download.ts, the body streams in request-download-stream.ts.
  */
 
