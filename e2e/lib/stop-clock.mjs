@@ -102,16 +102,20 @@ export function probeClock(id) {
  * whatever its values (a failing valid reading fails in the spec, never retried). `forceInvalid` (the test
  * switch) marks the first try invalid. An invalid reading's `discardedBy` is 'clock step' when the clock
  * signals said so (the switch may also be set), else 'test switch'. Returns { reading, tries, rearmStatus }.
+ * `stopOnce(repeats)` gets `repeats(raw)` → true when this try's reading (stopSeconds, killToDieSeconds,
+ * clock: all read before the container starts again) will be discarded AND another try follows; the
+ * stop flow uses it to run the spec's repeat hook right after that start, before the rearm phase.
  */
 export async function stopWithRetries({ cycle, stopOnce, rearm, record, log = console.log, forceInvalid = false }) {
   let rearmStatus = 0;
   let reading = null;
   for (let attempt = 1; attempt <= MAX_RETRIES + 1; attempt++) {
     if (attempt > 1) rearmStatus = Math.max(rearmStatus, await rearm(attempt));
-    const raw = await stopOnce();
+    const forced = forceInvalid && attempt === 1;
+    const repeats = (r) => attempt <= MAX_RETRIES && (forced || !classifyStop(r).valid);
+    const raw = await stopOnce(repeats);
     const { reasons } = classifyStop(raw);
     const clockStep = reasons.length > 0;
-    const forced = forceInvalid && attempt === 1;
     const invalidReasons = forced ? [...reasons, `forced invalid (${FORCE_ENV})`] : reasons;
     reading = { ...raw, attempt, valid: !clockStep && !forced, invalidReasons };
     if (!reading.valid) reading.discardedBy = clockStep ? 'clock step' : 'test switch';

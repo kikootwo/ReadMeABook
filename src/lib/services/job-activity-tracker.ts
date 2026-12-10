@@ -85,13 +85,17 @@ export class JobActivityTracker {
   }
 }
 
-export function createQueueShutdownTarget(queue: Queue, redis: Redis, activity: JobActivityTracker): QueueShutdownTarget {
+/** Each step runs on every queue at once (the main queue and the import queue, #629) */
+export function createQueueShutdownTarget(queues: Queue[], redis: Redis, activity: JobActivityTracker): QueueShutdownTarget {
+  const onEach = async (step: (queue: Queue) => Promise<unknown>): Promise<void> => {
+    await Promise.all(queues.map(step));
+  };
   return {
     // Local pause without waiting: a later close() can't be escalated, and close(false) waits with no limit
-    pauseLocal: () => queue.pause(true, true),
-    whenCurrentJobsFinished: () => queue.whenCurrentJobsFinished(),
+    pauseLocal: () => onEach((queue) => queue.pause(true, true)),
+    whenCurrentJobsFinished: () => onEach((queue) => queue.whenCurrentJobsFinished()),
     activeJobs: () => activity.activeJobs(),
-    close: () => queue.close(),
+    close: () => onEach((queue) => queue.close()),
     flushJobWrites: () => activity.flushWrites(),
     disconnect: () => redis.disconnect(),
   };

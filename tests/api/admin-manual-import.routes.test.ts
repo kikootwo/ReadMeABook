@@ -14,6 +14,7 @@ const requireAuthMock = vi.hoisted(() => vi.fn());
 const requireAdminMock = vi.hoisted(() => vi.fn());
 const jobQueueMock = vi.hoisted(() => ({
   addOrganizeJob: vi.fn(() => Promise.resolve()),
+  hasQueuedImport: vi.fn(async () => false),
 }));
 const audibleServiceMock = vi.hoisted(() => ({
   getAudiobookDetails: vi.fn(),
@@ -227,6 +228,30 @@ describe('Admin manual-import route', () => {
       where: { id: 'req-old', status: 'failed', accessRequest: false },
       data: expect.objectContaining({ status: 'processing', autoRerequestCount: 0 }),
     });
+  });
+
+  // #629: a failed import's Bull retry can wait behind the cap of two; recycling the request would queue a second import beside it
+  it.each([
+    ['its import is queued or running', () => jobQueueMock.hasQueuedImport.mockResolvedValueOnce(true), 409, 'An import for this request is already queued or running'],
+    ['the check fails', () => jobQueueMock.hasQueuedImport.mockRejectedValueOnce(new Error('Redis connection lost')), 503, 'Could not check whether an import for this request is already queued; try again'],
+  ])('refuses to recycle a failed request when %s: nothing written or queued', async (_label, arrange, status, error) => {
+    prismaMock.audiobook.findFirst.mockResolvedValueOnce({ id: 'ab-existing', audibleAsin: 'B00TEST0001' });
+    prismaMock.audiobook.findUnique.mockResolvedValueOnce({
+      id: 'ab-existing', audibleAsin: 'B00TEST0001', title: 'Existing Title', author: 'Existing Author',
+      status: 'pending', series: 'Series', year: 2020,
+    });
+    prismaMock.request.findFirst.mockResolvedValueOnce({ id: 'req-old', status: 'failed', userId: 'admin-1' });
+    arrange();
+
+    const { POST } = await import('@/app/api/admin/manual-import/route');
+    const response = await POST({ json: vi.fn().mockResolvedValue(requestBody), nextUrl: new URL('http://localhost/api/admin/manual-import') } as never);
+
+    expect(response.status).toBe(status);
+    expect(await response.json()).toEqual({ error });
+    expect(jobQueueMock.hasQueuedImport).toHaveBeenCalledWith('req-old');
+    expect(prismaMock.request.updateMany).not.toHaveBeenCalled();
+    expect(prismaMock.request.create).not.toHaveBeenCalled();
+    expect(jobQueueMock.addOrganizeJob).not.toHaveBeenCalled();
   });
 
   it('uses audibleCache when ASIN is not in audiobook table but is cached', async () => {
