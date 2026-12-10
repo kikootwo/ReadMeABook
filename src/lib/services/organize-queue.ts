@@ -42,6 +42,7 @@ export interface OrganizeFilesPayload extends JobPayload {
   cleanupSource?: boolean; // If true, delete source files after successful import
   selectedFiles?: string[]; // If set, only import these specific files from downloadPath
   downloadHistoryId?: string; // Set only for downloads RMAB completed; gates download cleanup (absent for manual/bulk import)
+  importClaimed?: boolean; // Written into the Bull job's data by its first run once it claimed the request (#679); never set by a door
 }
 
 const ORGANIZE_ID_PREFIX = 'organize-';
@@ -225,8 +226,15 @@ export async function runImportJob(job: BullJob<OrganizeFilesPayload>): Promise<
     return { success: true, message: 'Import already running, not started again', requestId };
   }
   try {
+    // A kill, a stop that left the job active, and Bull's own retry all run this same Bull job again with
+    // the data saved in Redis, so the mark tells this import's rerun from a second import (#679). Not for a
+    // stall replay while the first copy still runs here: that copy may yet deliver the request.
+    const claimedBefore = job.data?.importClaimed === true && !!requestId && runningImports.get(requestId)?.copies === 1;
     const { processOrganizeFiles } = await import('../processors/organize-files.processor');
-    return await processOrganizeFiles(job.data);
+    return await processOrganizeFiles(job.data, {
+      claimedBefore,
+      markClaimed: () => job.update({ ...job.data, importClaimed: true }),
+    });
   } finally {
     if (requestId) releaseImportRun(requestId, bullJobId);
   }

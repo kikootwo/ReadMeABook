@@ -39,12 +39,20 @@ import { recordEbookPlacement } from '../utils/ebook-placement';
 import { relinkParentlessEbookRequest } from '../services/request-delete-children';
 import { refreshDiscordRequestCards } from '../services/discord/discord-runtime';
 
+/** What the import queue knows about this run of the job (#679) */
+export interface ImportRun {
+  /** An earlier run of this same job claimed the request and did not finish: claim again whatever its status became */
+  claimedBefore?: boolean;
+  /** Record in the job's own data that it has claimed its request (kept across a kill, a stall rerun and a Bull retry) */
+  markClaimed?: () => Promise<void>;
+}
+
 /**
  * Process organize files job
  * Moves completed downloads to media library in proper directory structure
  * Handles both audiobook and ebook request types with appropriate branching
  */
-export async function processOrganizeFiles(payload: OrganizeFilesPayload): Promise<any> {
+export async function processOrganizeFiles(payload: OrganizeFilesPayload, run: ImportRun = {}): Promise<any> {
   const { requestId, audiobookId, downloadPath, jobId, cleanupSource, selectedFiles, downloadHistoryId } = payload;
 
   const logger = RMABLogger.forJob(jobId, 'OrganizeFiles');
@@ -76,8 +84,10 @@ export async function processOrganizeFiles(payload: OrganizeFilesPayload): Promi
     // Continue with audiobook organization flow
     // Update request status to processing (download is complete, now organizing),
     // unless the user cancelled or deleted it while this job waited in the queue, or
-    // another import already delivered it (a second job for the same request, #629)
-    if (!(await updateRequestUnlessStopped(requestId, { status: 'processing', progress: 100 }, { notIn: COMPLETED_STATUSES }))) {
+    // another import already delivered it (a second job for the same request, #629). A job that
+    // claimed the request on an earlier run that did not finish imports whatever the status became (#679)
+    const claimStatus = run.claimedBefore ? undefined : { notIn: COMPLETED_STATUSES };
+    if (!(await updateRequestUnlessStopped(requestId, { status: 'processing', progress: 100 }, claimStatus))) {
       // Only picks which "not imported" message to give: a failed read must not reach the catch below, which would mark the request failed
       let current: { status: string; deletedAt: Date | null } | null;
       try {
@@ -92,6 +102,16 @@ export async function processOrganizeFiles(payload: OrganizeFilesPayload): Promi
       }
       logger.info(`Request ${requestId} is cancelled or deleted, not importing`);
       return { success: true, message: 'Request cancelled or deleted, not imported', requestId };
+    }
+    if (run.claimedBefore) {
+      logger.info(`Request ${requestId} was claimed by an earlier run of this import that did not finish; importing again`);
+    } else if (run.markClaimed) {
+      // Before any file is touched: a run cut short after this point is this import's own, not a second import
+      try {
+        await run.markClaimed();
+      } catch (markError) {
+        logger.warn(`Could not record in job ${jobId} that it claimed request ${requestId} (${markError instanceof Error ? markError.message : String(markError)}); if this run is cut short, its rerun will not import a request that has since become downloaded or available`);
+      }
     }
 
     // Get audiobook details
