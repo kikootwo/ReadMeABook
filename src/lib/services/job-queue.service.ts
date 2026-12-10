@@ -339,7 +339,7 @@ export class JobQueueService {
     });
 
     queue.on('error', (error: Error) => {
-      logger.error('Queue error', { error: error.message });
+      logger.error(`Queue error on ${queue.name}`, { error: error.message });
     });
   }
 
