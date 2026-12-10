@@ -74,6 +74,7 @@ describe('import queue (#629)', () => {
     prismaMock.job.update.mockReset();
     prismaMock.job.updateMany.mockReset();
     prismaMock.job.findUnique.mockReset();
+    prismaMock.job.findMany.mockReset();
     processOrganizeFiles.mockClear();
   });
 
@@ -184,5 +185,69 @@ describe('import queue (#629)', () => {
     expect(prismaMock.job.findUnique).not.toHaveBeenCalled();
     expect(prismaMock.job.updateMany).not.toHaveBeenCalled();
     expect(organizeQueueMock.add).toHaveBeenCalledWith('organize_files', noRow, { jobId: 'organize-legacy-77', priority: 9, attempts: 2 });
+  });
+
+  describe('findQueuedImport (hasQueuedImport)', () => {
+    const bullJob = (state: string) => ({ getState: vi.fn().mockResolvedValue(state) });
+    /** Bull jobs by id on each queue; an id not listed is gone (getJob gives null) */
+    function bullHolds(organize: Record<string, string>, main: Record<string, string> = {}) {
+      organizeQueueMock.getJob.mockImplementation(async (id: string) => (organize[id] ? bullJob(organize[id]) : null));
+      queueMock.getJob.mockImplementation(async (id: string) => (main[id] ? bullJob(main[id]) : null));
+    }
+
+    it('findQueuedImport: true for a waiting, delayed, active, paused or stuck organize-<row> job, and for a legacy id waiting on the main queue; true for a row reading failed while Bull retries it; false when the job is completed, failed or gone', async () => {
+      const service = await startService();
+      prismaMock.job.findMany.mockResolvedValue([{ id: 'row-1', bullJobId: 'organize-row-1' }]);
+
+      // 'stuck' is what getState() answers when a job moved between its reads: counted as queued
+      for (const state of ['waiting', 'delayed', 'active', 'paused', 'stuck']) {
+        bullHolds({ 'organize-row-1': state });
+        await expect(service.hasQueuedImport('req-1')).resolves.toBe(true);
+      }
+      for (const state of ['completed', 'failed']) {
+        bullHolds({ 'organize-row-1': state });
+        await expect(service.hasQueuedImport('req-1')).resolves.toBe(false);
+      }
+      bullHolds({});
+      await expect(service.hasQueuedImport('req-1')).resolves.toBe(false);
+
+      // The newest five import rows of the request, whatever their row status: Bull decides
+      expect(prismaMock.job.findMany).toHaveBeenLastCalledWith({
+        where: { requestId: 'req-1', type: 'organize_files' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 5,
+        select: { id: true, bullJobId: true },
+      });
+
+      // A row that reads failed while Bull waits to retry it (an older row's job is long gone)
+      prismaMock.job.findMany.mockResolvedValue([{ id: 'row-2', bullJobId: 'organize-row-2' }, { id: 'row-1', bullJobId: 'organize-row-1' }]);
+      bullHolds({ 'organize-row-2': 'delayed' });
+      await expect(service.hasQueuedImport('req-1')).resolves.toBe(true);
+
+      // A 1.3.0 job not yet forwarded: its numeric id waits on the main queue
+      prismaMock.job.findMany.mockResolvedValue([{ id: 'row-3', bullJobId: '41' }]);
+      bullHolds({}, { 41: 'waiting' });
+      await expect(service.hasQueuedImport('req-1')).resolves.toBe(true);
+      expect(queueMock.getJob).toHaveBeenCalledWith('41');
+      bullHolds({}, { 41: 'completed' });
+      await expect(service.hasQueuedImport('req-1')).resolves.toBe(false);
+
+      // No import row at all
+      prismaMock.job.findMany.mockResolvedValue([]);
+      await expect(service.hasQueuedImport('req-1')).resolves.toBe(false);
+    });
+
+    it('fails closed: an error from the database, Redis or Bull reaches the caller and is never read as "not queued"', async () => {
+      const service = await startService();
+      prismaMock.job.findMany.mockRejectedValueOnce(new Error('database down'));
+      await expect(service.hasQueuedImport('req-1')).rejects.toThrow('database down');
+
+      prismaMock.job.findMany.mockResolvedValue([{ id: 'row-1', bullJobId: 'organize-row-1' }]);
+      organizeQueueMock.getJob.mockRejectedValueOnce(new Error('Redis connection lost'));
+      await expect(service.hasQueuedImport('req-1')).rejects.toThrow('Redis connection lost');
+
+      organizeQueueMock.getJob.mockResolvedValueOnce({ getState: vi.fn().mockRejectedValue(new Error('Redis timeout')) });
+      await expect(service.hasQueuedImport('req-1')).rejects.toThrow('Redis timeout');
+    });
   });
 });

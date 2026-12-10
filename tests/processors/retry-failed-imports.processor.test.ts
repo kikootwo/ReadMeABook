@@ -896,6 +896,56 @@ describe('processRetryFailedImports', () => {
     expect(result.skipped).toBe(1);
     expect(jobQueueMock.addOrganizeJob).not.toHaveBeenCalled();
   });
+
+  describe('an import already queued or running (#629)', () => {
+    const storedPathRequest = (id: string) => ({
+      id,
+      type: 'audiobook',
+      audiobook: { id: `ab-${id}`, title: `Book ${id}` },
+      downloadHistory: [{ id: `dh-${id}`, downloadClient: 'direct', downloadPath: `/downloads/${id}` }],
+    });
+
+    it('skips a request whose import is queued or running, still moves its lastImportAt, and queues the others', async () => {
+      const { RMABLogger } = await import('@/lib/utils/logger');
+      const info = vi.spyOn(RMABLogger.prototype, 'info');
+      prismaMock.request.findMany.mockResolvedValue([storedPathRequest('req-a'), storedPathRequest('req-queued'), storedPathRequest('req-b')]);
+      jobQueueMock.hasQueuedImport
+        .mockImplementationOnce(async () => false)
+        .mockImplementationOnce(async () => true)
+        .mockImplementationOnce(async () => false);
+
+      const { processRetryFailedImports } = await import('@/lib/processors/retry-failed-imports.processor');
+      const result = await processRetryFailedImports({ jobId: 'job-dup' });
+
+      expect(jobQueueMock.hasQueuedImport.mock.calls.map(([id]) => id)).toEqual(['req-a', 'req-queued', 'req-b']);
+      expect(jobQueueMock.addOrganizeJob.mock.calls.map(([id]) => id)).toEqual(['req-a', 'req-b']);
+      expect(result).toMatchObject({ triggered: 2, skipped: 1 });
+      // The skipped request still rotates to the back of the next batch
+      expect(prismaMock.request.update).toHaveBeenCalledWith({ where: { id: 'req-queued' }, data: { lastImportAt: expect.any(Date) } });
+      const lastImportWrite = prismaMock.request.update.mock.calls.findIndex(([args]) => args.where.id === 'req-queued');
+      const check = jobQueueMock.hasQueuedImport.mock.calls.findIndex(([id]) => id === 'req-queued');
+      expect(prismaMock.request.update.mock.invocationCallOrder[lastImportWrite]).toBeLessThan(jobQueueMock.hasQueuedImport.mock.invocationCallOrder[check]);
+      expect(info).toHaveBeenCalledWith('Import for request req-queued is already queued or running, not queueing another');
+      info.mockRestore();
+    });
+
+    it('skips a request whose check fails (never read as "not queued"), logs it, and queues the others', async () => {
+      const { RMABLogger } = await import('@/lib/utils/logger');
+      const warn = vi.spyOn(RMABLogger.prototype, 'warn');
+      prismaMock.request.findMany.mockResolvedValue([storedPathRequest('req-broken'), storedPathRequest('req-ok')]);
+      jobQueueMock.hasQueuedImport
+        .mockImplementationOnce(async () => { throw new Error('Redis connection lost'); })
+        .mockImplementationOnce(async () => false);
+
+      const { processRetryFailedImports } = await import('@/lib/processors/retry-failed-imports.processor');
+      const result = await processRetryFailedImports({ jobId: 'job-check-error' });
+
+      expect(jobQueueMock.addOrganizeJob.mock.calls.map(([id]) => id)).toEqual(['req-ok']);
+      expect(result).toMatchObject({ triggered: 1, skipped: 1 });
+      expect(warn).toHaveBeenCalledWith('Could not check whether an import for request req-broken is already queued (Redis connection lost), skipping it this run');
+      warn.mockRestore();
+    });
+  });
 });
 
 

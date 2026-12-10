@@ -23,8 +23,10 @@ vi.mock('@/lib/middleware/auth', () => ({
   requireAdmin: (_req: any, handler: any) => handler(),
 }));
 
+const jobQueueMock = vi.hoisted(() => ({ addOrganizeJob: vi.fn(), hasQueuedImport: vi.fn(async () => false) }));
+
 vi.mock('@/lib/services/job-queue.service', () => ({
-  getJobQueueService: () => ({ addOrganizeJob: vi.fn() }),
+  getJobQueueService: () => jobQueueMock,
 }));
 
 vi.mock('@/lib/integrations/audible.service', () => ({
@@ -103,5 +105,34 @@ describe('Admin bulk-import execute route: request size limit (32 MB)', () => {
       where: { id: 'req-old', status: 'failed', accessRequest: false },
       data: expect.objectContaining({ status: 'processing', autoRerequestCount: 0 }),
     });
+  });
+
+  // #629: a failed import's Bull retry can wait behind the cap of two; recycling the request would queue a second import beside it
+  it.each([
+    ['its import is queued or running', () => jobQueueMock.hasQueuedImport.mockResolvedValueOnce(true), 'An import for this book is already queued or running'],
+    ['the check fails', () => jobQueueMock.hasQueuedImport.mockRejectedValueOnce(new Error('Redis connection lost')), 'Could not check whether an import for this book is already queued; try again'],
+  ])('does not recycle a failed request when %s: an error for that book, nothing written or queued', async (_label, arrange, error) => {
+    prismaMock.configuration.findUnique.mockImplementation(async ({ where }: { where: { key: string } }) =>
+      (where.key === 'download_dir' ? { key: 'download_dir', value: '/downloads' } : null));
+    fsMock.stat.mockResolvedValue({ isDirectory: () => true });
+    prismaMock.audiobook.findFirst.mockResolvedValue({ id: 'ab-1', audibleAsin: 'B000000629' });
+    prismaMock.request.findFirst.mockResolvedValue({ id: 'req-old', status: 'failed', userId: 'admin-1' });
+    prismaMock.plexLibrary.findMany.mockResolvedValue([]);
+    prismaMock.request.findMany.mockResolvedValue([]);
+    arrange();
+    const { POST } = await import('@/app/api/admin/bulk-import/execute/route');
+
+    const response = await POST(post(JSON.stringify({
+      imports: [{ folderPath: '/downloads/Author/Book', asin: 'B000000629', audioFiles: ['Book.m4b'] }],
+    })));
+
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.results[0]).toEqual({ folderPath: '/downloads/Author/Book', asin: 'B000000629', success: false, error });
+    expect(payload.summary).toMatchObject({ succeeded: 0, failed: 1 });
+    expect(jobQueueMock.hasQueuedImport).toHaveBeenCalledWith('req-old');
+    expect(prismaMock.request.updateMany).not.toHaveBeenCalled();
+    expect(prismaMock.request.create).not.toHaveBeenCalled();
+    expect(jobQueueMock.addOrganizeJob).not.toHaveBeenCalled();
   });
 });
