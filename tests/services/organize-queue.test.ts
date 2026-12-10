@@ -201,6 +201,81 @@ describe('import queue (#629)', () => {
     expect(organizeQueueMock.add).toHaveBeenCalledWith('organize_files', noRow, { jobId: 'organize-legacy-77', priority: 9, attempts: 2 });
   });
 
+  describe('one import of a request at a time in this process', () => {
+    /** A processOrganizeFiles run that waits until the test settles it */
+    function holdImport() {
+      let settle!: { resolve: (value: unknown) => void; reject: (error: Error) => void };
+      processOrganizeFiles.mockImplementationOnce(() => new Promise((resolve, reject) => { settle = { resolve, reject }; }));
+      return () => settle;
+    }
+    const importJob = (id: string, requestId = 'req-1') => ({ id, name: 'organize_files', data: { ...legacyData, jobId: `row-${id}`, requestId } });
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+    beforeEach(() => {
+      processOrganizeFiles.mockResolvedValue({ success: true }); // the config's mockReset clears the hoisted default
+    });
+
+    it('two jobs for one request started together: one imports, the other imports nothing, writes nothing and completes; once the first ends a later job imports again', async () => {
+      await startService();
+      const handler = organizeProcessors(organizeQueueMock)[0][1];
+
+      for (const outcome of ['resolve', 'reject'] as const) {
+        processOrganizeFiles.mockClear();
+        log.info.mockClear();
+        const first = holdImport();
+        const a = handler(importJob('organize-a'));
+        const b = handler(importJob('organize-b'));
+
+        await expect(b).resolves.toEqual({ success: true, message: 'Import already running, not started again', requestId: 'req-1' });
+        await flush();
+        expect(processOrganizeFiles).toHaveBeenCalledTimes(1);
+        expect(processOrganizeFiles).toHaveBeenCalledWith(expect.objectContaining({ jobId: 'row-organize-a' }));
+        expect(log.info).toHaveBeenCalledWith('Import for request req-1 is already running, not starting another');
+        expect(prismaMock.request.update).not.toHaveBeenCalled();
+        expect(prismaMock.request.updateMany).not.toHaveBeenCalled();
+        expect(prismaMock.job.updateMany).not.toHaveBeenCalled();
+
+        // Another request is not held up by it
+        await expect(handler(importJob('organize-c', 'req-2'))).resolves.toEqual({ success: true });
+
+        // The first ends (success or failure): a later job for the request is no longer refused
+        if (outcome === 'resolve') {
+          first().resolve({ success: true, message: 'imported' });
+          await expect(a).resolves.toEqual({ success: true, message: 'imported' });
+        } else {
+          first().reject(new Error('copy failed'));
+          await expect(a).rejects.toThrow('copy failed');
+        }
+        processOrganizeFiles.mockClear();
+        await expect(handler(importJob('organize-d'))).resolves.toEqual({ success: true });
+        expect(processOrganizeFiles).toHaveBeenCalledTimes(1);
+      }
+    });
+
+    it('a stall replay of the same Bull job is not refused, and the request stays claimed until both copies end', async () => {
+      await startService();
+      const handler = organizeProcessors(organizeQueueMock)[0][1];
+      const first = holdImport();
+      const replay = holdImport();
+
+      const a1 = handler(importJob('organize-a'));
+      // Vitest hands the real module to the second of two same-tick imports of a mocked one: start the replay a tick later
+      await flush();
+      const a2 = handler(importJob('organize-a'));
+      await flush();
+      expect(processOrganizeFiles).toHaveBeenCalledTimes(2);
+
+      first().resolve({ success: true });
+      await a1;
+      // The replay still runs: a different job is still refused
+      await expect(handler(importJob('organize-b'))).resolves.toMatchObject({ message: 'Import already running, not started again' });
+
+      replay().resolve({ success: true });
+      await a2;
+      await expect(handler(importJob('organize-b'))).resolves.toEqual({ success: true });
+      expect(processOrganizeFiles).toHaveBeenCalledTimes(3);
+    });
+  });
+
   describe('findQueuedImport (hasQueuedImport)', () => {
     const bullJob = (state: string) => ({ getState: vi.fn().mockResolvedValue(state) });
     /** Bull jobs by id on each queue; an id not listed is gone (getJob gives null) */

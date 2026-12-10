@@ -161,12 +161,51 @@ export async function findQueuedImport(requestId: string, main: Queue.Queue, org
   return null;
 }
 
-/** The import processor (ORGANIZE_CONCURRENCY at a time) and the main queue's forwarder (1) */
-export function startOrganizeProcessors(main: Queue.Queue, organize: Queue.Queue): void {
-  organize.process('organize_files', ORGANIZE_CONCURRENCY, async (job: BullJob<OrganizeFilesPayload>) => {
+/**
+ * Request id -> the Bull job importing it in this process. `copies` counts runs of that same job
+ * (a stall replay while the first copy still runs keeps today's handling and is not refused).
+ */
+const runningImports = new Map<string, { bullJobId: string; copies: number }>();
+
+/** Claim the request for this job: false while a different job imports it here. Synchronous, so check and claim are one step */
+function claimImportRun(requestId: string, bullJobId: string): boolean {
+  const current = runningImports.get(requestId);
+  if (current && current.bullJobId !== bullJobId) return false;
+  if (current) current.copies++;
+  else runningImports.set(requestId, { bullJobId, copies: 1 });
+  return true;
+}
+
+function releaseImportRun(requestId: string, bullJobId: string): void {
+  const current = runningImports.get(requestId);
+  if (!current || current.bullJobId !== bullJobId) return;
+  current.copies--;
+  if (current.copies === 0) runningImports.delete(requestId);
+}
+
+/**
+ * The import queue's handler. Two doors can both pass their "already queued" check and queue one
+ * request twice; the second job to start while the first runs here imports nothing and completes.
+ * The claim runs before the first await, so two jobs started together cannot both pass it.
+ */
+export async function runImportJob(job: BullJob<OrganizeFilesPayload>): Promise<unknown> {
+  const requestId = job.data?.requestId;
+  const bullJobId = String(job.id);
+  if (requestId && !claimImportRun(requestId, bullJobId)) {
+    RMABLogger.forJob(job.data.jobId, 'OrganizeFiles').info(`Import for request ${requestId} is already running, not starting another`);
+    return { success: true, message: 'Import already running, not started again', requestId };
+  }
+  try {
     const { processOrganizeFiles } = await import('../processors/organize-files.processor');
     return await processOrganizeFiles(job.data);
-  });
+  } finally {
+    if (requestId) releaseImportRun(requestId, bullJobId);
+  }
+}
+
+/** The import processor (ORGANIZE_CONCURRENCY at a time) and the main queue's forwarder (1) */
+export function startOrganizeProcessors(main: Queue.Queue, organize: Queue.Queue): void {
+  organize.process('organize_files', ORGANIZE_CONCURRENCY, runImportJob);
 
   main.process('organize_files', 1, (job: BullJob<OrganizeFilesPayload>) => forwardLegacyOrganizeJob(job, organize));
 }
