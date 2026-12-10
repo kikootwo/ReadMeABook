@@ -21,7 +21,7 @@ import path from 'path';
 import { Readable } from 'stream';
 import { createPrismaMock } from '../helpers/prisma';
 import { servePagesApi } from '../helpers/pages-api';
-import { files, recordStreams, trackFiles, untrackFiles } from '../helpers/download-files';
+import { files, readPast, recordStreams, trackFiles, untrackFiles } from '../helpers/download-files';
 
 const prismaMock = createPrismaMock();
 const { logged } = vi.hoisted(() => ({
@@ -192,21 +192,27 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
     fs.writeFileSync(filePath, Buffer.alloc(FILE_SIZE));
     reader = await startDownload(FILE_SIZE);
 
-    await reader.read();
+    const first = await reader.read();
     await sleep(500); // the client stops reading
     const readWhilePaused = files.bytesRead;
 
     expect(readWhilePaused).toBeLessThan(PAUSED_BOUND);
 
-    let received = 0;
-    while (received < 2 * MB) received += (await reader.read()).value?.byteLength ?? 0;
+    // The client reads on. Everything read while it was paused may already sit in socket buffers
+    // (how much they hold depends on the platform), so it reads 1 MiB past that: those bytes exist
+    // only if the server reads the file again, and a server that stopped for good fails on the timeout
+    const target = readWhilePaused + MB - first.value!.byteLength;
+    expect(await readPast(reader, target, 10000)).toBeGreaterThan(target);
     expect(files.bytesRead).toBeGreaterThan(readWhilePaused);
   });
 
   it('closes the file when the client cancels, without logging an error', async () => {
-    fs.writeFileSync(filePath, crypto.randomBytes(4 * MB));
+    // Bigger than socket buffers can take (PAUSED_BOUND), so the file is still being read, and open,
+    // when the client cancels
+    const size = 2 * PAUSED_BOUND;
+    fs.writeFileSync(filePath, Buffer.alloc(size));
     const created = recordStreams();
-    reader = await startDownload(4 * MB);
+    reader = await startDownload(size);
 
     await reader.read();
     expect(files.openFds.size).toBe(1);
