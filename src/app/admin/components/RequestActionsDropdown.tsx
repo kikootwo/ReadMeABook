@@ -69,6 +69,7 @@ export function RequestActionsDropdown({
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const { containerRef, dropdownRef, positionAbove, style } = useSmartDropdownPosition(isOpen);
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   const isAwaitingApproval = request.status === 'awaiting_approval';
 
@@ -117,10 +118,13 @@ export function RequestActionsDropdown({
   // Ebook actions (Grab Ebook, Interactive Search Ebook) only for audiobook requests
   const canFetchEbook = !isEbook && !request.accessRequest && ebookSidecarEnabled && (EBOOK_FETCHABLE_STATUSES as readonly string[]).includes(request.status);
 
-  // Close dropdown when clicking outside
+  // Close dropdown when clicking outside. The menu is portaled out of the button's container, so the
+  // button counts as inside too: its own click toggles the menu shut (#666).
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (containerRef.current?.contains(target)) return;
+      if (dropdownRef.current && !dropdownRef.current.contains(target)) {
         setIsOpen(false);
       }
     };
@@ -132,6 +136,18 @@ export function RequestActionsDropdown({
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
     };
+  }, [isOpen, containerRef, dropdownRef]);
+
+  // Escape closes the menu and returns focus to the button (#666)
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setIsOpen(false);
+      buttonRef.current?.focus();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isOpen]);
 
   const handleManualSearch = async () => {
@@ -505,6 +521,7 @@ export function RequestActionsDropdown({
       {/* Three-dot menu button */}
       <div className="relative" ref={containerRef}>
         <button
+          ref={buttonRef}
           onClick={() => setIsOpen(!isOpen)}
           disabled={isLoading}
           className="inline-flex items-center justify-center w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
