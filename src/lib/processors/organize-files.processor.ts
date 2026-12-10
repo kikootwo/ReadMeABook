@@ -27,6 +27,7 @@ import {
 import { getAudibleService } from '../integrations/audible.service';
 import { addAutoBlock } from '../services/blocklist.service';
 import { updateRequestUnlessStopped } from '../utils/request-stop-guard';
+import { COMPLETED_STATUSES } from '../constants/request-statuses';
 import { createMergeProgressReporter } from '../utils/merge-progress';
 import { createAudibleDetailsLoader, readMetadataTaggingEnabled, resolveTagDetails } from './organize-tag-details';
 import { readImportLibrarySettings, recordLinkOutcome, refuseLinkedImport } from './organize-library-placement';
@@ -74,8 +75,14 @@ export async function processOrganizeFiles(payload: OrganizeFilesPayload): Promi
 
     // Continue with audiobook organization flow
     // Update request status to processing (download is complete, now organizing),
-    // unless the user cancelled or deleted it while this job waited in the queue
-    if (!(await updateRequestUnlessStopped(requestId, { status: 'processing', progress: 100 }))) {
+    // unless the user cancelled or deleted it while this job waited in the queue, or
+    // another import already delivered it (a second job for the same request, #629)
+    if (!(await updateRequestUnlessStopped(requestId, { status: 'processing', progress: 100 }, { notIn: COMPLETED_STATUSES }))) {
+      const current = await prisma.request.findUnique({ where: { id: requestId }, select: { status: true, deletedAt: true } });
+      if (current && !current.deletedAt && (COMPLETED_STATUSES as readonly string[]).includes(current.status)) {
+        logger.info(`Request ${requestId} is already imported (${current.status}), not importing again; post-import steps not repeated`);
+        return { success: true, message: 'Request already imported, not imported again', requestId };
+      }
       logger.info(`Request ${requestId} is cancelled or deleted, not importing`);
       return { success: true, message: 'Request cancelled or deleted, not imported', requestId };
     }

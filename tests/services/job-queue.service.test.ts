@@ -29,7 +29,7 @@ const processorsMock = vi.hoisted(() => ({
   processMonitorDirectDownload: vi.fn().mockResolvedValue('ok'),
 }));
 
-const queueMock = vi.hoisted(() => ({
+const newQueueMock = vi.hoisted(() => () => ({
   on: vi.fn(),
   process: vi.fn(),
   add: vi.fn(),
@@ -43,6 +43,10 @@ const queueMock = vi.hoisted(() => ({
   getRepeatableJobs: vi.fn(),
   setMaxListeners: vi.fn(),
 }));
+/** audiobook-jobs */
+const queueMock = vi.hoisted(() => newQueueMock());
+/** audiobook-organize (#629) */
+const organizeQueueMock = vi.hoisted(() => newQueueMock());
 
 const redisMock = vi.hoisted(() => ({
   setMaxListeners: vi.fn(),
@@ -50,8 +54,8 @@ const redisMock = vi.hoisted(() => ({
 }));
 
 const QueueConstructor = vi.hoisted(() =>
-  vi.fn(function Queue() {
-    return queueMock;
+  vi.fn(function Queue(name: string) {
+    return name === 'audiobook-organize' ? organizeQueueMock : queueMock;
   })
 );
 
@@ -149,6 +153,7 @@ describe('JobQueueService', () => {
     queueMock.process.mockReset();
     queueMock.on.mockReset();
     queueMock.getRepeatableJobs.mockReset();
+    for (const fn of Object.values(organizeQueueMock)) fn.mockReset();
     prismaMock.job.create.mockReset();
     prismaMock.job.update.mockReset();
     prismaMock.job.updateMany.mockReset();
@@ -337,19 +342,19 @@ describe('JobQueueService', () => {
   });
 
   it('adds organize jobs with target path payload', async () => {
-    prismaMock.job.create.mockResolvedValue({ id: 'job-4' });
-    queueMock.add.mockResolvedValue({ id: 'bull-4' });
-    prismaMock.job.update.mockResolvedValue({});
+    prismaMock.job.create.mockImplementation(async ({ data }: { data: { id: string } }) => ({ id: data.id }));
+    organizeQueueMock.add.mockResolvedValue({});
 
     const { JobQueueService } = await import('@/lib/services/job-queue.service');
     const service = new JobQueueService();
-    await service.addOrganizeJob('req-3', 'ab-3', '/downloads/book', '/media/book');
+    const jobId = await service.addOrganizeJob('req-3', 'ab-3', '/downloads/book', '/media/book');
 
-    expect(queueMock.add).toHaveBeenCalledWith(
+    expect(organizeQueueMock.add).toHaveBeenCalledWith(
       'organize_files',
-      expect.objectContaining({ requestId: 'req-3', targetPath: '/media/book', jobId: 'job-4' }),
-      expect.objectContaining({ priority: 8 })
+      expect.objectContaining({ requestId: 'req-3', targetPath: '/media/book', jobId }),
+      { priority: 8, jobId: `organize-${jobId}` }
     );
+    expect(queueMock.add).not.toHaveBeenCalled();
   });
 
   it('adds plex and scheduled jobs with expected priorities', async () => {
@@ -454,6 +459,31 @@ describe('JobQueueService', () => {
     });
   });
 
+  it('cancelJob, retryJob and hasBullJob resolve organize- ids on the import queue and every other id on the main queue', async () => {
+    const remove = vi.fn();
+    const retry = vi.fn();
+    organizeQueueMock.getJob.mockResolvedValue({ remove, retry });
+    queueMock.getJob.mockResolvedValue(null);
+    prismaMock.job.findUnique.mockResolvedValue({ id: 'row-1', bullJobId: 'organize-row-1' });
+    prismaMock.job.update.mockResolvedValue({});
+    const { JobQueueService } = await import('@/lib/services/job-queue.service');
+    const service = new JobQueueService();
+
+    await service.cancelJob('row-1');
+    await service.retryJob('row-1');
+    expect(await service.hasBullJob('organize-row-1')).toBe(true);
+    expect(organizeQueueMock.getJob.mock.calls).toEqual([['organize-row-1'], ['organize-row-1'], ['organize-row-1']]);
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(queueMock.getJob).not.toHaveBeenCalled();
+
+    expect(await service.hasBullJob('next-release-dh-1')).toBe(false);
+    prismaMock.job.findUnique.mockResolvedValue({ id: 'row-2', bullJobId: '42' });
+    await service.cancelJob('row-2');
+    expect(queueMock.getJob.mock.calls).toEqual([['next-release-dh-1'], ['42']]);
+    expect(organizeQueueMock.getJob).toHaveBeenCalledTimes(3);
+  });
+
   it('throws when retrying an unknown job', async () => {
     prismaMock.job.findUnique.mockResolvedValue(null);
 
@@ -497,6 +527,24 @@ describe('JobQueueService', () => {
       cron: '0 0 * * *',
       jobId: 'scheduled-1',
     });
+  });
+
+  it('repeatables are added, listed and removed on audiobook-jobs only', async () => {
+    queueMock.add.mockResolvedValue({});
+    queueMock.getRepeatableJobs.mockResolvedValue([]);
+    const { JobQueueService } = await import('@/lib/services/job-queue.service');
+    const service = new JobQueueService();
+
+    await service.addRepeatableJob('retry_failed_imports', {}, '0 */6 * * *', 'scheduled-2');
+    await service.getRepeatableJobs();
+    await service.removeRepeatableJob('retry_failed_imports', '0 */6 * * *', 'scheduled-2');
+
+    expect(queueMock.add).toHaveBeenCalledTimes(1);
+    expect(queueMock.getRepeatableJobs).toHaveBeenCalledTimes(1);
+    expect(queueMock.removeRepeatable).toHaveBeenCalledTimes(1);
+    expect(organizeQueueMock.add).not.toHaveBeenCalled();
+    expect(organizeQueueMock.getRepeatableJobs).not.toHaveBeenCalled();
+    expect(organizeQueueMock.removeRepeatable).not.toHaveBeenCalled();
   });
 
   it('creates job records for timer-triggered jobs', async () => {
@@ -639,6 +687,24 @@ describe('JobQueueService', () => {
       });
     });
 
+    it('a stall-limit failure on the import queue resets the request and marks that row only', async () => {
+      prismaMock.request.findFirst.mockResolvedValue({ importAttempts: 0, maxImportRetries: 5 });
+      prismaMock.request.updateMany.mockResolvedValue({ count: 1 });
+      prismaMock.job.updateMany.mockResolvedValue({ count: 1 });
+      const { JobQueueService } = await import('@/lib/services/job-queue.service');
+      new JobQueueService();
+      const handlers = Object.fromEntries(organizeQueueMock.on.mock.calls.map(([event, handler]) => [event, handler]));
+
+      const data = { requestId: 'req-1', audiobookId: 'book-1', downloadPath: '/downloads/x', downloadHistoryId: 'hist-1' };
+      await handlers.failed({ id: 'organize-row-9', name: 'organize_files', data, attemptsMade: 0 }, new Error('job stalled more than allowable limit'));
+
+      expect(prismaMock.request.updateMany).toHaveBeenCalledWith({
+        where: { id: 'req-1', status: 'processing', deletedAt: null, importAttempts: 0 },
+        data: expect.objectContaining({ status: 'awaiting_import', importAttempts: 1 }),
+      });
+      expect(prismaMock.job.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { bullJobId: 'organize-row-9' } }));
+    });
+
     it('leaves a cancelled or deleted request alone when download_torrent fails', async () => {
       prismaMock.request.updateMany.mockResolvedValue({ count: 0 });
 
@@ -708,7 +774,7 @@ describe('JobQueueService', () => {
     const { JobQueueService } = await import('@/lib/services/job-queue.service');
     new JobQueueService();
 
-    const handlers = queueMock.process.mock.calls.map((call) => call[2] || call[1]);
+    const handlers = [...queueMock.process.mock.calls, ...organizeQueueMock.process.mock.calls].map((call) => call[2] || call[1]);
     for (const handler of handlers) {
       await handler({ id: 'bull-processor', data: { jobId: 'job-processor', scheduledJobId: 'sched-1' } });
     }
@@ -802,6 +868,8 @@ describe('JobQueueService', () => {
 
     expect(queueMock.pause).toHaveBeenCalled();
     expect(queueMock.resume).toHaveBeenCalled();
+    expect(organizeQueueMock.pause).toHaveBeenCalled();
+    expect(organizeQueueMock.resume).toHaveBeenCalled();
   });
 
   describe('shutdown support', () => {
@@ -812,14 +880,16 @@ describe('JobQueueService', () => {
       delete store[stoppingSlot];
     });
 
-    it('starts no processors when the queue is created while the app is stopping', async () => {
+    it('starts no processors on either queue when built while the app is stopping; both still get their event handlers', async () => {
       const { markProcessStopping } = await import('@/lib/utils/process-stopping');
       markProcessStopping();
       const { JobQueueService } = await import('@/lib/services/job-queue.service');
       new JobQueueService();
 
       expect(queueMock.process).not.toHaveBeenCalled();
+      expect(organizeQueueMock.process).not.toHaveBeenCalled();
       expect(queueMock.on).toHaveBeenCalledWith('failed', expect.any(Function));
+      expect(organizeQueueMock.on).toHaveBeenCalledWith('failed', expect.any(Function));
     });
 
     it('tracks jobs running in this process through the local active event', async () => {
@@ -883,6 +953,7 @@ describe('JobQueueService', () => {
     await service.close();
 
     expect(queueMock.close).toHaveBeenCalled();
+    expect(organizeQueueMock.close).toHaveBeenCalled();
     expect(redisMock.disconnect).toHaveBeenCalled();
   });
 });

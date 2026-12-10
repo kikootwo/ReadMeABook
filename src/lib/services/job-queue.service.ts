@@ -15,6 +15,7 @@ import { markRequestFailedUnlessStopped } from '../utils/request-stop-guard';
 import { markJobQueued } from '../utils/job-queued-error';
 import { createQueueShutdownTarget, JOB_QUEUE_SINGLETON_KEY, JobActivityTracker, QueueShutdownTarget } from './job-activity-tracker';
 import { handleStallLimitFailure } from './job-stall-failure';
+import { addImportJob, createOrganizeQueue, isOrganizeBullJobId, JOB_DEFAULT_OPTIONS, MAIN_QUEUE_NAME, OrganizeFilesPayload, startOrganizeProcessors } from './organize-queue';
 import type { NotificationEvent } from '@/lib/constants/notification-events';
 
 const logger = RMABLogger.create('JobQueue');
@@ -106,15 +107,7 @@ export interface MonitorDownloadPayload extends JobPayload {
   clientFailures?: number; // Set only for automatic grabs (#332)
 }
 
-export interface OrganizeFilesPayload extends JobPayload {
-  requestId: string;
-  audiobookId: string;
-  downloadPath: string;
-  targetPath?: string; // Optional - not used by processor (reads from database config)
-  cleanupSource?: boolean; // If true, delete source files after successful import
-  selectedFiles?: string[]; // If set, only import these specific files from downloadPath
-  downloadHistoryId?: string; // Set only for downloads RMAB completed; gates download cleanup (absent for manual/bulk import)
-}
+export type { OrganizeFilesPayload } from './organize-queue';
 
 export interface ScanPlexPayload extends JobPayload {
   libraryId?: string;
@@ -229,6 +222,8 @@ export interface QueueStats {
 
 export class JobQueueService {
   private queue: Queue.Queue;
+  /** audiobook-organize: imports only, ORGANIZE_CONCURRENCY at a time (#629) */
+  private organizeQueue: Queue.Queue;
   private redis: Redis;
   /** Schedule ids already warned about a missing scheduled_jobs row (one warning per id) */
   private missingScheduleWarned = new Set<string>();
@@ -251,23 +246,14 @@ export class JobQueueService {
     // Increase max listeners to accommodate all job processors (12 total)
     this.redis.setMaxListeners(20);
 
-    // Create Bull queue
-    this.queue = new Queue('audiobook-jobs', redisUrl, {
-      defaultJobOptions: {
-        attempts: 3,
-        backoff: {
-          type: 'exponential',
-          delay: 2000,
-        },
-        removeOnComplete: 100,
-        removeOnFail: 200,
-      },
-    });
+    // Create Bull queues: every job type but imports, and imports
+    this.queue = new Queue(MAIN_QUEUE_NAME, redisUrl, { defaultJobOptions: JOB_DEFAULT_OPTIONS });
 
     // Increase max listeners to accommodate all job processors (12 total)
     this.queue.setMaxListeners(20);
+    this.organizeQueue = createOrganizeQueue(redisUrl);
 
-    this.setupEventHandlers();
+    for (const queue of [this.queue, this.organizeQueue]) this.setupEventHandlers(queue);
     // A queue created while the app is stopping must not start a job it would cut
     if (isProcessStopping()) logger.warn('App is stopping; job processors not started');
     else this.startProcessors();
@@ -276,13 +262,13 @@ export class JobQueueService {
   /**
    * Setup event handlers for job lifecycle
    */
-  private setupEventHandlers(): void {
-    this.queue.on('completed', async (job: BullJob, result: any) => {
+  private setupEventHandlers(queue: Queue.Queue): void {
+    queue.on('completed', async (job: BullJob, result: any) => {
       logger.info(`Job ${job.id} completed`, { result });
       await this.activity.trackWrite(this.updateJobInDatabase(job.id as string, 'completed', result));
     });
 
-    this.queue.on('failed', async (job: BullJob | null, error: Error) => {
+    queue.on('failed', async (job: BullJob | null, error: Error) => {
       if (!job) return; // stall-limit failure for a job already removed from Redis
       logger.error(`Job ${job.id} failed`, { error: error.message });
       await this.activity.trackWrite(this.updateJobInDatabase(job.id as string, 'failed', null, error.message, error.stack));
@@ -341,18 +327,18 @@ export class JobQueueService {
       }
     });
 
-    this.queue.on('stalled', async (job: BullJob) => {
+    queue.on('stalled', async (job: BullJob) => {
       logger.warn(`Job ${job.id} stalled`);
       await this.activity.trackWrite(this.updateJobInDatabase(job.id as string, 'stuck'));
     });
 
     // Local event: `running` is the handler's promise
-    this.queue.on('active', async (job: BullJob, running?: Promise<unknown>) => {
+    queue.on('active', async (job: BullJob, running?: Promise<unknown>) => {
       this.activity.trackActive(job, running);
       await this.activity.trackWrite(this.updateJobInDatabase(job.id as string, 'active'));
     });
 
-    this.queue.on('error', (error: Error) => {
+    queue.on('error', (error: Error) => {
       logger.error('Queue error', { error: error.message });
     });
   }
@@ -379,11 +365,8 @@ export class JobQueueService {
       return await processMonitorDownload(job.data);
     });
 
-    // Organize files processor
-    this.queue.process('organize_files', 2, async (job: BullJob<OrganizeFilesPayload>) => {
-      const { processOrganizeFiles } = await import('../processors/organize-files.processor');
-      return await processOrganizeFiles(job.data);
-    });
+    // Imports on their own queue; organize_files left on this one is forwarded there
+    startOrganizeProcessors(this.queue, this.organizeQueue);
 
     // Scan Plex processor
     this.queue.process('scan_plex', 1, async (job: BullJob<ScanPlexPayload>) => {
@@ -743,8 +726,8 @@ export class JobQueueService {
     selectedFiles?: string[],
     downloadHistoryId?: string
   ): Promise<string> {
-    return await this.addJob(
-      'organize_files',
+    return await addImportJob(
+      this.organizeQueue,
       {
         requestId,
         audiobookId,
@@ -1056,7 +1039,12 @@ export class JobQueueService {
    * prunes it). Reads Bull itself, so it sees a job whose `jobs` row never got its bullJobId.
    */
   async hasBullJob(bullJobId: string): Promise<boolean> {
-    return (await this.queue.getJob(bullJobId)) !== null;
+    return (await this.queueFor(bullJobId).getJob(bullJobId)) !== null;
+  }
+
+  /** The queue that holds a job with this Bull id */
+  private queueFor(bullJobId: string): Queue.Queue {
+    return isOrganizeBullJobId(bullJobId) ? this.organizeQueue : this.queue;
   }
 
   /**
@@ -1111,7 +1099,7 @@ export class JobQueueService {
     }
 
     if (job.bullJobId) {
-      const bullJob = await this.queue.getJob(job.bullJobId);
+      const bullJob = await this.queueFor(job.bullJobId).getJob(job.bullJobId);
       if (bullJob) {
         await bullJob.retry();
       }
@@ -1141,7 +1129,7 @@ export class JobQueueService {
     }
 
     if (job.bullJobId) {
-      const bullJob = await this.queue.getJob(job.bullJobId);
+      const bullJob = await this.queueFor(job.bullJobId).getJob(job.bullJobId);
       if (bullJob) {
         await bullJob.remove();
       }
@@ -1153,31 +1141,25 @@ export class JobQueueService {
     });
   }
 
-  /**
-   * Pause the queue
-   */
+  /** Pause both queues */
   async pauseQueue(): Promise<void> {
-    await this.queue.pause();
+    await Promise.all([this.queue.pause(), this.organizeQueue.pause()]);
   }
 
-  /**
-   * Resume the queue
-   */
+  /** Resume both queues */
   async resumeQueue(): Promise<void> {
-    await this.queue.resume();
+    await Promise.all([this.queue.resume(), this.organizeQueue.resume()]);
   }
 
-  /**
-   * Close queue connection
-   */
+  /** Close both queue connections, then the service's own */
   async close(): Promise<void> {
-    await this.queue.close();
+    await Promise.all([this.queue.close(), this.organizeQueue.close()]);
     this.redis.disconnect();
   }
 
   /** Stop API for the shutdown coordinator (src/lib/startup/shutdown-coordinator.ts) */
   shutdownTarget(): QueueShutdownTarget {
-    return createQueueShutdownTarget(this.queue, this.redis, this.activity);
+    return createQueueShutdownTarget([this.queue, this.organizeQueue], this.redis, this.activity);
   }
 
   /**
