@@ -12,7 +12,7 @@
  * - W2 HEAD: the W1 header map (less date and keep-alive), no body.
  * - W3 Range bytes=0-99: 200 and the full file, no accept-ranges or content-range. Resume does not
  *   exist; this only pins today's answer.
- * - W4 OPTIONS, POST, TRACE, PROPFIND with the token: 204 + allow / 405 / 400 / 400, no body.
+ * - W4 OPTIONS, POST, TRACE, PROPFIND with the token: 204 + allow / 405 / 500 (Next refuses TRACE before the route) / 400; only the 500 has a body.
  * - W5 the app log after W1 holds neither the download token nor Next's "exceeds 4 MB" warning.
  * - W6 no token, a garbage token, the token on another request id: 401 JSON with today's bodies.
  * - W7 an unknown page and an unknown API path: 404 HTML.
@@ -109,19 +109,21 @@ async function runCases(base: string, requestId: string, downloadUrl: string, to
   expect.soft(w3.body.length, 'W3 bytes received').toBe(SIZE);
   expect.soft(w3.sha256, 'W3 sha256').toBe(fileSha);
 
-  // W4: methods other than GET and HEAD run no check and send no body
-  const methods: [string, number, string | undefined][] = [
-    ['OPTIONS', 204, 'GET, HEAD, OPTIONS'],
-    ['POST', 405, undefined],
-    ['TRACE', 400, undefined],
-    ['PROPFIND', 400, undefined],
+  // W4: methods other than GET and HEAD run no check. All but TRACE send no body. On main, TRACE
+  // never reaches the route: Next builds a fetch Request, which refuses TRACE ("'TRACE' HTTP method
+  // is unsupported"), so the answer is Next's plain-text 500 "Internal Server Error" (21 bytes).
+  const methods: [string, number, string | undefined, number][] = [
+    ['OPTIONS', 204, 'GET, HEAD, OPTIONS', 0],
+    ['POST', 405, undefined, 0],
+    ['TRACE', 500, undefined, 'Internal Server Error'.length],
+    ['PROPFIND', 400, undefined, 0],
   ];
-  for (const [method, status, allow] of methods) {
+  for (const [method, status, allow, bodyBytes] of methods) {
     const res = await rawRequest(base, method, downloadUrl);
     record(`W4-${method}`, res, token);
     expect.soft(res.status, `W4 ${method} status`).toBe(status);
     expect.soft(header(res, 'allow'), `W4 ${method} allow`).toBe(allow);
-    expect.soft(res.body.length, `W4 ${method} body bytes`).toBe(0);
+    expect.soft(res.body.length, `W4 ${method} body bytes`).toBe(bodyBytes);
   }
 
   // W5: the log after a 40 MiB download holds neither the token nor Next's size warning
