@@ -96,7 +96,8 @@ describe('processRetryFailedImports', () => {
       undefined,
       undefined,
       undefined,
-      'dh-x'
+      'dh-x',
+      { priority: 9 }
     );
   });
 
@@ -168,7 +169,8 @@ describe('processRetryFailedImports', () => {
       undefined,
       undefined,
       undefined,
-      'dh-x'
+      'dh-x',
+      { priority: 9 }
     );
   });
 
@@ -218,7 +220,8 @@ describe('processRetryFailedImports', () => {
       undefined,
       undefined,
       undefined,
-      'dh-x'
+      'dh-x',
+      { priority: 9 }
     );
   });
 
@@ -446,7 +449,8 @@ describe('processRetryFailedImports', () => {
       undefined,
       undefined,
       undefined,
-      'dh-x'
+      'dh-x',
+      { priority: 9 }
     );
   });
 
@@ -492,7 +496,8 @@ describe('processRetryFailedImports', () => {
       undefined,
       undefined,
       undefined,
-      'dh-x'
+      'dh-x',
+      { priority: 9 }
     );
   });
 
@@ -548,7 +553,8 @@ describe('processRetryFailedImports', () => {
       undefined,
       undefined,
       undefined,
-      'dh-x'
+      'dh-x',
+      { priority: 9 }
     );
   });
 
@@ -597,7 +603,7 @@ describe('processRetryFailedImports', () => {
         where: { id: 'dh-r' },
         data: { downloadPath: queuedPath },
       });
-      expect(jobQueueMock.addOrganizeJob).toHaveBeenCalledWith('req-r', 'a-r', queuedPath, undefined, undefined, undefined, 'dh-r');
+      expect(jobQueueMock.addOrganizeJob).toHaveBeenCalledWith('req-r', 'a-r', queuedPath, undefined, undefined, undefined, 'dh-r', { priority: 9 });
     });
 
     it('still queues the import when storing the refreshed path fails', async () => {
@@ -681,7 +687,8 @@ describe('processRetryFailedImports', () => {
       undefined,
       undefined,
       undefined,
-      'dh-x'
+      'dh-x',
+      { priority: 9 }
     );
   });
 
@@ -713,7 +720,8 @@ describe('processRetryFailedImports', () => {
       undefined,
       undefined,
       undefined,
-      'dh-x'
+      'dh-x',
+      { priority: 9 }
     );
   });
 
@@ -793,7 +801,8 @@ describe('processRetryFailedImports', () => {
       undefined,
       undefined,
       undefined,
-      'dh-x'
+      'dh-x',
+      { priority: 9 }
     );
   });
 
@@ -861,7 +870,8 @@ describe('processRetryFailedImports', () => {
       undefined,
       undefined,
       undefined,
-      'dh-x'
+      'dh-x',
+      { priority: 9 }
     );
     expect(jobQueueMock.addOrganizeJob).toHaveBeenCalledWith(
       'req-mixed-ebook',
@@ -870,7 +880,8 @@ describe('processRetryFailedImports', () => {
       undefined,
       undefined,
       undefined,
-      'dh-x'
+      'dh-x',
+      { priority: 9 }
     );
   });
 
@@ -905,7 +916,7 @@ describe('processRetryFailedImports', () => {
       downloadHistory: [{ id: `dh-${id}`, downloadClient: 'direct', downloadPath: `/downloads/${id}` }],
     });
 
-    it('skips a request whose import is queued or running, still moves its lastImportAt, and queues the others', async () => {
+    it('skips a request whose import is queued or running, still moves its lastImportAt, and queues the others at priority 9', async () => {
       const { RMABLogger } = await import('@/lib/utils/logger');
       const info = vi.spyOn(RMABLogger.prototype, 'info');
       prismaMock.request.findMany.mockResolvedValue([storedPathRequest('req-a'), storedPathRequest('req-queued'), storedPathRequest('req-b')]);
@@ -919,6 +930,8 @@ describe('processRetryFailedImports', () => {
 
       expect(jobQueueMock.hasQueuedImport.mock.calls.map(([id]) => id)).toEqual(['req-a', 'req-queued', 'req-b']);
       expect(jobQueueMock.addOrganizeJob.mock.calls.map(([id]) => id)).toEqual(['req-a', 'req-b']);
+      // Below a user's own import (8): Bull takes the lower number first
+      expect(jobQueueMock.addOrganizeJob.mock.calls.map((args) => args[7])).toEqual([{ priority: 9 }, { priority: 9 }]);
       expect(result).toMatchObject({ triggered: 2, skipped: 1 });
       // The skipped request still rotates to the back of the next batch
       expect(prismaMock.request.update).toHaveBeenCalledWith({ where: { id: 'req-queued' }, data: { lastImportAt: expect.any(Date) } });

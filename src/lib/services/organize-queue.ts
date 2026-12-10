@@ -22,7 +22,9 @@ export const ORGANIZE_QUEUE_NAME = 'audiobook-organize';
 /** Imports that may run at once (one fetch loop each on the import queue) */
 export const ORGANIZE_CONCURRENCY = 2;
 /** Priority of an import queued with none given (Bull: 1 is the highest) */
-const DEFAULT_IMPORT_PRIORITY = 8;
+export const DEFAULT_IMPORT_PRIORITY = 8;
+/** Bulk import and the scheduled retry: a lower number runs first in Bull, so a user's import (8) is taken before these */
+export const BACKGROUND_IMPORT_PRIORITY = 9;
 
 /** Options every job on both queues starts from */
 export const JOB_DEFAULT_OPTIONS: JobOptions = {
@@ -107,6 +109,7 @@ export async function forwardLegacyOrganizeJob(
   const newId = rowId ? organizeBullJobId(rowId) : `${ORGANIZE_ID_PREFIX}legacy-${job.id}`;
 
   // Without a row id there is nothing to re-point (an undefined id would be "no filter")
+  let repointedNow = false;
   if (rowId) {
     const row = await prisma.job.findUnique({ where: { id: rowId }, select: { bullJobId: true, status: true } });
     if (row?.bullJobId === newId && FINISHED_ROW_STATUSES.includes(row.status)) {
@@ -114,17 +117,31 @@ export async function forwardLegacyOrganizeJob(
       return { forwardedTo: newId };
     }
     // A bare `not` skips NULL: the row whose post-add id write failed would stay pending forever
-    await prisma.job.updateMany({
+    const { count } = await prisma.job.updateMany({
       where: { id: rowId, OR: [{ bullJobId: null }, { bullJobId: { not: newId } }] },
       data: { bullJobId: newId, status: 'pending' },
     });
+    repointedNow = count === 1;
   }
 
-  await organize.add('organize_files', job.data, {
-    jobId: newId,
-    priority: job.opts?.priority ?? DEFAULT_IMPORT_PRIORITY,
-    attempts: Math.max(1, (job.opts?.attempts ?? 3) - (job.attemptsMade ?? 0)),
-  });
+  try {
+    await organize.add('organize_files', job.data, {
+      jobId: newId,
+      priority: job.opts?.priority ?? DEFAULT_IMPORT_PRIORITY,
+      attempts: Math.max(1, (job.opts?.attempts ?? 3) - (job.attemptsMade ?? 0)),
+    });
+  } catch (addError) {
+    // Point the row back at the legacy id, so the main queue's failed handler still finds it. Only when
+    // this run re-pointed it: a row an earlier run forwarded belongs to that live import, so it stays
+    if (rowId && repointedNow) {
+      try {
+        await prisma.job.updateMany({ where: { id: rowId, bullJobId: newId }, data: { bullJobId: String(job.id) } });
+      } catch (restoreError) {
+        logger.error(`Could not point job row ${rowId} back at legacy organize_files job ${job.id}: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`);
+      }
+    }
+    throw addError;
+  }
   logger.info(`Forwarded legacy organize_files job ${job.id} to ${ORGANIZE_QUEUE_NAME} as ${newId} (request ${job.data?.requestId})`);
   return { forwardedTo: newId };
 }
@@ -138,7 +155,8 @@ const DONE_STATES = ['completed', 'failed'];
  * The Bull id of an import of this request that is waiting, delayed, active or paused, or null.
  * Reads the newest import rows whatever their row status (a row reads `failed` while Bull still
  * retries its job) and asks Bull about each: `organize-<row id>` on the import queue, and a
- * numeric 1.3.0 id still on the main queue (not forwarded yet). Fails closed: an error from the
+ * numeric 1.3.0 id still on the main queue (not forwarded yet). A job found there counts only when it
+ * is an organize_files job for this request. Fails closed: an error from the
  * database, Redis or Bull reaches the caller and is never read as "not queued".
  */
 export async function findQueuedImport(requestId: string, main: Queue.Queue, organize: Queue.Queue): Promise<string | null> {
@@ -153,18 +171,70 @@ export async function findQueuedImport(requestId: string, main: Queue.Queue, org
     if (row.bullJobId && !isOrganizeBullJobId(row.bullJobId)) lookups.push([main, row.bullJobId]);
     for (const [queue, bullJobId] of lookups) {
       const job = await queue.getJob(bullJobId);
-      if (job && !DONE_STATES.includes(await job.getState())) return bullJobId;
+      // After a Redis reset Bull's numeric ids start again: another job at that id is not this import
+      if (!job || job.name !== 'organize_files' || job.data?.requestId !== requestId) continue;
+      if (!DONE_STATES.includes(await job.getState())) return bullJobId;
     }
   }
   return null;
 }
 
-/** The import processor (ORGANIZE_CONCURRENCY at a time) and the main queue's forwarder (1) */
-export function startOrganizeProcessors(main: Queue.Queue, organize: Queue.Queue): void {
-  organize.process('organize_files', ORGANIZE_CONCURRENCY, async (job: BullJob<OrganizeFilesPayload>) => {
+/**
+ * Request id -> the Bull job importing it in this process. `copies` counts runs of that same job
+ * (a stall replay while the first copy still runs keeps today's handling and is not refused).
+ * `downloadPath` is the running job's folder, named when a job from another folder is refused.
+ */
+const runningImports = new Map<string, { bullJobId: string; downloadPath?: string; copies: number }>();
+
+/**
+ * Claim the request for this job: null when claimed, else the running entry of the different job
+ * importing it here. Synchronous, so check and claim are one step
+ */
+function claimImportRun(requestId: string, bullJobId: string, downloadPath?: string): { downloadPath?: string } | null {
+  const current = runningImports.get(requestId);
+  if (current && current.bullJobId !== bullJobId) return current;
+  if (current) current.copies++;
+  else runningImports.set(requestId, { bullJobId, downloadPath, copies: 1 });
+  return null;
+}
+
+function releaseImportRun(requestId: string, bullJobId: string): void {
+  const current = runningImports.get(requestId);
+  if (!current || current.bullJobId !== bullJobId) return;
+  current.copies--;
+  if (current.copies === 0) runningImports.delete(requestId);
+}
+
+/**
+ * The import queue's handler. Two doors can both pass their "already queued" check and queue one
+ * request twice; the second job to start while the first runs here imports nothing and completes.
+ * The claim runs before the first await, so two jobs started together cannot both pass it.
+ */
+export async function runImportJob(job: BullJob<OrganizeFilesPayload>): Promise<unknown> {
+  const requestId = job.data?.requestId;
+  const bullJobId = String(job.id);
+  const running = requestId ? claimImportRun(requestId, bullJobId, job.data.downloadPath) : null;
+  if (running) {
+    const jobLog = RMABLogger.forJob(job.data.jobId, 'OrganizeFiles');
+    // A different folder (a manual import racing a retry) is dropped: say so where an admin will see it
+    if (job.data.downloadPath !== running.downloadPath) {
+      jobLog.warn(`Import for request ${requestId} is already running from ${running.downloadPath}, not starting another; this job's folder ${job.data.downloadPath} was not imported`);
+    } else {
+      jobLog.info(`Import for request ${requestId} is already running, not starting another`);
+    }
+    return { success: true, message: 'Import already running, not started again', requestId };
+  }
+  try {
     const { processOrganizeFiles } = await import('../processors/organize-files.processor');
     return await processOrganizeFiles(job.data);
-  });
+  } finally {
+    if (requestId) releaseImportRun(requestId, bullJobId);
+  }
+}
+
+/** The import processor (ORGANIZE_CONCURRENCY at a time) and the main queue's forwarder (1) */
+export function startOrganizeProcessors(main: Queue.Queue, organize: Queue.Queue): void {
+  organize.process('organize_files', ORGANIZE_CONCURRENCY, runImportJob);
 
   main.process('organize_files', 1, (job: BullJob<OrganizeFilesPayload>) => forwardLegacyOrganizeJob(job, organize));
 }

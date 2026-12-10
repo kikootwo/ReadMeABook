@@ -127,6 +127,20 @@ describe('import queue (#629)', () => {
     expect(wheres).toEqual([{ bullJobId }, { bullJobId }]);
   });
 
+  it('an import is queued at priority 8 by default; an explicit priority (bulk import and the retry job: 9) reaches Bull and the row', async () => {
+    prismaMock.job.create.mockImplementation(async ({ data }: { data: { id: string } }) => ({ id: data.id }));
+    organizeQueueMock.add.mockResolvedValue({});
+    const service = await startService();
+    const { BACKGROUND_IMPORT_PRIORITY } = await import('@/lib/services/organize-queue');
+    expect(BACKGROUND_IMPORT_PRIORITY).toBe(9);
+
+    await service.addOrganizeJob('req-1', 'book-1', '/downloads/one');
+    await service.addOrganizeJob('req-2', 'book-2', '/downloads/two', undefined, false, undefined, undefined, { priority: BACKGROUND_IMPORT_PRIORITY });
+
+    expect(organizeQueueMock.add.mock.calls.map(([, data, opts]) => [data.requestId, opts.priority])).toEqual([['req-1', 8], ['req-2', 9]]);
+    expect(prismaMock.job.create.mock.calls.map(([{ data }]) => [data.requestId, data.priority])).toEqual([['req-1', 8], ['req-2', 9]]);
+  });
+
   it('forwards a legacy job: re-points the row before adding, keeps priority and remaining attempts; a rerun adds nothing new and leaves a finished row alone; a crash between re-point and add still adds once', async () => {
     const forward = await forwarder();
     prismaMock.job.findUnique.mockResolvedValue({ bullJobId: '41', status: 'pending' });
@@ -162,6 +176,40 @@ describe('import queue (#629)', () => {
     expect(organizeQueueMock.add).toHaveBeenLastCalledWith('organize_files', legacyData, { jobId: 'organize-row-1', priority: 8, attempts: 1 });
   });
 
+  it('a forward whose add fails points the row back at the legacy id (so the main queue can still fail it) and the error propagates', async () => {
+    const forward = await forwarder();
+    prismaMock.job.findUnique.mockResolvedValue({ bullJobId: '41', status: 'pending' });
+    prismaMock.job.updateMany.mockResolvedValue({ count: 1 });
+    organizeQueueMock.add.mockRejectedValueOnce(new Error('Redis connection lost'));
+
+    await expect(forward(legacyJob())).rejects.toThrow('Redis connection lost');
+
+    expect(prismaMock.job.updateMany.mock.calls.map(([args]) => args)).toEqual([
+      { where: { id: 'row-1', OR: [{ bullJobId: null }, { bullJobId: { not: 'organize-row-1' } }] }, data: { bullJobId: 'organize-row-1', status: 'pending' } },
+      { where: { id: 'row-1', bullJobId: 'organize-row-1' }, data: { bullJobId: '41' } },
+    ]);
+    expect(prismaMock.job.updateMany.mock.invocationCallOrder[1]).toBeGreaterThan(organizeQueueMock.add.mock.invocationCallOrder[0]);
+
+    // The restore write failing too: the add's error still reaches Bull
+    organizeQueueMock.add.mockRejectedValueOnce(new Error('Redis connection lost'));
+    prismaMock.job.updateMany.mockResolvedValueOnce({ count: 1 }).mockRejectedValueOnce(new Error('database down'));
+    await expect(forward(legacyJob())).rejects.toThrow('Redis connection lost');
+  });
+
+  it('a rerun whose add fails leaves a row an earlier run already forwarded alone (it belongs to the live import) and the error propagates', async () => {
+    const forward = await forwarder();
+    // An earlier run re-pointed the row and its add went through: this run's re-point changes nothing
+    prismaMock.job.findUnique.mockResolvedValue({ bullJobId: 'organize-row-1', status: 'processing' });
+    prismaMock.job.updateMany.mockResolvedValue({ count: 0 });
+    organizeQueueMock.add.mockRejectedValueOnce(new Error('Redis connection lost'));
+
+    await expect(forward(legacyJob())).rejects.toThrow('Redis connection lost');
+
+    expect(prismaMock.job.updateMany.mock.calls.map(([args]) => args)).toEqual([
+      { where: { id: 'row-1', OR: [{ bullJobId: null }, { bullJobId: { not: 'organize-row-1' } }] }, data: { bullJobId: 'organize-row-1', status: 'pending' } },
+    ]);
+  });
+
   it('the re-point matches a row whose bull id is NULL', async () => {
     const forward = await forwarder();
     prismaMock.job.findUnique.mockResolvedValue({ bullJobId: null, status: 'pending' });
@@ -187,8 +235,111 @@ describe('import queue (#629)', () => {
     expect(organizeQueueMock.add).toHaveBeenCalledWith('organize_files', noRow, { jobId: 'organize-legacy-77', priority: 9, attempts: 2 });
   });
 
+  describe('one import of a request at a time in this process', () => {
+    /** A processOrganizeFiles run that waits until the test settles it */
+    function holdImport() {
+      let settle!: { resolve: (value: unknown) => void; reject: (error: Error) => void };
+      processOrganizeFiles.mockImplementationOnce(() => new Promise((resolve, reject) => { settle = { resolve, reject }; }));
+      return () => settle;
+    }
+    const importJob = (id: string, requestId = 'req-1') => ({ id, name: 'organize_files', data: { ...legacyData, jobId: `row-${id}`, requestId } });
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+    beforeEach(() => {
+      processOrganizeFiles.mockResolvedValue({ success: true }); // the config's mockReset clears the hoisted default
+    });
+
+    it('two jobs for one request started together: one imports, the other imports nothing, writes nothing and completes; once the first ends a later job imports again', async () => {
+      await startService();
+      const handler = organizeProcessors(organizeQueueMock)[0][1];
+
+      for (const outcome of ['resolve', 'reject'] as const) {
+        processOrganizeFiles.mockClear();
+        log.info.mockClear();
+        const first = holdImport();
+        const a = handler(importJob('organize-a'));
+        const b = handler(importJob('organize-b'));
+
+        await expect(b).resolves.toEqual({ success: true, message: 'Import already running, not started again', requestId: 'req-1' });
+        await flush();
+        expect(processOrganizeFiles).toHaveBeenCalledTimes(1);
+        expect(processOrganizeFiles).toHaveBeenCalledWith(expect.objectContaining({ jobId: 'row-organize-a' }));
+        expect(log.info).toHaveBeenCalledWith('Import for request req-1 is already running, not starting another');
+        expect(prismaMock.request.update).not.toHaveBeenCalled();
+        expect(prismaMock.request.updateMany).not.toHaveBeenCalled();
+        expect(prismaMock.job.updateMany).not.toHaveBeenCalled();
+
+        // Another request is not held up by it
+        await expect(handler(importJob('organize-c', 'req-2'))).resolves.toEqual({ success: true });
+
+        // The first ends (success or failure): a later job for the request is no longer refused
+        if (outcome === 'resolve') {
+          first().resolve({ success: true, message: 'imported' });
+          await expect(a).resolves.toEqual({ success: true, message: 'imported' });
+        } else {
+          first().reject(new Error('copy failed'));
+          await expect(a).rejects.toThrow('copy failed');
+        }
+        processOrganizeFiles.mockClear();
+        await expect(handler(importJob('organize-d'))).resolves.toEqual({ success: true });
+        expect(processOrganizeFiles).toHaveBeenCalledTimes(1);
+      }
+    });
+
+    it("a refused job from another folder logs a warning naming both folders and that its own was not imported; the same folder logs today's info line; the result is the same", async () => {
+      await startService();
+      const handler = organizeProcessors(organizeQueueMock)[0][1];
+      const first = holdImport();
+      const a = handler(importJob('organize-a'));
+      await flush();
+      const refused = { success: true, message: 'Import already running, not started again', requestId: 'req-1' };
+
+      try {
+        const other = importJob('organize-b');
+        await expect(handler({ ...other, data: { ...other.data, downloadPath: '/downloads/manual pick' } })).resolves.toEqual(refused);
+        expect(log.warn).toHaveBeenCalledWith(
+          "Import for request req-1 is already running from /downloads/book, not starting another; this job's folder /downloads/manual pick was not imported"
+        );
+        expect(log.info).not.toHaveBeenCalledWith('Import for request req-1 is already running, not starting another');
+
+        log.warn.mockClear();
+        await expect(handler(importJob('organize-c'))).resolves.toEqual(refused);
+        expect(log.info).toHaveBeenCalledWith('Import for request req-1 is already running, not starting another');
+        expect(log.warn).not.toHaveBeenCalled();
+        expect(processOrganizeFiles).toHaveBeenCalledTimes(1);
+      } finally {
+        // End the running import even when a check fails, so the request is not left claimed for the next case
+        first().resolve({ success: true });
+        await a;
+      }
+    });
+
+    it('a stall replay of the same Bull job is not refused, and the request stays claimed until both copies end', async () => {
+      await startService();
+      const handler = organizeProcessors(organizeQueueMock)[0][1];
+      const first = holdImport();
+      const replay = holdImport();
+
+      const a1 = handler(importJob('organize-a'));
+      // Vitest hands the real module to the second of two same-tick imports of a mocked one: start the replay a tick later
+      await flush();
+      const a2 = handler(importJob('organize-a'));
+      await flush();
+      expect(processOrganizeFiles).toHaveBeenCalledTimes(2);
+
+      first().resolve({ success: true });
+      await a1;
+      // The replay still runs: a different job is still refused
+      await expect(handler(importJob('organize-b'))).resolves.toMatchObject({ message: 'Import already running, not started again' });
+
+      replay().resolve({ success: true });
+      await a2;
+      await expect(handler(importJob('organize-b'))).resolves.toEqual({ success: true });
+      expect(processOrganizeFiles).toHaveBeenCalledTimes(3);
+    });
+  });
+
   describe('findQueuedImport (hasQueuedImport)', () => {
-    const bullJob = (state: string) => ({ getState: vi.fn().mockResolvedValue(state) });
+    const bullJob = (state: string, name = 'organize_files', requestId = 'req-1') => ({ name, data: { requestId }, getState: vi.fn().mockResolvedValue(state) });
     /** Bull jobs by id on each queue; an id not listed is gone (getJob gives null) */
     function bullHolds(organize: Record<string, string>, main: Record<string, string> = {}) {
       organizeQueueMock.getJob.mockImplementation(async (id: string) => (organize[id] ? bullJob(organize[id]) : null));
@@ -237,6 +388,28 @@ describe('import queue (#629)', () => {
       await expect(service.hasQueuedImport('req-1')).resolves.toBe(false);
     });
 
+    it('a job at a stored id that is not an organize_files job for this request is not its import (Bull ids restart after a Redis reset); the other rows are still read', async () => {
+      const service = await startService();
+      prismaMock.job.findMany.mockResolvedValue([{ id: 'row-3', bullJobId: '57' }, { id: 'row-2', bullJobId: 'organize-row-2' }]);
+
+      // A paced search waiting at the old numeric id, another request's import on either queue: not queued
+      queueMock.getJob.mockImplementation(async () => bullJob('waiting', 'search_indexers'));
+      organizeQueueMock.getJob.mockImplementation(async () => null);
+      await expect(service.hasQueuedImport('req-1')).resolves.toBe(false);
+      queueMock.getJob.mockImplementation(async () => bullJob('waiting', 'organize_files', 'req-other'));
+      await expect(service.hasQueuedImport('req-1')).resolves.toBe(false);
+      queueMock.getJob.mockImplementation(async () => null);
+      organizeQueueMock.getJob.mockImplementation(async () => bullJob('active', 'organize_files', 'req-other'));
+      await expect(service.hasQueuedImport('req-1')).resolves.toBe(false);
+      organizeQueueMock.getJob.mockImplementation(async () => bullJob('active', 'download_torrent'));
+      await expect(service.hasQueuedImport('req-1')).resolves.toBe(false);
+
+      // Past the unrelated job at '57', the next row's real import is found
+      queueMock.getJob.mockImplementation(async () => bullJob('waiting', 'search_indexers'));
+      organizeQueueMock.getJob.mockImplementation(async (id: string) => (id === 'organize-row-2' ? bullJob('delayed') : null));
+      await expect(service.hasQueuedImport('req-1')).resolves.toBe(true);
+    });
+
     it('fails closed: an error from the database, Redis or Bull reaches the caller and is never read as "not queued"', async () => {
       const service = await startService();
       prismaMock.job.findMany.mockRejectedValueOnce(new Error('database down'));
@@ -246,7 +419,7 @@ describe('import queue (#629)', () => {
       organizeQueueMock.getJob.mockRejectedValueOnce(new Error('Redis connection lost'));
       await expect(service.hasQueuedImport('req-1')).rejects.toThrow('Redis connection lost');
 
-      organizeQueueMock.getJob.mockResolvedValueOnce({ getState: vi.fn().mockRejectedValue(new Error('Redis timeout')) });
+      organizeQueueMock.getJob.mockResolvedValueOnce({ name: 'organize_files', data: { requestId: 'req-1' }, getState: vi.fn().mockRejectedValue(new Error('Redis timeout')) });
       await expect(service.hasQueuedImport('req-1')).rejects.toThrow('Redis timeout');
     });
   });

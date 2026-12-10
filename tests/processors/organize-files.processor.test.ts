@@ -1078,6 +1078,27 @@ describe('processOrganizeFiles', () => {
       expect(jobQueueMock.addNotificationJob).not.toHaveBeenCalled();
     });
 
+    it('a status read that fails after the claim is refused logs a warning and imports nothing; the request is not marked failed and nobody is notified', async () => {
+      const { RMABLogger } = await import('@/lib/utils/logger');
+      const warn = vi.spyOn(RMABLogger.prototype, 'warn');
+      prismaMock.request.findUnique
+        .mockResolvedValueOnce({ id: 'req-d', type: 'audiobook', userId: 'u1', user: { plexUsername: 'testuser' } })
+        .mockRejectedValueOnce(new Error('connection pool timeout'));
+      prismaMock.request.updateMany.mockResolvedValue({ count: 0 });
+
+      const { processOrganizeFiles } = await import('@/lib/processors/organize-files.processor');
+      // .catch: before the fix the read's error reached the import's catch, which failed the request and rethrew
+      const result = await processOrganizeFiles(job).catch((error: unknown) => error);
+
+      expect(result).toEqual({ success: true, message: 'Request cancelled or deleted, not imported', requestId: 'req-d' });
+      expect(warn).toHaveBeenCalledWith('Request req-d was not claimed and its status could not be read (connection pool timeout), not importing');
+      expect(prismaMock.request.update).not.toHaveBeenCalled();
+      expect(prismaMock.request.updateMany).toHaveBeenCalledTimes(1); // the claim only
+      expect(organizerMock.organize).not.toHaveBeenCalled();
+      expect(jobQueueMock.addNotificationJob).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
     it('still imports an ebook request at downloaded (its claim refuses cancelled only)', async () => {
       prismaMock.request.findUnique.mockResolvedValue({ id: 'req-d', type: 'ebook', userId: 'u1', user: { plexUsername: 'testuser' } });
       prismaMock.request.updateMany.mockResolvedValue({ count: 1 });
