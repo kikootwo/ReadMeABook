@@ -18,6 +18,9 @@ vi.mock('@/lib/services/library', () => ({ getLibraryService: () => ({ triggerLi
 vi.mock('@/lib/services/config.service', () => ({ getConfigService: () => configMock }));
 vi.mock('@/lib/services/job-queue.service', () => ({ getJobQueueService: () => jobQueueMock }));
 vi.mock('@/lib/integrations/audible.service', () => ({ getAudibleService: () => audibleServiceMock }));
+// The first post-import step: the order test checks the mark is cleared before it runs
+const postImportMock = vi.hoisted(() => ({ applyPostImportCategory: vi.fn(async () => undefined) }));
+vi.mock('@/lib/processors/post-import-category', () => postImportMock);
 
 type StatusFilter = { not?: string; notIn?: string[]; in?: string[] };
 
@@ -159,12 +162,13 @@ describe('processOrganizeFiles: an import run again after it was interrupted (#6
     );
     warn.mockRestore();
   });
-  it.each([false, true])('a run (claimedBefore %s) clears the mark right after the request is set downloaded, before the post-import steps', async (claimedBefore) => {
+
+  it.each([false, true])('a run (claimedBefore %s) clears the mark right after the request is set downloaded, before the first post-import step', async (claimedBefore) => {
     requestRow({ status: claimedBefore ? 'available' : 'awaiting_import', deletedAt: null });
-    const seen: { downloadedWritten?: boolean; ebookStepStarted?: boolean } = {};
+    const seen: { downloadedWritten?: boolean; postImportStarted?: boolean } = {};
     const markDelivered = vi.fn(async () => {
       seen.downloadedWritten = prismaMock.request.update.mock.calls.some(([arg]: [{ data: { status?: string } }]) => arg.data.status === 'downloaded');
-      seen.ebookStepStarted = configMock.get.mock.calls.some(([key]: [string]) => key === 'ebook_auto_grab_enabled');
+      seen.postImportStarted = postImportMock.applyPostImportCategory.mock.calls.length > 0;
     });
 
     const { processOrganizeFiles } = await import('@/lib/processors/organize-files.processor');
@@ -172,8 +176,8 @@ describe('processOrganizeFiles: an import run again after it was interrupted (#6
 
     expect(result).toMatchObject({ success: true, message: 'Files organized successfully' });
     expect(markDelivered).toHaveBeenCalledTimes(1);
-    expect(seen).toEqual({ downloadedWritten: true, ebookStepStarted: false });
-    expect(configMock.get).toHaveBeenCalledWith('ebook_auto_grab_enabled');
+    expect(seen).toEqual({ downloadedWritten: true, postImportStarted: false });
+    expect(postImportMock.applyPostImportCategory).toHaveBeenCalledWith('req-i', expect.anything());
   });
 
   it('a failed import never clears the mark (its rerun imports)', async () => {
