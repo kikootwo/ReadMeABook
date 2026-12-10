@@ -33,9 +33,8 @@
  * Fails on main as the branch: no audiobook-organize jobs at all (imports run on audiobook-jobs).
  */
 
-import fs from 'node:fs';
 import { test, expect } from '@playwright/test';
-import { evidencePath, execBridgeAvailable, EXEC_BRIDGE_SKIP, loginAdminUi, snap, stackLogsSync, writeEvidence, Rmab } from '../../lib/harness';
+import { execBridgeAvailable, EXEC_BRIDGE_SKIP, loginAdminUi, snap, stackLogsSync, writeEvidence, Rmab } from '../../lib/harness';
 import { heldPids, holdAllMerges, stopHoldingMerges } from './216-merge-hold';
 import { loadScenario, seedTakeover, takeoverScenario } from './423-helpers';
 import { setConfig } from './library-delete-helpers';
@@ -82,6 +81,8 @@ interface State {
   openJobs?: { id: string; state: string }[];
   /** Written by downgrade: C's request after delete + re-import on 1.3.0. */
   c2RequestId?: string;
+  /** Import log lines of the verify and downgrade containers (the runner cannot read run.mjs's saved phase logs). */
+  phaseLogs?: Record<string, string>;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -101,8 +102,16 @@ const onRelease = () => ({
 });
 /** The newest import row of a request, or undefined. */
 const newestRow = (requestId: string): OrganizeRow | undefined => organizeRows(`request_id = ${sqlStr(requestId)}`).at(-1);
-/** A saved phase log ('' when run.mjs did not write it). */
-const savedLog = (name: string) => (fs.existsSync(evidencePath(name)) ? fs.readFileSync(evidencePath(name), 'utf8') : '');
+/** Keep this phase's rmab import lines (`Organizing:`, `completed successfully`) in the state for the reupgrade counts. */
+const keepPhaseLog = (name: string) => {
+  try {
+    const lines = stackLogsSync('rmab').split('\n').filter((l) => l.includes('Organizing: ') || l.includes('completed successfully'));
+    const s = loadState();
+    saveState({ ...s, phaseLogs: { ...(s.phaseLogs || {}), [name]: lines.join('\n') } });
+  } catch (error) {
+    console.log(`could not keep the ${name} import lines: ${String(error)}`); // the reupgrade check then reports the missing phase
+  }
+};
 
 async function poll<T>(fn: () => T | null | undefined | false | Promise<T | null | undefined | false>, timeoutMs: number, intervalMs = 2_000): Promise<T | null> {
   const end = Date.now() + timeoutMs;
@@ -133,8 +142,8 @@ test('629a downgrade: imports waiting on audiobook-organize across 1.3.0 and bac
       const folder = (k: Key) => `${ROOT}/${k}/${BOOKS[k].title}`;
       genMp3(folder('a'));
       copyBook(folder('a'), folder('b'));
-      genMp3(folder('c'), [5, 6], 6294);
-      genMp3(folder('e'), [5, 6], 6295);
+      genMp3(folder('c'), [5, 6, 7], 6294); // three files: the organizer merges from 3 up
+      genMp3(folder('e'), [5, 6, 7], 6295);
       const books = {} as Record<Key, Seeded>;
       for (const k of ['a', 'b', 'c'] as const) {
         const audiobookId = seedBook(BOOKS[k].asin, BOOKS[k].title);
@@ -218,6 +227,7 @@ test('629a downgrade: imports waiting on audiobook-organize across 1.3.0 and bac
       out.samples = samples;
     } finally {
       stopHoldingMerges(); // the held merges stay stopped: run.mjs stops this container next
+      keepPhaseLog('upgrade-verify');
       save();
     }
     const rows = out.rows as Record<Key, OrganizeRow[]>;
@@ -273,6 +283,7 @@ test('629a downgrade: imports waiting on audiobook-organize across 1.3.0 and bac
       out.end = { statuses: statuses(books), openJobs: openOrganizeJobs(), library: library(), onRelease: onRelease() };
       out.countsAfter = counts();
     } finally {
+      keepPhaseLog('downgrade');
       save();
     }
     const after90s = out.after90s as { statuses: Record<Key, string>; dProgress: number; openJobs: unknown; library: Record<Key, LibraryCopy[]> };
@@ -301,7 +312,9 @@ test('629a downgrade: imports waiting on audiobook-organize across 1.3.0 and bac
     out.delivered = await waitDelivered(delivered, 20 * 60_000);
     // The two refused jobs and the completed events of the others reach their rows
     out.rowsSettled = await poll(() => psql(`select count(*) from jobs where id in (${Object.values(rowIds).map((v) => sqlStr(v ?? '')).join(',')}) and status not in ('completed', 'failed', 'cancelled')`) === '0', 120_000);
-    const logs = [savedLog('compose-phase2.log'), savedLog('compose-downgrade.log'), stackLogsSync('rmab')].join('\n');
+    out.phaseLogNames = Object.keys(loadState().phaseLogs || {});
+    const logs = [...Object.values(loadState().phaseLogs || {}), stackLogsSync('rmab')].join('\n');
+    out.dFiles = sh(`find /media/audiobooks -path '*B0E2E629DD*' -type f | sort`).split('\n').filter(Boolean);
     const requestFor = (k: Key) => (k === 'c' ? state.c2RequestId ?? '' : ids(k));
     out.lines = Object.fromEntries(KEYS.map((k) => [k, importLineCounts(logs, requestFor(k), BOOKS[k].title)]));
     out.oldCCompleted = importLineCounts(logs, ids('c'), BOOKS.c.title).completed;
@@ -334,9 +347,10 @@ test('629a downgrade: imports waiting on audiobook-organize across 1.3.0 and bac
   for (const k of KEYS) expect.soft((out.jobs as Record<Key, { state: string } | null>)[k]?.state, `${k}: its job completed on audiobook-organize`).toBe('completed');
   expect.soft(out.openJobs, 'nothing left open on audiobook-organize').toEqual([]);
   expect.soft(out.mainQueueOrganize, 'no organize_files job on audiobook-jobs').toEqual([]);
-  for (const k of KEYS) {
-    expect.soft(lib[k].length, `${k}: one library folder`).toBe(1);
-    expect.soft(lib[k][0]?.m4b.length, `${k}: one m4b`).toBe(1);
-  }
+  expect.soft(out.phaseLogNames, 'verify and downgrade import lines kept').toEqual(['upgrade-verify', 'downgrade']);
+  for (const k of KEYS) expect.soft(lib[k].length, `${k}: one library folder`).toBe(1);
+  // D's files are fake qBittorrent's two-track martian-mp3 fixture: under 3 files the organizer copies them, no m4b
+  for (const k of ['a', 'b', 'c', 'e'] as const) expect.soft(lib[k][0]?.m4b.length, `${k}: one m4b`).toBe(1);
+  expect.soft((out.dFiles as string[]).filter((f) => /\.(mp3|m4b|m4a)$/.test(f)).length, 'd: its audio in the library').toBeGreaterThan(0);
   expect.soft(out.countsAfter, 'the re-upgrade added no rows').toEqual(out.countsBefore);
 });
