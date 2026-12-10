@@ -41,7 +41,7 @@ vi.mock('@/components/admin/indexers/IndexerConfigModal', () => ({
 }));
 
 const UNCONFIRMED = 'Settings saved, but the server did not answer, so its type was not checked. On the Indexers tab, test the connection, then save again.';
-const SAVED_RELOAD_FAILED = 'Settings saved, but the indexer list could not be reloaded. Check your Prowlarr settings.';
+const SAVED_RELOAD_FAILED = 'Settings saved, but the indexer list could not be reloaded. On the Indexers tab, test the connection to reload it.';
 const NEWZNAB_TEST = { success: true, serverType: 'newznab', serverName: 'Invented Hydra', indexers: [{ id: 1, name: 'Invented Hydra', protocol: 'usenet', supportsRss: true }] };
 const PROWLARR_TEST = { success: true, serverType: 'prowlarr', indexers: [{ id: 7, name: 'Tracker', protocol: 'torrent', supportsRss: true }] };
 const TRACKER = { id: 7, name: 'Tracker', protocol: 'torrent', priority: 10, rssEnabled: false, audiobookCategories: [3030], ebookCategories: [], enabled: true };

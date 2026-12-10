@@ -154,9 +154,9 @@ function AdminSettingsContent() {
         return;
       }
       // The server cleared the saved list (it found another type) while this save sent none: show that
-      // A reload that fails says the save worked and the list did not load (one message, not the old list)
+      // If the reload fails, show one message that says the save worked and the reload did not
       if (indexerServer?.indexersCleared && !savePlan.saveIndexers) {
-        setMessage((await fetchIndexers()) ?{ type: 'success', text: `Settings saved. ${SERVER_TYPE_CHANGED_TEXT}` } : { type: 'error', text: SAVED_RELOAD_FAILED_TEXT });
+        setMessage((await fetchIndexers()) ? { type: 'success', text: `Settings saved. ${SERVER_TYPE_CHANGED_TEXT}` } : { type: 'error', text: SAVED_RELOAD_FAILED_TEXT });
         return;
       }
 
