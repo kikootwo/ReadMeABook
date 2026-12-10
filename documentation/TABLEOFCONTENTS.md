@@ -116,6 +116,7 @@
 - **Scheduled/recurring jobs (cron)** → [backend/services/scheduler.md](backend/services/scheduler.md)
 - **Startup initialization (instrumentation hook, /api/init, single-process rule)** → [backend/services/scheduler.md](backend/services/scheduler.md#startup-initialization)
 - **Job types:** search, download monitor, organize, Plex scan, cleanup, retries
+- **Import concurrency (two at a time), `audiobook-organize` queue, legacy forwarder, duplicate import guard (ImportQueued), downgrade with queued imports** → [backend/services/jobs.md](backend/services/jobs.md#import-queue-629)
 
 ## Logging
 - **Centralized logging (RMABLogger)** → [backend/services/logging.md](backend/services/logging.md)

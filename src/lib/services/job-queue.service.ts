@@ -15,7 +15,7 @@ import { markRequestFailedUnlessStopped } from '../utils/request-stop-guard';
 import { markJobQueued } from '../utils/job-queued-error';
 import { createQueueShutdownTarget, JOB_QUEUE_SINGLETON_KEY, JobActivityTracker, QueueShutdownTarget } from './job-activity-tracker';
 import { handleStallLimitFailure } from './job-stall-failure';
-import { addImportJob, createOrganizeQueue, isOrganizeBullJobId, JOB_DEFAULT_OPTIONS, MAIN_QUEUE_NAME, OrganizeFilesPayload, startOrganizeProcessors } from './organize-queue';
+import { addImportJob, createOrganizeQueue, findQueuedImport, isOrganizeBullJobId, JOB_DEFAULT_OPTIONS, MAIN_QUEUE_NAME, OrganizeFilesPayload, startOrganizeProcessors } from './organize-queue';
 import type { NotificationEvent } from '@/lib/constants/notification-events';
 
 const logger = RMABLogger.create('JobQueue');
@@ -1040,6 +1040,11 @@ export class JobQueueService {
    */
   async hasBullJob(bullJobId: string): Promise<boolean> {
     return (await this.queueFor(bullJobId).getJob(bullJobId)) !== null;
+  }
+
+  /** True while an import of this request is queued or running; throws when that cannot be read (#629) */
+  async hasQueuedImport(requestId: string): Promise<boolean> {
+    return (await findQueuedImport(requestId, this.queue, this.organizeQueue)) !== null;
   }
 
   /** The queue that holds a job with this Bull id */

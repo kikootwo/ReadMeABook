@@ -129,6 +129,36 @@ export async function forwardLegacyOrganizeJob(
   return { forwardedTo: newId };
 }
 
+/** Import rows read per request: once this check guards every door, no newer row joins a queued one */
+const RECENT_IMPORT_ROWS = 5;
+/** The only Bull states that mean a job will not run again ('stuck', a read that raced a move, counts as queued) */
+const DONE_STATES = ['completed', 'failed'];
+
+/**
+ * The Bull id of an import of this request that is waiting, delayed, active or paused, or null.
+ * Reads the newest import rows whatever their row status (a row reads `failed` while Bull still
+ * retries its job) and asks Bull about each: `organize-<row id>` on the import queue, and a
+ * numeric 1.3.0 id still on the main queue (not forwarded yet). Fails closed: an error from the
+ * database, Redis or Bull reaches the caller and is never read as "not queued".
+ */
+export async function findQueuedImport(requestId: string, main: Queue.Queue, organize: Queue.Queue): Promise<string | null> {
+  const rows = await prisma.job.findMany({
+    where: { requestId, type: 'organize_files' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: RECENT_IMPORT_ROWS,
+    select: { id: true, bullJobId: true },
+  });
+  for (const row of rows) {
+    const lookups: Array<[Queue.Queue, string]> = [[organize, organizeBullJobId(row.id)]];
+    if (row.bullJobId && !isOrganizeBullJobId(row.bullJobId)) lookups.push([main, row.bullJobId]);
+    for (const [queue, bullJobId] of lookups) {
+      const job = await queue.getJob(bullJobId);
+      if (job && !DONE_STATES.includes(await job.getState())) return bullJobId;
+    }
+  }
+  return null;
+}
+
 /** The import processor (ORGANIZE_CONCURRENCY at a time) and the main queue's forwarder (1) */
 export function startOrganizeProcessors(main: Queue.Queue, organize: Queue.Queue): void {
   organize.process('organize_files', ORGANIZE_CONCURRENCY, async (job: BullJob<OrganizeFilesPayload>) => {
