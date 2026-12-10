@@ -143,8 +143,10 @@ function AdminSettingsContent() {
       const connectionChanged =
         settings.prowlarr.url !== originalSettings?.prowlarr.url ||
         settings.prowlarr.apiKey !== originalSettings?.prowlarr.apiKey;
-      // Only the fields the save owns change on screen: an edit made while it ran is kept
-      if (indexerServer) setSettings((current) => current && withSavedServerType(current, indexerServer));
+      // Only the fields the save owns change on screen: an edit made while it ran is kept, and so is
+      // a re-check that a test which ended meanwhile asked for (the save did not send it)
+      const sentRedetect = settings.prowlarr.redetect === true;
+      if (indexerServer) setSettings((current) => current && withSavedServerType(current, indexerServer, sentRedetect));
       setOriginalSettings(savedSnapshotOf(indexerServer ? withSavedServerType(settings, indexerServer) : settings));
       if (activeTab === 'prowlarr' && savePlan.saveIndexers) markSaved();
       if (indexerServer && !indexerServer.serverTypeConfirmed) {
@@ -152,9 +154,9 @@ function AdminSettingsContent() {
         return;
       }
       // The server cleared the saved list (it found another type) while this save sent none: show that
+      // Forced: a reload that fails says so instead of leaving the old list under that message
       if (indexerServer?.indexersCleared && !savePlan.saveIndexers) {
-        await fetchIndexers();
-        setMessage({ type: 'success', text: `Settings saved. ${SERVER_TYPE_CHANGED_TEXT}` });
+        if (await fetchIndexers(true)) setMessage({ type: 'success', text: `Settings saved. ${SERVER_TYPE_CHANGED_TEXT}` });
         return;
       }
 
@@ -189,14 +191,12 @@ function AdminSettingsContent() {
 
   // Check for unsaved changes in settings and indexer-specific state
   const hasUnsavedChanges = (() => {
-    const settingsChanged = JSON.stringify(settings) !== JSON.stringify(originalSettings);
-
     // For prowlarr tab, also check indexers and flag configs
     if (activeTab === 'prowlarr') {
-      return settingsChanged || hasIndexerChanges;
+      return JSON.stringify(settings) !== JSON.stringify(originalSettings) || hasIndexerChanges;
     }
-
-    return settingsChanged;
+    // A pending server re-check (`redetect`, never stored) is an Indexers change only
+    return JSON.stringify(savedSnapshotOf(settings)) !== JSON.stringify(originalSettings && savedSnapshotOf(originalSettings));
   })();
 
   return (
@@ -306,6 +306,7 @@ function AdminSettingsContent() {
                 if (isValid) setMessage((current) => (isIndexerLoadFailureMessage(current) ? null : current));
               }}
               onRefreshIndexers={async () => { await fetchIndexers(true); }}
+              saving={saving}
             />
           )}
 
@@ -336,7 +337,7 @@ function AdminSettingsContent() {
               // The e-book tab only reports its save confirmation
               onSuccess={(msg) => setMessage({ type: 'success', text: msg, autoClear: true })}
               onError={(msg) => setMessage({ type: 'error', text: msg })}
-              markAsSaved={() => setOriginalSettings(JSON.parse(JSON.stringify(settings)))}
+              markAsSaved={() => setOriginalSettings(savedSnapshotOf(settings))}
             />
           )}
 

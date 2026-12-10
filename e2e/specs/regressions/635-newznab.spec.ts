@@ -13,6 +13,8 @@
  * the RSS job polls without q; an <error> and an HTTP 500 are reported without "Prowlarr"; a pick
  * of a link on another host is refused; a t=get that redirects to the tracker carries no key there.
  * Cleanup restores fake Prowlarr and bootstrap's indexers through the API save (never psql).
+ * #661: after a save the server could not confirm, Download Client shows no unsaved change and
+ * Indexers keeps Save on (that save is answered in the browser, so nothing is stored).
  * `describe('wizard')`: the setup wizard's Prowlarr step (staged like #581) against both servers.
  */
 
@@ -146,6 +148,49 @@ test('settings: a Prowlarr install shows the one hint and keeps the Prowlarr lab
   await darkShot(browser, 'settings-indexers-prowlarr-375-dark');
 });
 
+const UNCONFIRMED = 'Settings saved, but the server did not answer, so its type was not checked. Test the connection, then save again.';
+const SAVE_PUTS = new Set(['/api/admin/settings/prowlarr', '/api/admin/settings/prowlarr/indexers']);
+
+test('settings: after an unconfirmed save, Download Client has no unsaved change and Indexers keeps Save on (#661)', async ({ browser }) => {
+  test.setTimeout(180_000);
+  await fakeArr.scenario('newznab');
+  for (const view of VIEWS) {
+    const ctx = await browser.newContext({ baseURL: process.env.E2E_BASE_URL, viewport: { width: view.width, height: view.height }, colorScheme: view.scheme, storageState: evidencePath('storage-state.json') });
+    try {
+      const page = await ctx.newPage();
+      // The server and list saves answer here as a save whose server did not answer (the real server
+      // cannot be made to stop answering between Test and Save); nothing is stored
+      await page.route((url) => SAVE_PUTS.has(url.pathname), (route) =>
+        route.request().method() !== 'PUT'
+          ? route.continue()
+          : route.fulfill({ json: route.request().url().endsWith('/indexers') ? { success: true } : { success: true, message: UNCONFIRMED, serverType: 'prowlarr', indexersCleared: false, serverTypeConfirmed: false } }));
+      await settledIndexersTab(page);
+      await fillNewznab(page);
+      await page.getByRole('button', { name: 'Test Connection' }).click();
+      await page.getByRole('button', { name: 'Continue' }).click();
+      await expect(page.getByText(/^Connected to a Newznab server \(E2E Newznab\)/)).toBeVisible({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Save Settings' }).click();
+      await expect(page.getByText(UNCONFIRMED)).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('button', { name: 'Save Settings' })).toBeEnabled();
+
+      await page.getByRole('button', { name: /Download Client/ }).click();
+      await expect(page.getByRole('heading', { name: 'Download Clients' })).toBeVisible({ timeout: 30_000 });
+      await page.waitForTimeout(800);
+      await fullShot(page, `unconfirmed-save-download-tab-${view.tag}`);
+      await expect(page.getByText('Please test the connection before saving')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Save Settings' })).toBeDisabled();
+
+      await page.getByRole('button', { name: /Indexers/ }).click();
+      await expect(page.getByRole('heading', { name: 'Indexer Configuration' })).toBeVisible({ timeout: 30_000 });
+      await page.waitForTimeout(800);
+      await fullShot(page, `unconfirmed-save-indexers-tab-${view.tag}`);
+      await expect(page.getByRole('button', { name: 'Save Settings' })).toBeEnabled();
+    } finally {
+      await ctx.close();
+    }
+  }
+});
+
 test('settings: Test finds the Newznab server, clears the Prowlarr indexers, and its one indexer is saved', async ({ page, browser }) => {
   await fakeArr.scenario('newznab');
   const seq = await lastSeq();
@@ -196,8 +241,9 @@ test('grab: phm is searched and fetched on the Newznab server only, the client g
   const storedDownloadLink = history('magnet_link');
   // download_history.torrent_url: the indexer page (the item's <comments>), as for Prowlarr's infoUrl
   const indexerPage = history('torrent_url');
-  // The URL the download client fetched, with the key taken out
-  const handedUrl = gets[0] ? `http://${gets[0].host}${gets[0].path}?${new URLSearchParams(Object.entries(gets[0].query).filter(([k]) => k !== 'apikey')).toString()}` : '';
+  // The URL the download client fetched, with the key taken out (its parameters compared as a set below)
+  const handed = gets[0] ? { origin: `http://${gets[0].host}`, path: gets[0].path, query: Object.fromEntries(Object.entries(gets[0].query).filter(([k]) => k !== 'apikey')) } : null;
+  const handedUrl = handed ? `${handed.origin}${handed.path}?${new URLSearchParams(handed.query).toString()}` : '';
   const title = `${book.author} - ${book.title} (Unabridged) [M4B]`;
   const result = {
     requestId, status, handedUrl, storedDownloadLink, indexerPage,
@@ -215,7 +261,7 @@ test('grab: phm is searched and fetched on the Newznab server only, the client g
   expect(result.gets.map((g) => [g.host, g.listener, g.query.id, g.keyed])).toEqual([['fake-arr:9595', 9595, 'nz-good', true]]);
   // The URL handed to the download client is exactly the one RMAB builds plus the key; nothing from the feed's link
   expect(result.gets.map((g) => g.params)).toEqual([['apikey', 'id', 't']]);
-  expect(handedUrl).toBe('http://fake-arr:9595/api?t=get&id=nz-good');
+  expect(handed).toEqual({ origin: 'http://fake-arr:9595', path: '/api', query: { t: 'get', id: 'nz-good' } });
   expect(storedDownloadLink).toBe('http://fake-arr:9595/api?t=get&id=nz-good');
   expect(indexerPage).toBe('http://fake-arr:9595/details/nz-good#comments');
   expect(result.trackerApi).toEqual([]);
