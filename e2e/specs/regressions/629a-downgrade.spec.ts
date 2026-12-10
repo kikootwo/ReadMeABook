@@ -26,8 +26,9 @@
  *     only row this phase adds is that re-import's request (+1 request, 0 books, 0 download rows).
  *   reupgrade (branch): A and B rerun once (one `Job organize-<row> stalled` line each) and are
  *     delivered; D imported once; E's waiting job refused (`already imported`), C's refused (deleted);
- *     every verify-era job `completed` on audiobook-organize, none left open; one library folder with
- *     one m4b for each of A-E; per book across the phase logs `Organizing:` A 2, B 2 (cut + rerun), C
+ *     every verify-era job `completed` on audiobook-organize, none left open; one library folder each,
+ *     one m4b for A, B, C, E (D: its audio, martian-mp3's two tracks are not merged); per book across
+ *     the phase logs `Organizing:` A 2, B 2 (cut + rerun), C
  *     1, D 1, E 1, and one `completed successfully` per delivered request (none for the deleted C).
  *     No rows added.
  * Fails on main as the branch: no audiobook-organize jobs at all (imports run on audiobook-jobs).
