@@ -93,6 +93,7 @@ A query that throws is counted, never taken for "nothing found". Helpers: `src/l
 - 429: Rate limit (exponential backoff, max 3 retries)
 - 503: Service unavailable
 - Timeout: 180s per search (`PROWLARR_SEARCH_TIMEOUT`, #601: one search waits on every indexer), on the `/search` GET used by every automatic and interactive search; `/indexer`, `/health`, `/indexerstats` and RSS keep the 60s `DOWNLOAD_CLIENT_TIMEOUT`
+- Redirects: every key-carrying call (`/search`, `/indexer`, `/health`, `/indexerstats`, RSS) sends `maxRedirects: 0` and follows a redirect by hand (`followOnServer`) only on the configured server: same host name and port, or http → https on that host name (`sameServerRedirect`), max 5 hops, each hop to the `Location` as given (query kept). A redirect elsewhere sends nothing more: one warn line (both hosts only), and the call fails as any failed request
 
 ## Manual & Interactive Search
 

@@ -3,7 +3,7 @@
  * Documentation: documentation/phase3/prowlarr.md
  */
 
-import axios, { AxiosInstance } from 'axios';
+import axios, { AxiosInstance, AxiosResponse } from 'axios';
 import { RMAB_USER_AGENT } from '../utils/user-agent';
 import { DOWNLOAD_CLIENT_TIMEOUT, PROWLARR_SEARCH_TIMEOUT } from '../constants/download-timeouts';
 import { TorrentResult } from '../utils/ranking-algorithm';
@@ -28,6 +28,16 @@ function loggableResult(result: unknown): Record<string, unknown> {
     if (typeof value === 'string' && /^(https?:|magnet:)/i.test(value)) copy[field] = urlForLog(value);
   }
   return copy;
+}
+
+/** Scheme + host of a redirect target, for logs */
+function redirectHostForLog(location: unknown, currentUrl: string): string {
+  if (typeof location !== 'string' || location.trim() === '') return '(no address)';
+  try {
+    return urlForLog(new URL(location.trim(), currentUrl).href);
+  } catch {
+    return '(invalid URL)';
+  }
 }
 
 export interface SearchFilters {
@@ -174,7 +184,7 @@ export class ProwlarrService {
         params.indexerIds = filters.indexerIds;
       }
 
-      const response = await this.client.get('/search', { params, timeout: PROWLARR_SEARCH_TIMEOUT });
+      const response = await this.getOnServer('/search', { params, timeout: PROWLARR_SEARCH_TIMEOUT });
       logger.info(` Raw API response: ${response.data.length} results`);
 
       // Debug: Log first raw result to see structure and protocol field
@@ -340,23 +350,15 @@ export class ProwlarrService {
   }
 
   /**
-   * Get list of configured indexers.
-   * `sameServerOnly` (detection and Test): redirects are followed by hand, and only while they
-   * stay on the configured server; a redirect anywhere else sends nothing more and counts as
-   * "answered, not Prowlarr".
+   * Get list of configured indexers. A redirect off the configured server sends nothing more and
+   * counts as "answered, not Prowlarr". `sameServerOnly` (detection and Test) is now how every
+   * request follows redirects (`getOnServer`); kept so callers need no change.
    */
   async getIndexers(options: { timeout?: number; sameServerOnly?: boolean } = {}): Promise<Indexer[]> {
     if (this.newznab) return this.newznab.listIndexers();
     let data: unknown;
     try {
-      if (options.sameServerOnly) {
-        data = await this.getIndexerListOnServer(options.timeout);
-      } else {
-        const response = options.timeout
-          ? await this.client.get('/indexer', { timeout: options.timeout })
-          : await this.client.get('/indexer');
-        data = response.data;
-      }
+      data = (await this.getOnServer('/indexer', { timeout: options.timeout })).data;
     } catch (error) {
       logger.error('Failed to get indexers', { error: error instanceof Error ? error.message : String(error) });
       throw new ProwlarrIndexerListError(axios.isAxiosError(error) && !!error.response);
@@ -368,21 +370,38 @@ export class ProwlarrService {
     return data as Indexer[];
   }
 
-  /** `/indexer` with `maxRedirects: 0`, each redirect rechecked against the configured server */
-  private async getIndexerListOnServer(timeout?: number): Promise<unknown> {
+  /** A key-carrying API GET (`path` under `/api/v1`) that follows redirects only on the configured server */
+  private getOnServer(path: string, options: { params?: Record<string, unknown>; timeout?: number } = {}): Promise<AxiosResponse> {
+    return this.followOnServer(path, (url, firstHop) => this.client.get(url, {
+      ...(firstHop && options.params ? { params: options.params } : {}),
+      maxRedirects: 0,
+      ...(options.timeout ? { timeout: options.timeout } : {}),
+    }));
+  }
+
+  /**
+   * Sends `send` with `maxRedirects: 0` and follows each redirect by hand while it stays on the
+   * configured server (`sameServerRedirect`), up to MAX_SOURCE_REDIRECT_HOPS. A followed hop goes
+   * to the Location as given (its query included; params only go with the first hop). A redirect
+   * anywhere else sends nothing more and rejects with the 3xx error, as any failed request.
+   */
+  private async followOnServer(start: string, send: (url: string, firstHop: boolean) => Promise<AxiosResponse>): Promise<AxiosResponse> {
     const base = parseProwlarrBase(this.baseUrl);
-    let url = '/indexer';
+    let url = start;
     for (let hop = 0; ; hop++) {
       try {
-        const response = await this.client.get(url, { maxRedirects: 0, ...(timeout ? { timeout } : {}) });
-        return response.data;
+        return await send(url, hop === 0);
       } catch (error) {
-        const reply = axios.isAxiosError(error) ? error.response : undefined;
+        const reply = (error as { response?: { status?: number; headers?: Record<string, unknown> } } | null)?.response;
         const status = reply?.status;
         if (!status || status < 300 || status >= 400 || hop >= MAX_SOURCE_REDIRECT_HOPS) throw error;
         const current = url.startsWith('/') ? `${this.baseUrl}/api/v1${url}` : url;
-        const next = sameServerRedirect(reply?.headers?.location, current, base);
-        if (!next) throw error;
+        const location = reply?.headers?.location;
+        const next = sameServerRedirect(location, current, base);
+        if (!next) {
+          logger.warn(`Not following a redirect from ${urlForLog(current)} to ${redirectHostForLog(location, current)}: only the configured server gets the API key`);
+          throw error;
+        }
         url = next;
       }
     }
@@ -394,7 +413,7 @@ export class ProwlarrService {
   async testConnection(): Promise<boolean> {
     if (this.newznab) return this.newznab.ping();
     try {
-      await this.client.get('/health');
+      await this.getOnServer('/health');
       return true;
     } catch (error) {
       logger.error('Connection test failed', { error: error instanceof Error ? error.message : String(error) });
@@ -408,7 +427,7 @@ export class ProwlarrService {
   async getStats(): Promise<IndexerStats> {
     if (this.newznab) throw new Error('Indexer statistics are not available for a Newznab server');
     try {
-      const response = await this.client.get('/indexerstats');
+      const response = await this.getOnServer('/indexerstats');
       return response.data;
     } catch (error) {
       logger.error('Failed to get stats', { error: error instanceof Error ? error.message : String(error) });
@@ -427,20 +446,17 @@ export class ProwlarrService {
       // Prowlarr RSS endpoint: /{indexerId}/api?apikey={key}&t=search&cat=3030
       const rssUrl = `${this.baseUrl}/${indexerId}/api`;
 
-      const response = await axios.get(rssUrl, {
-        params: {
-          apikey: this.apiKey,
-          t: 'search',
-          cat: this.defaultCategory.toString(),
-          limit: 100,
-          extended: 1,
-        },
+      const params = { apikey: this.apiKey, t: 'search', cat: this.defaultCategory.toString(), limit: 100, extended: 1 };
+      // The key rides in the query: a redirect that keeps it is followed only on the configured server
+      const response = await this.followOnServer(rssUrl, (url, firstHop) => axios.get(url, {
+        ...(firstHop ? { params } : {}),
         headers: {
           'User-Agent': RMAB_USER_AGENT,
         },
         timeout: DOWNLOAD_CLIENT_TIMEOUT,
+        maxRedirects: 0,
         responseType: 'text', // Get XML as text
-      });
+      }));
 
       // An <error> reply or a page that is not a feed gives no results, as it always has
       const { results } = parseFeed(response.data, { mode: 'prowlarr', indexerId });
