@@ -247,6 +247,7 @@ queue.on('stalled', async (job) => {
 - ✅ Scheduled jobs triggered by timer not updating lastRun timestamp → ensureJobRecord() now updates lastRun for timer-triggered jobs
 - ✅ Container stop cut running jobs at once and a job cut twice left its request `processing`/`downloading` forever (#540) → shutdown drain + stall-limit failure handler (see [Shutdown and Cut Jobs](#shutdown-and-cut-jobs))
 - ✅ A batch of imports took every worker of the main queue, so searches, notifications and other jobs waited behind hours of merges (#629a) → imports on `audiobook-organize`, two at a time; no second import of a request while one is queued or running; the audiobook claim refuses an already-imported request (see [Import Queue](#import-queue-629))
+- ✅ A job that finished before `addJob` wrote its Bull id to its row left that row `pending` for ever (#669) → lifecycle writes match `bullJobId` or, while the row has no Bull id yet, its own id from the job data (`jobId`); one job's writes run in event order and `active`/`stuck` never move a row back from `completed` (`src/lib/services/job-row-writes.ts`)
 
 ## API Endpoints
 

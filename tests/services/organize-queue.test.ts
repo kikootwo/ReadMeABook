@@ -124,7 +124,8 @@ describe('import queue (#629)', () => {
     await handlers.active({ id: bullJobId, name: 'organize_files', data: { requestId: 'req-1' } });
     await handlers.completed({ id: bullJobId }, { success: true });
     const wheres = prismaMock.job.updateMany.mock.calls.map(([args]) => args.where);
-    expect(wheres).toEqual([{ bullJobId }, { bullJobId }]);
+    // active never moves a row back from completed (#669)
+    expect(wheres).toEqual([{ bullJobId, status: { not: 'completed' } }, { bullJobId }]);
   });
 
   it('an import is queued at priority 8 by default; an explicit priority (bulk import and the retry job: 9) reaches Bull and the row', async () => {
