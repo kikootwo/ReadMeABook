@@ -30,10 +30,13 @@ const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 
 const LOAD_FAILED_TEXT = 'Failed to load indexers. Check your Prowlarr settings.';
 const LOAD_ERROR_TEXT = 'Failed to load Prowlarr indexers. Check your Prowlarr URL and API key.';
+/** A save that cleared the stored list worked, but reloading the list after it failed */
+export const SAVED_RELOAD_FAILED_TEXT = 'Settings saved, but the indexer list could not be reloaded. On the Indexers tab, test the connection to reload it.';
 
 /** True for the banner a failed indexer load posts (cleared once a connection test succeeds). */
 export const isIndexerLoadFailureMessage = (message: Message | null): boolean =>
-  message?.type === 'error' && (message.text === LOAD_FAILED_TEXT || message.text === LOAD_ERROR_TEXT);
+  message?.type === 'error' &&
+  (message.text === LOAD_FAILED_TEXT || message.text === LOAD_ERROR_TEXT || message.text === SAVED_RELOAD_FAILED_TEXT);
 
 /**
  * `redetectPending`: the last test found a type other than the saved one. The list on screen then

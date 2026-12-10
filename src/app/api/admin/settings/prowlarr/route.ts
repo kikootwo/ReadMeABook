@@ -68,8 +68,8 @@ export async function PUT(request: NextRequest) {
           message: saved.serverTypeConfirmed
             ? 'Prowlarr settings updated successfully'
             : saved.serverAnswered
-              ? "Settings saved, but the server's type could not be confirmed. Test the connection, then save again."
-              : 'Settings saved, but the server did not answer, so its type was not checked. Test the connection, then save again.',
+              ? "Settings saved, but the server's type could not be confirmed. On the Indexers tab, test the connection, then save again."
+              : 'Settings saved, but the server did not answer, so its type was not checked. On the Indexers tab, test the connection, then save again.',
           serverType: saved.serverType,
           indexersCleared: saved.indexersCleared,
           serverTypeConfirmed: saved.serverTypeConfirmed,

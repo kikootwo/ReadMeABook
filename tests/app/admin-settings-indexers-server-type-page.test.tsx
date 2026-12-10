@@ -40,7 +40,8 @@ vi.mock('@/components/admin/indexers/IndexerConfigModal', () => ({
     ) : null,
 }));
 
-const UNCONFIRMED = 'Settings saved, but the server did not answer, so its type was not checked. Test the connection, then save again.';
+const UNCONFIRMED = 'Settings saved, but the server did not answer, so its type was not checked. On the Indexers tab, test the connection, then save again.';
+const SAVED_RELOAD_FAILED = 'Settings saved, but the indexer list could not be reloaded. On the Indexers tab, test the connection to reload it.';
 const NEWZNAB_TEST = { success: true, serverType: 'newznab', serverName: 'Invented Hydra', indexers: [{ id: 1, name: 'Invented Hydra', protocol: 'usenet', supportsRss: true }] };
 const PROWLARR_TEST = { success: true, serverType: 'prowlarr', indexers: [{ id: 7, name: 'Tracker', protocol: 'torrent', supportsRss: true }] };
 const TRACKER = { id: 7, name: 'Tracker', protocol: 'torrent', priority: 10, rssEnabled: false, audiobookCategories: [3030], ebookCategories: [], enabled: true };
@@ -333,8 +334,28 @@ describe('Indexers tab saves across a server type change', () => {
     bridge.savedList = null; // the reload after the save fails
     bridge.saveAnswers.push({ serverType: 'newznab', indexersCleared: true, serverTypeConfirmed: true, message: 'Settings saved.' });
     click('Save Settings');
-    expect(await screen.findByText('Failed to load indexers. Check your Prowlarr settings.')).toBeInTheDocument();
+    expect(await screen.findByText(SAVED_RELOAD_FAILED)).toBeInTheDocument();
     await settle();
     expect(screen.queryByText(/^Settings saved\. The server type changed/)).not.toBeInTheDocument();
+  });
+
+  it('#664: a failed reload after a save that cleared the list says the save worked, in one message a good test clears', async () => {
+    bridge.savedList = [];
+    bridge.testBody = PROWLARR_TEST;
+    await openIndexersTab();
+    fireEvent.click(screen.getByLabelText('Skip unreleased books in automatic searches'));
+    bridge.savedList = null; // the reload after the save fails
+    bridge.saveAnswers.push({ serverType: 'newznab', indexersCleared: true, serverTypeConfirmed: true, message: 'Settings saved.' });
+    click('Save Settings');
+    expect(await screen.findByText(SAVED_RELOAD_FAILED)).toBeInTheDocument();
+    await settle();
+    // One message: no separate load-failure banner beside it
+    expect(screen.queryByText(/Failed to load/)).not.toBeInTheDocument();
+
+    // It still counts as a load failure: a successful connection test clears it
+    bridge.savedList = [TRACKER];
+    click('Test Connection');
+    await screen.findByText(/^Connected to Prowlarr/);
+    await waitFor(() => expect(screen.queryByText(SAVED_RELOAD_FAILED)).not.toBeInTheDocument());
   });
 });
