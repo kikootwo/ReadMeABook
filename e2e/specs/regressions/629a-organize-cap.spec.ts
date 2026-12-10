@@ -66,6 +66,15 @@ test.afterAll(() => {
 
 const jobStatus = (requestId: string, type: string) =>
   psql(`select coalesce(string_agg(status, ',' order by created_at), '') from jobs where request_id = ${sqlStr(requestId)} and type = ${sqlStr(type)}`);
+/**
+ * The request's jobs of `type` whose Bull job is `completed` on audiobook-jobs. The row alone cannot
+ * tell: a job that ends before addJob writes its Bull id back keeps its row `pending` (the add-then-write
+ * race every non-import type still has; a send_notification finishes in milliseconds and hits it).
+ */
+const bullCompleted = (requestId: string, type: string): string[] =>
+  psql(`select coalesce(string_agg(bull_job_id, ',' order by created_at), '') from jobs where request_id = ${sqlStr(requestId)} and type = ${sqlStr(type)} and bull_job_id is not null`)
+    .split(',')
+    .filter((id) => id && redis('ZSCORE', `bull:${MAIN_QUEUE}:completed`, id) !== '');
 
 interface BulkResult {
   folderPath: string;
@@ -79,6 +88,8 @@ interface OtherDone {
   statuses: string;
   heldConcat: number;
   heldPids: number;
+  /** Bull ids of the type's jobs completed on audiobook-jobs at that moment. */
+  bullCompleted?: string[];
 }
 interface Step {
   released: string;
@@ -160,7 +171,10 @@ test('#629a imports run two at a time on audiobook-organize; other job types are
         const search = jobStatus(userRequestId, 'search_indexers');
         const notify = jobStatus(userRequestId, 'send_notification');
         if (!other.searchDone && search.split(',').includes('completed')) other.searchDone = { statuses: search, heldConcat: s.heldConcat, heldPids: heldPids().length };
-        if (!other.notifyDone && notify.split(',').includes('completed')) other.notifyDone = { statuses: notify, heldConcat: s.heldConcat, heldPids: heldPids().length };
+        if (!other.notifyDone) {
+          const done = bullCompleted(userRequestId, 'send_notification');
+          if (notify.split(',').includes('completed') || done.length > 0) other.notifyDone = { statuses: notify, bullCompleted: done, heldConcat: s.heldConcat, heldPids: heldPids().length };
+        }
         const both = other.searchDone && other.notifyDone;
         if ((both && Date.now() >= windowEnd) || Date.now() >= windowEnd + 120_000) {
           other.final = { search, notify, userRequest: requestStatus(userRequestId) };

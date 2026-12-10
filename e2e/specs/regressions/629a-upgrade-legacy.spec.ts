@@ -131,7 +131,7 @@ test('629a upgrade-seed: imports queued on audiobook-jobs by the release (active
     // L2 and L3: delayed on audiobook-jobs, as a Bull retry backoff leaves them; L3's row has no Bull id
     for (const key of ['l2', 'l3'] as const) {
       const folder = `${ROOT}/${key}/${CASES[key].title}`;
-      genMp3(folder, [5, 6], key === 'l2' ? 6292 : 6293);
+      genMp3(folder, [4, 5, 6], key === 'l2' ? 6292 : 6293); // three tracks: the organizer merges only from 3 files up
       const audiobookId = seedBook(CASES[key].asin, CASES[key].title);
       const requestId = processingRequest(audiobookId);
       const payload = { requestId, audiobookId, downloadPath: folder, cleanupSource: false };
