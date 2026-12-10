@@ -130,12 +130,34 @@ export function addBullJob(queue: string, name: string, data: Record<string, unk
 /** `redis-cli <args>` in the rmab container, trimmed. */
 export const redis = (...args: string[]) => sh(`redis-cli ${args.map(q).join(' ')}`).trim();
 
-/** A request for a seeded book, written as manual import writes it before queueing (`processing`, 100). */
-export function processingRequest(audiobookId: string): string {
+/** An admin-owned audiobook request for a seeded book in the given status (shows on the admin's /requests). */
+export function seededRequest(audiobookId: string, status: string, progress = 0): string {
   return psql(
     `insert into requests (id, user_id, audiobook_id, type, status, progress, created_at, updated_at)
-     values (gen_random_uuid(), ${sqlStr(adminUserId())}, ${sqlStr(audiobookId)}, 'audiobook', 'processing', 100, now(), now()) returning id`
+     values (gen_random_uuid(), ${sqlStr(adminUserId())}, ${sqlStr(audiobookId)}, 'audiobook', ${sqlStr(status)}, ${progress}, now(), now()) returning id`
   ).split('\n')[0];
+}
+
+/** A request for a seeded book, written as manual import writes it before queueing (`processing`, 100). */
+export const processingRequest = (audiobookId: string) => seededRequest(audiobookId, 'processing', 100);
+
+/** The app queue's default job options (1.3.0 and the shared JOB_DEFAULT_OPTIONS), for jobs a spec adds itself. */
+export const APP_JOB_OPTS = { attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: 100, removeOnFail: 200 };
+
+/** The import queue's unfinished jobs (waiting, active, delayed, paused): id and state, sorted by id. */
+export function openOrganizeJobs(): { id: string; state: string }[] {
+  return bullJobs(ORGANIZE_QUEUE, ['waiting', 'active', 'delayed', 'paused'])
+    .map((j) => ({ id: j.id, state: j.state }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/** Import-log counts for one request: `Organizing: <title> by` (an import started) and `Request <id> completed successfully` (finished). */
+export function importLineCounts(logText: string, requestId: string, title: string) {
+  const lines = logText.split('\n');
+  return {
+    started: lines.filter((l) => l.includes(`Organizing: ${title} by`)).length,
+    completed: lines.filter((l) => l.includes(`Request ${requestId} completed successfully`)).length,
+  };
 }
 
 /**
