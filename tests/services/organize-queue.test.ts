@@ -90,7 +90,7 @@ describe('import queue (#629)', () => {
     // The import queue's processor imports; the main queue's only forwards
     const job = legacyJob();
     await organizeProcessors(organizeQueueMock)[0][1](job);
-    expect(processOrganizeFiles).toHaveBeenCalledWith(legacyData);
+    expect(processOrganizeFiles).toHaveBeenCalledWith(legacyData, expect.objectContaining({ claimedBefore: false }));
     processOrganizeFiles.mockClear();
     prismaMock.job.findUnique.mockResolvedValue({ bullJobId: '41', status: 'pending' });
     prismaMock.job.updateMany.mockResolvedValue({ count: 1 });
@@ -263,7 +263,7 @@ describe('import queue (#629)', () => {
         await expect(b).resolves.toEqual({ success: true, message: 'Import already running, not started again', requestId: 'req-1' });
         await flush();
         expect(processOrganizeFiles).toHaveBeenCalledTimes(1);
-        expect(processOrganizeFiles).toHaveBeenCalledWith(expect.objectContaining({ jobId: 'row-organize-a' }));
+        expect(processOrganizeFiles).toHaveBeenCalledWith(expect.objectContaining({ jobId: 'row-organize-a' }), expect.anything());
         expect(log.info).toHaveBeenCalledWith('Import for request req-1 is already running, not starting another');
         expect(prismaMock.request.update).not.toHaveBeenCalled();
         expect(prismaMock.request.updateMany).not.toHaveBeenCalled();
@@ -336,6 +336,77 @@ describe('import queue (#629)', () => {
       await a2;
       await expect(handler(importJob('organize-b'))).resolves.toEqual({ success: true });
       expect(processOrganizeFiles).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  describe('an import run again after it was interrupted (#679)', () => {
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+    /** A Bull job whose data lives in "Redis": update() replaces it, as Bull's updateData script does */
+    function bullJob(id: string, data: Record<string, unknown> = {}) {
+      const job = {
+        id,
+        name: 'organize_files',
+        data: { ...legacyData, jobId: `row-${id}`, requestId: 'req-9', ...data } as Record<string, unknown>,
+        update: vi.fn(async (next: Record<string, unknown>) => { job.data = next; }),
+      };
+      return job;
+    }
+    const runArg = (call = 0) => processOrganizeFiles.mock.calls[call][1] as { claimedBefore: boolean; markClaimed: () => Promise<void>; markDelivered: () => Promise<void> };
+    beforeEach(() => {
+      processOrganizeFiles.mockResolvedValue({ success: true });
+    });
+
+    it('a first run is not a rerun, and its mark lands in the job data the same Bull job is run again with', async () => {
+      await startService();
+      const handler = organizeProcessors(organizeQueueMock)[0][1];
+      const job = bullJob('organize-r');
+
+      await handler(job);
+      expect(runArg(0).claimedBefore).toBe(false);
+      await runArg(0).markClaimed();
+      expect(job.update).toHaveBeenCalledWith({ ...legacyData, jobId: 'row-organize-r', requestId: 'req-9', importClaimed: true });
+
+      // Killed, left active at a stop, or retried by Bull: the same job, with the data it saved
+      await handler(job);
+      expect(runArg(1).claimedBefore).toBe(true);
+
+      // Delivered: the mark is cleared, so a later run of the job keeps the completed-status test
+      await runArg(1).markDelivered();
+      expect(job.data).toEqual({ ...legacyData, jobId: 'row-organize-r', requestId: 'req-9', importClaimed: false });
+      await handler(job);
+      expect(runArg(2).claimedBefore).toBe(false);
+    });
+
+    it('a job that carries no mark (a second import, or a job queued by 1.3.0) is not a rerun', async () => {
+      await startService();
+      const handler = organizeProcessors(organizeQueueMock)[0][1];
+
+      await handler(bullJob('organize-s', { importClaimed: false }));
+      await handler(bullJob('organize-t'));
+      expect(runArg(0).claimedBefore).toBe(false);
+      expect(runArg(1).claimedBefore).toBe(false);
+    });
+
+    it('a stall replay while the first copy still runs here keeps the completed-status test', async () => {
+      await startService();
+      const handler = organizeProcessors(organizeQueueMock)[0][1];
+      let settle!: (value: unknown) => void;
+      processOrganizeFiles.mockImplementationOnce(() => new Promise((resolve) => { settle = resolve; }));
+      const job = bullJob('organize-u');
+
+      const first = handler(job);
+      await flush();
+      await runArg(0).markClaimed();
+      // Vitest hands the real module to the second of two same-tick imports of a mocked one: a tick apart
+      await handler(job);
+      expect(runArg(1).claimedBefore).toBe(false);
+
+      // The first copy delivers the request (clearing the mark) and ends: a replay that starts now is no rerun either
+      await runArg(0).markDelivered();
+      settle({ success: true });
+      await first;
+      await handler(job);
+      expect(runArg(2).claimedBefore).toBe(false);
     });
   });
 

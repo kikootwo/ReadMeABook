@@ -74,6 +74,12 @@ function linesFor(mark: JobMark, requestId: string) {
 }
 const requestFields = (id: string) =>
   psql(`select json_build_object('status', status, 'progress', progress, 'errorMessage', error_message, 'importAttempts', import_attempts, 'completed', completed_at is not null)::text from requests where id = ${sqlStr(id)}`);
+/** requestFields with downloaded and available read as one completed state: a library scan can move either on before it is read */
+const completedAs = (fields: unknown) => {
+  if (typeof fields !== 'string') return fields;
+  const f = JSON.parse(String(fields)) as { status?: string };
+  return JSON.stringify({ ...f, status: f.status && DELIVERED.includes(f.status) ? 'completed (downloaded/available)' : f.status });
+};
 const errorNotifications = (id: string) =>
   Number(psql(`select count(*) from jobs where type = 'send_notification' and request_id = ${sqlStr(id)} and payload->>'event' = 'request_error'`));
 const waitBull = (ids: string[], done: (d: BullJobDetail[]) => boolean, timeoutMs: number) => waitBullOn(ORGANIZE_QUEUE, ids, done, timeoutMs);
@@ -149,7 +155,7 @@ test('#629a two imports of one request started together: one imports, the other 
   const lib = out.library as { m4b: string[] }[];
   expect.soft(lib.length, 'one library folder').toBe(1);
   expect.soft(lib[0]?.m4b.length, 'one m4b').toBe(1);
-  expect.soft(out.request, 'request ends as the single-import control').toBe(out.control);
+  expect.soft(completedAs(out.request), 'request ends as the single-import control').toBe(completedAs(out.control));
   expect.soft((out.controlLibrary as unknown[]).length, 'control: one library folder').toBe(1);
   expect.soft(out.errorNotifications, 'no request_error notification').toBe(0);
 });
