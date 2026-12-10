@@ -193,7 +193,8 @@ export async function grantedRowMenus(browser: Browser, admin: Rmab, k: Book, ow
       await row.scrollIntoViewIfNeeded();
       out[key] = (await rowMenu(page, row)).items;
       await shot(page, dir, `row-menu-${key}-1280-light`);
-      await row.getByTitle('Actions').click(); // the menu has no Escape; its toggle closes it
+      // No Escape, and the toggle reopens it (its mousedown closes the portaled menu, its click opens it): a mousedown outside closes it
+      await page.evaluate(() => document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })));
       await expect(page.getByRole('menu')).toHaveCount(0);
     }
     await ctx.close();
