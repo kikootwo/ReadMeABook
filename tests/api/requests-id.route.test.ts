@@ -467,7 +467,7 @@ describe('Request by ID API routes', () => {
     jobQueueMock.hasQueuedImport.mockResolvedValueOnce(true);
     const { PATCH } = await import('@/app/api/requests/[id]/route');
 
-    const response = await PATCH({} as any, { params: Promise.resolve({ id: 'req-q' }) });
+    const response = await PATCH({} as never, { params: Promise.resolve({ id: 'req-q' }) });
 
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ error: 'ImportQueued', message: 'An import for this request is already queued or running' });
@@ -480,7 +480,7 @@ describe('Request by ID API routes', () => {
     jobQueueMock.hasQueuedImport.mockClear();
     prismaMock.request.findFirst.mockResolvedValueOnce({ id: 'req-access', userId: 'user-1', status: 'awaiting_import' });
     prismaMock.request.count.mockResolvedValueOnce(1);
-    const access = await PATCH({} as any, { params: Promise.resolve({ id: 'req-access' }) });
+    const access = await PATCH({} as never, { params: Promise.resolve({ id: 'req-access' }) });
     expect(access.status).toBe(409);
     expect((await access.json()).error).toBe('AccessRequest');
     expect(jobQueueMock.hasQueuedImport).not.toHaveBeenCalled();
@@ -492,7 +492,7 @@ describe('Request by ID API routes', () => {
     jobQueueMock.hasQueuedImport.mockRejectedValueOnce(new Error('Redis connection lost'));
     const { PATCH } = await import('@/app/api/requests/[id]/route');
 
-    const response = await PATCH({} as any, { params: Promise.resolve({ id: 'req-e' }) });
+    const response = await PATCH({} as never, { params: Promise.resolve({ id: 'req-e' }) });
 
     expect(response.status).toBe(503);
     expect((await response.json()).error).toBe('ImportCheckFailed');
