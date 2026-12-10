@@ -5,6 +5,7 @@
  * Wraps fs.open, fs.read and fs.close, which every fs.ReadStream calls, to count the files a route
  * opens under one folder and the bytes it reads from them, and to make an open or a read fail, or
  * to act just before a file is opened (after the route's checks ran), holding the open if needed.
+ * readPast reads a response body until it has passed a byte count, with a time limit.
  */
 
 import fs from 'fs';
@@ -80,6 +81,35 @@ export function trackFiles(dir: string) {
 
 export function untrackFiles() {
   Object.assign(mutableFs, realFs);
+}
+
+/**
+ * Reads until more than `bytes` have arrived or the body ends; resolves with the bytes read, or
+ * 'timeout' if that takes longer than `ms` (the pending read is left for the test's cancel)
+ */
+export async function readPast(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  bytes: number,
+  ms: number
+): Promise<number | 'timeout'> {
+  let timer: NodeJS.Timeout | undefined;
+  const read = (async () => {
+    let received = 0;
+    while (received <= bytes) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+    }
+    return received;
+  })();
+  const timeout = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), ms);
+  });
+  try {
+    return await Promise.race([read, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Records every read stream the route creates, so a test can check it was destroyed */
