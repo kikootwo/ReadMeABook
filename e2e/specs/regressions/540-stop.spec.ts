@@ -12,7 +12,7 @@
  * which a busy disk stretches by seconds, and the docker CLI's wall time are logged only. A merge is held
  * busy by SIGSTOPping its ffmpeg (generated audio, short fixtures), so a job is reliably running when
  * the stop lands.
- *   stop-0  merging on, tagging off, nothing running                     → stop 1 (E1: idle)
+ *   stop-0  merging on, tagging off, waits for an idle app               → stop 1 (E1: idle)
  *   stop-1  E1 log order; martian merge held                             → stop 2 (E2: job running)
  *   stop-2  E2 log lines, rerun → downloaded, temp leftovers; artemis merge held, node SIGKILLed
  *           (crash: no ffmpeg left, app restarted), rerun held again     → stop 3 (second cut)
@@ -24,7 +24,9 @@
  *   stop-4  E5: the wrapper SIGKILLs node at 6 s by wall clock; the container exits before Docker's
  *           kill, PostgreSQL shuts down cleanly, no recovery on the next start
  * A stop reading spoiled by a Docker VM clock step (e2e/lib/stop-clock.mjs) is never asserted: the harness
- * runs phase stop-<k-1>-rearm-<a> (set stop k up again) and repeats the stop, at most 3 times.
+ * runs phase stop-<k-1>-rearm-<a> (set stop k up again) and repeats the stop, at most 3 times. Stop 1's
+ * rearm waits for an idle app like stop-0 (540-helpers.ts waitForIdleApp), and stop 1 checks its shutdown
+ * summary (`finished 0, left 0 for retry`).
  * Values are read first and checked with expect.soft, so a run on main records every difference.
  * Exec bridge required.
  */
@@ -32,6 +34,7 @@
 import { test, expect } from '@playwright/test';
 import { execBridgeAvailable, EXEC_BRIDGE_SKIP, fakeArr, Rmab, stackLogsSync, writeEvidence, type Book } from '../../lib/harness';
 import { psql, setConfig, sh, sqlStr } from './library-delete-helpers';
+import { IDLE_LIMIT_MS, idleWaitProblem, pids, poll, segments, sleep, waitForIdleApp } from './540-helpers';
 
 const phase = process.env.E2E_PHASE ?? '';
 /** stop-<k-1>-rearm-<a>: the harness discarded stop k's reading (VM clock step) and sets stop k up again */
@@ -57,24 +60,6 @@ test.skip(!execBridgeAvailable(), EXEC_BRIDGE_SKIP);
 test.skip(!/^stop-\d(-rearm-\d)?$/.test(phase), '540-stop only runs via run.mjs --stop-specs');
 test.setTimeout(15 * 60_000);
 
-const BANNER = 'ReadMeABook Unified Container Starting';
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/** Poll until fn returns a value, or null at the timeout (main never gets there for some checks). */
-async function poll<T>(fn: () => T | null | undefined | false | Promise<T | null | undefined | false>, timeoutMs: number, intervalMs = 2000): Promise<T | null> {
-  const end = Date.now() + timeoutMs;
-  for (;;) {
-    try {
-      const value = await fn();
-      if (value) return value as T;
-    } catch { /* retry */ }
-    if (Date.now() > end) return null;
-    await sleep(intervalMs);
-  }
-}
-
-/** rmab logs split at each container start: segment k ends with stop k's lines. */
-const segments = () => stackLogsSync('rmab').split(BANNER);
 const count = (text: string, needle: string) => text.split(needle).length - 1;
 const lines = (text: string, re: RegExp) => text.split('\n').filter((l) => re.test(l)).map((l) => l.trim().slice(0, 300));
 
@@ -90,10 +75,14 @@ function stopReport(k: number) {
   // PostgreSQL also stops at container start (entrypoint init) and a crash restarts node: look after the last stop request
   const from = Math.max(0, stop.lastIndexOf('[App] Stop requested'));
   const atAfter = (needle: string) => stop.indexOf(needle, from);
+  const tail = stop.slice(from);
   return {
     timing,
     discarded,
     shutdown: lines(stop, /\[Shutdown\]|\[App\] (Stop requested|node did not stop|node exited|Ending leftover)/),
+    // The shutdown's own summary for this stop, and the jobs it ran into (left for retry, or finished in the drain)
+    summary: lines(tail, /\[Shutdown\] Done in/)[0] ?? '',
+    jobsAtStop: lines(tail, /\[Shutdown\] Job .* still running|\[JobQueue\] Job \S+ completed/),
     order: {
       sigterm: atAfter('[Shutdown] SIGTERM received'), done: atAfter('[Shutdown] Done in'), nodeExited: atAfter('[App] node exited'),
       watchdog: atAfter('[App] node did not stop within'),
@@ -107,9 +96,6 @@ function stopReport(k: number) {
 const status = (id: string) => psql(`select status from requests where id = ${sqlStr(id)}`);
 const organizeJobs = (id: string) =>
   psql(`select bull_job_id || ':' || status from jobs where request_id = ${sqlStr(id)} and type = 'organize_files' order by created_at`).split('\n').filter(Boolean);
-/** PIDs whose comm starts with `comm` (node shows as "next-server (v…", truncated to 15 chars) */
-const pids = (comm: string) =>
-  sh(`for d in /proc/[0-9]*; do c=$(cat "$d/comm" 2>/dev/null) || continue; case "$c" in "${comm}"*) echo "\${d#/proc/}" ;; esac; done; true`).split(/\s+/).filter(Boolean);
 const NODE = 'next-server';
 const healthy = () => poll(() => sh('curl -sf --max-time 2 http://localhost:3030/api/health >/dev/null && echo ok || true').trim() === 'ok', 120_000);
 
@@ -175,8 +161,16 @@ test('#540 stop phases', async () => {
   const save = () => writeEvidence(`540/${phase}.json`, out); // after each step, so a failure keeps what was read
 
   if (rearm) {
-    // Stop <rearm> again with the same scenario: idle (1), a job held (2: martian, 3: artemis), node frozen (4)
+    // Stop <rearm> again with the same scenario: idle (1: once the restart's overdue jobs are done), a job held
+    // (2: martian, 3: artemis), node frozen (4)
     out.rearm = { stop: rearm, discarded: allStops.filter((s) => s.cycle === rearm && s.valid === false) };
+    if (rearm === 1) {
+      // The restart queues the jobs its scheduler pass finds overdue: idle means after they are done
+      const wait = await waitForIdleApp();
+      out.rearm = { ...(out.rearm as object), idleWait: wait };
+      save();
+      expect(wait.idle, `stop 1 rearmed: app idle within ${IDLE_LIMIT_MS / 1000} s of the restart (${idleWaitProblem(wait)})`).toBe(true);
+    }
     if (rearm === 2 || rearm === 3) {
       const id = requestByAsin(rearm === 2 ? MARTIAN : ARTEMIS);
       const held = await holdRerun(rmab, id);
@@ -200,7 +194,12 @@ test('#540 stop phases', async () => {
   if (phase === 'stop-0') {
     setConfig('chapter_merging_enabled', 'true');
     setConfig('metadata_tagging_enabled', 'false');
+    // The first start's scheduler pass runs its overdue jobs too: stop 1 is idle only once they are done
+    const wait = await waitForIdleApp();
+    out.idleWait = wait;
     out.idle = { ffmpeg: pids('ffmpeg').length, activeJobs: psql(`select count(*) from jobs where status = 'active'`) };
+    save();
+    expect(wait.idle, `stop 1: app idle within ${IDLE_LIMIT_MS / 1000} s of the start (${idleWaitProblem(wait)})`).toBe(true);
   }
 
   if (phase === 'stop-1') {
@@ -370,6 +369,11 @@ test('#540 stop phases', async () => {
     expect.soft(e.order.pgFastShutdown, 'PostgreSQL stopped after node').toBeGreaterThan(e.order.nodeExited);
     expect.soft(e.terminatingConnections, 'no sessions left for PostgreSQL to end').toBe(0);
     if (phase !== 'stop-1') expect.soft(e.shutdown.join('\n'), 'job left for retry').toContain('left for retry on next start');
+    // The idle stop really was idle: its own summary names no job, so a busy one fails on the job, not on the time
+    if (phase === 'stop-1') {
+      expect.soft(e.summary, `idle stop: no job running at the stop (${e.jobsAtStop.join('; ') || 'no job named'})`)
+        .toMatch(/finished 0, left 0 for retry/);
+    }
   }
   if (f && !noValid(f)) {
     // Frozen node: the wrapper's wall-clock watchdog ends it (its 6 s is the app's part here, logged), so
