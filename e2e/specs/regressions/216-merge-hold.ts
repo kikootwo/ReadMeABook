@@ -65,3 +65,51 @@ export function release(pid: string): void {
 export function procState(pid: string): string {
   return sh(`awk '{print $3}' /proc/${pid}/stat 2>/dev/null || true`).trim();
 }
+
+/**
+ * Hold EVERY merge (#629a): a detached watcher SIGSTOPs each new ffmpeg whose argv holds `concat`
+ * and appends its PID to /tmp/e2e-ffpids, until stopHoldingMerges() or `maxSeconds`. ffmpeg
+ * processes already running are left alone. One watcher at a time (a second call replaces it).
+ */
+export function holdAllMerges(maxSeconds = 1_800): void {
+  const skip = ffmpegPids().join(' ');
+  sh(`touch /tmp/e2e-hold-all.stop
+for _ in $(seq 1 50); do [ -e /tmp/e2e-hold-all.pid ] && kill -0 "$(cat /tmp/e2e-hold-all.pid)" 2>/dev/null || break; sleep 0.1; done
+rm -f /tmp/e2e-ffpids /tmp/e2e-hold-all.stop /tmp/e2e-hold-all.pid
+cat > /tmp/e2e-hold-all.sh <<'EOS'
+#!/bin/bash
+echo $$ > /tmp/e2e-hold-all.pid
+skip=" $1 "
+end=$(( $(date +%s) + $2 ))
+while [ ! -e /tmp/e2e-hold-all.stop ] && [ "$(date +%s)" -lt "$end" ]; do
+  for d in /proc/[0-9]*; do
+    read -r c < "$d/comm" 2>/dev/null || continue
+    [ "$c" = ffmpeg ] || continue
+    p="\${d#/proc/}"
+    case "$skip" in *" $p "*) continue ;; esac
+    case "$(tr '\\0' ' ' < "$d/cmdline" 2>/dev/null)" in *concat*) kill -STOP "$p" && echo "$p" >> /tmp/e2e-ffpids && skip="$skip$p " ;; esac
+  done
+  sleep 0.02
+done
+rm -f /tmp/e2e-hold-all.pid
+EOS
+setsid bash /tmp/e2e-hold-all.sh '${skip}' '${Math.max(1, Math.round(maxSeconds))}' >/dev/null 2>&1 </dev/null &`);
+}
+
+/** PIDs the hold-all watcher has stopped so far, in the order it stopped them. */
+export function heldPids(): string[] {
+  return sh('cat /tmp/e2e-ffpids 2>/dev/null || true').split(/\s+/).filter(Boolean);
+}
+
+/** Stop the hold-all watcher (merges started after this run freely); waits up to 5 s for it to exit. */
+export function stopHoldingMerges(): void {
+  sh(`touch /tmp/e2e-hold-all.stop
+for _ in $(seq 1 50); do [ -e /tmp/e2e-hold-all.pid ] && kill -0 "$(cat /tmp/e2e-hold-all.pid)" 2>/dev/null || break; sleep 0.1; done
+true`);
+}
+
+/** Stop the watcher and let every merge it held run to the end (safe in a `finally`). */
+export function releaseAllHeld(): void {
+  stopHoldingMerges();
+  for (const pid of heldPids()) release(pid);
+}
