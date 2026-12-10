@@ -5,7 +5,7 @@
 
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/AuthContext';
@@ -23,6 +23,29 @@ export function Header() {
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
   const { containerRef, dropdownRef, positionAbove, style } =
     useSmartDropdownPosition(showUserMenu);
+  const userButtonRef = useRef<HTMLButtonElement>(null);
+
+  // While the user menu is open, an outside click or Escape closes it (#671); Escape refocuses the avatar button.
+  // The menu is portaled out of the button's container, so the button counts as inside: its click toggles it shut.
+  useEffect(() => {
+    if (!showUserMenu) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (containerRef.current?.contains(target)) return;
+      if (dropdownRef.current && !dropdownRef.current.contains(target)) setShowUserMenu(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setShowUserMenu(false);
+      userButtonRef.current?.focus();
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showUserMenu, containerRef, dropdownRef]);
 
   // Check if user can change password (local users only)
   const canChangePassword = user?.authProvider === 'local';
@@ -261,6 +284,7 @@ export function Header() {
             {user ? (
               <div className="relative flex-shrink-0" ref={containerRef}>
                 <button
+                  ref={userButtonRef}
                   onClick={() => setShowUserMenu(!showUserMenu)}
                   className="flex items-center gap-2 hover:opacity-80 transition-opacity"
                 >
