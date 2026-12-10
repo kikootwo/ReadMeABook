@@ -15,7 +15,7 @@ import net from 'net';
 import os from 'os';
 import path from 'path';
 import { createPrismaMock } from '../helpers/prisma';
-import { servePagesApi } from '../helpers/pages-api';
+import { servePagesApi, type ServedExchange } from '../helpers/pages-api';
 import { files, recordStreams, trackFiles, untrackFiles } from '../helpers/download-files';
 
 const prismaMock = createPrismaMock();
@@ -63,12 +63,10 @@ async function sendGet() {
   return socket;
 }
 
-/** Sends a GET on its own socket and closes the socket after `ms`, before any answer */
-async function leaveAfter(ms: number) {
-  const socket = await sendGet();
-  await sleep(ms);
-  socket.destroy();
-}
+/** The server's side of the latest request */
+const lastExchange = () => api.exchanges[api.exchanges.length - 1];
+/** The route's own test for a client that left */
+const serverSawClose = (exchange: ServedExchange) => exchange.req.destroyed || exchange.res.destroyed;
 
 /** Sends the requests one after another on one keep-alive socket, reading each body by its Content-Length */
 async function keepAlive(methods: Array<'GET' | 'HEAD'>) {
@@ -119,6 +117,9 @@ describe('GET /api/requests/[id]/download (files kept safe)', () => {
     id: 'req-1', userId: 'user-1', status: 'downloaded', type: 'audiobook',
     audiobook: { title: 'My Book', filePath: bookDir },
   });
+  const account = () => ({
+    role: 'user', downloadAccess: null, deletedAt: null, registrationStatus: 'approved', sessionsInvalidatedAt: null,
+  });
   const errors = () => logged.filter((entry) => entry.level === 'error');
   const write = (name: string, bytes: Buffer) => fs.writeFileSync(path.join(bookDir, name), bytes);
 
@@ -130,9 +131,7 @@ describe('GET /api/requests/[id]/download (files kept safe)', () => {
     bookDir = path.resolve(fs.mkdtempSync(path.join(os.tmpdir(), 'rmab-download-file-safety-')));
     prismaMock.request.findFirst.mockResolvedValue(record());
     prismaMock.configuration.findUnique.mockResolvedValue(null);
-    prismaMock.user.findUnique.mockResolvedValue({
-      role: 'user', downloadAccess: null, deletedAt: null, registrationStatus: 'approved', sessionsInvalidatedAt: null,
-    });
+    prismaMock.user.findUnique.mockResolvedValue(account());
     process.on('uncaughtException', onUncaught);
     trackFiles(bookDir);
   });
@@ -154,28 +153,41 @@ describe('GET /api/requests/[id]/download (files kept safe)', () => {
     ['a zip', ['01.mp3', '02.mp3']],
   ])('opens no file for %s when the client leaves during the checks, and logs no error', async (_label, names) => {
     for (const name of names) write(name, crypto.randomBytes(4 * MB));
-    let checked = false;
-    prismaMock.request.findFirst.mockImplementation(async () => {
-      await sleep(300);
-      checked = true;
-      return record();
+    // The checks' first lookup waits for the test, so the client leaves while the route is
+    // provably inside the checks, and the checks end only once the server has seen it go
+    let inChecks = false;
+    let endChecks!: () => void;
+    const checksHeld = new Promise<void>((resolve) => {
+      endChecks = resolve;
+    });
+    prismaMock.user.findUnique.mockImplementation(async () => {
+      inChecks = true;
+      await checksHeld;
+      return account();
     });
     const created = recordStreams();
+    const heads = vi.spyOn(http.ServerResponse.prototype, 'writeHead');
     const consoleSpies = (['warn', 'error', 'log'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
 
-    await leaveAfter(50);
-    expect(await waitFor(() => checked, 3000)).toBe(true);
-    await sleep(300);
+    const socket = await sendGet();
+    expect(await waitFor(() => inChecks, 3000)).toBe(true);
+    const exchange = lastExchange();
+    socket.destroy();
+    const closeSeen = await waitFor(() => serverSawClose(exchange), 3000);
+    endChecks();
+    await exchange.done;
 
     const consoleLines = consoleSpies.flatMap((spy) => spy.mock.calls.map((args) => args.map(String).join(' ')));
     expect({
+      closeSeen,
+      streams: created.length,
+      fileHeads: heads.mock.calls.filter(([, headers]) => headers !== undefined).length,
       stillOpen: files.openFds.size,
-      notDestroyed: created.filter((stream) => !stream.destroyed).length,
       errors: errors(),
       uncaught: uncaught.map(String),
       // Next warns, outside production, about a handler that sent nothing, with the URL and its token
       consoleWithToken: consoleLines.filter((line) => line.includes('token=')),
-    }).toEqual({ stillOpen: 0, notDestroyed: 0, errors: [], uncaught: [], consoleWithToken: [] });
+    }).toEqual({ closeSeen: true, streams: 0, fileHeads: 0, stillOpen: 0, errors: [], uncaught: [], consoleWithToken: [] });
   });
 
   it('writes no head and closes the file when the client leaves while the file opens, and logs nothing with the token', async () => {
@@ -199,7 +211,8 @@ describe('GET /api/requests/[id]/download (files kept safe)', () => {
     socket = await sendGet();
     expect(await waitFor(() => openStarted, 3000)).toBe(true);
     await waitFor(() => goneSeenBeforeOpen && files.openFds.size === 0, 3000);
-    await sleep(300);
+    // The route and Next's check of a handler that sent nothing have both finished
+    await lastExchange().done;
 
     const consoleLines = consoleSpies.flatMap((spy) => spy.mock.calls.map((args) => args.map(String).join(' ')));
     expect({

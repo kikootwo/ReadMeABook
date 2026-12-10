@@ -7,6 +7,8 @@
  * and the query object. Two clients:
  * - callRoute: a fetch Response (status, headers, arrayBuffer, body.getReader);
  * - rawRequest: the bytes on the socket, for anything about framing (fetch hides it and decompresses).
+ * `exchanges` lists the server's req/res of each request and when its handler finished, so a test
+ * can wait for what the server saw instead of sleeping.
  *
  * If a later Next moves this private apiResolver path, the import fails loudly; the fallback is to
  * call the handler directly under the same server.
@@ -39,6 +41,14 @@ export interface RawResponse {
   firstByteAt: number | null;
   /** Milliseconds from sending the request to the server closing the connection */
   endAt: number;
+}
+
+/** The server's side of one request, in arrival order: what the route sees, and when it is done */
+export interface ServedExchange {
+  req: http.IncomingMessage;
+  res: http.ServerResponse;
+  /** Resolves once apiResolver returned: the handler finished and Next ran its checks after it */
+  done: Promise<void>;
 }
 
 // Captured at import, before tests/setup.ts replaces global fetch with a stub in beforeAll
@@ -96,8 +106,9 @@ export function servePagesApi(page: string, load: () => Promise<PagesApiModule>)
       '$'
   );
 
+  const exchanges: ServedExchange[] = [];
   const server = http.createServer((req, res) => {
-    void (async () => {
+    const done = (async () => {
       const query = buildQuery(pattern, names, new URL(req.url ?? '/', 'http://127.0.0.1'));
       if (!query) {
         res.statusCode = 404;
@@ -108,6 +119,7 @@ export function servePagesApi(page: string, load: () => Promise<PagesApiModule>)
       // propagateError false and dev false, as in production: apiResolver never rethrows
       await apiResolver(req, res, query, resolverModule, {} as Parameters<typeof apiResolver>[4], false, false, page);
     })().catch(() => res.destroy());
+    exchanges.push({ req, res, done });
   });
 
   let listening: Promise<string> | null = null;
@@ -185,7 +197,7 @@ export function servePagesApi(page: string, load: () => Promise<PagesApiModule>)
     });
   }
 
-  return { callRoute, rawRequest, origin };
+  return { callRoute, rawRequest, origin, exchanges };
 }
 
 /** The value of header `name` (any case) in a raw response; undefined if absent */
