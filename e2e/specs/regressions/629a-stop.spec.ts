@@ -18,17 +18,19 @@
  *           waiting ones never stalled; every request delivered with one `completed successfully`
  *           line, one import row `completed` holding `organize-<row id>`, one library folder with one
  *           m4b; nothing left open on audiobook-organize.
- * A reading spoiled by a Docker VM clock step (e2e/lib/stop-clock.mjs) is never asserted: the harness
- * runs phase stop-0-rearm-<a>, which holds every merge again until two imports are held (the two cut
- * ones rerun), and repeats the stop. A job cut twice reaches the stall limit and its request is reset
- * to awaiting_import; stop-1 then queues it with retry_failed_imports and checks delivery and single
+ * A reading spoiled by a Docker VM clock step (e2e/lib/stop-clock.mjs) is never asserted and the stop
+ * is repeated with the same load: stop-0 leaves the harness a repeat hook (holdMergesOnRepeat) that it
+ * runs right after that restart, so every merge is held again before the cut imports rerun, however
+ * slow the host; phase stop-0-rearm-<a> then waits for 2 held, 2 waiting. stop-1 asserts the repeated
+ * stop like a first one. A job cut twice reaches the stall limit and its request is reset to
+ * awaiting_import; it is queued again with retry_failed_imports, and stop-1 checks delivery and single
  * import only (the per-job stall counts are recorded, not asserted).
  * Values are read first and checked with expect.soft (`629a-stop/<phase>.json`).
  */
 
 import { test, expect } from '@playwright/test';
 import { execBridgeAvailable, EXEC_BRIDGE_SKIP, stackLogsSync, writeEvidence, Rmab } from '../../lib/harness';
-import { heldPids, holdAllMerges, stopHoldingMerges } from './216-merge-hold';
+import { heldPids, holdAllMerges, holdMergesOnRepeat, stopHoldingMerges } from './216-merge-hold';
 import { setConfig } from './library-delete-helpers';
 import { psql, seedBook, sqlStr } from './434-helpers';
 import {
@@ -46,7 +48,7 @@ const BOOKS = [1, 2, 3, 4].map((n) => ({ asin: `B0E2E629S${n}`, title: `E2E Stop
 const APP_LIMIT_SECONDS = 6;
 
 type Stop = {
-  cycle: number; stopIndex?: number; attempt?: number; valid?: boolean; invalidReasons?: string[];
+  cycle: number; stopIndex?: number; attempt?: number; valid?: boolean; invalidReasons?: string[]; repeatHook?: string;
   stopTime: number; appStopSeconds: number | null; containerStopSeconds: number | null;
   pgCheckpointSeconds: number | null; killToDieSeconds: number | null; stopSeconds: number;
   exitCode: number | null; health: string[]; healthySeconds: number | null;
@@ -112,6 +114,8 @@ test('#629a stop with imports running and waiting', async () => {
     const state = loadState();
     try {
       out.discarded = discarded;
+      // The harness ran stop-0's repeat hook right after the restart: the cut imports' reruns are held
+      out.repeatHook = discarded.at(-1)?.repeatHook ?? null;
       // A request cut twice is reset to awaiting_import: holdTwo queues it again
       const requeued = new Set<string>();
       out.held = await holdTwo(rmab, samples, state.requestIds, requeued).catch((e: Error) => e.message);
@@ -124,6 +128,7 @@ test('#629a stop with imports running and waiting', async () => {
       stopHoldingMerges(); // held merges stay stopped for the repeated stop
       save();
     }
+    expect.soft(out.repeatHook, 'merges held again by the repeat hook right after the restart').toBe('ran');
     expect(typeof out.held, 'stop 1 rearmed: two imports held').toBe('object');
     return;
   }
@@ -138,6 +143,7 @@ test('#629a stop with imports running and waiting', async () => {
       folders.forEach((f) => copyBook(src, f));
       BOOKS.forEach((b) => seedBook(b.asin, b.title));
       holdAllMerges(1_800);
+      holdMergesOnRepeat(1_800); // a discarded stop is repeated with both imports held again
       const res = await rmab.raw('POST', '/api/admin/bulk-import/execute', { imports: BOOKS.map((b, i) => ({ folderPath: folders[i], asin: b.asin })) });
       const body = await res.json().catch(() => ({}));
       const results: { asin: string; success: boolean; requestId?: string; error?: string }[] = body.results || [];
