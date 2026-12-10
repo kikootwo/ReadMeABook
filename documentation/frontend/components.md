@@ -260,6 +260,10 @@ interface UnifiedPaginationProps {
 - **Tests:** `tests/components/theme-variant.test.ts` compiles the real `globals.css` and checks choice x device for `dark:` and `:root`; `tests/lib/utils/theme.test.ts` (init script: missing/invalid/blocked storage, storage event); `tests/components/layout/ThemeSwitch.test.tsx`; e2e `e2e/specs/regressions/557-theme-switch.spec.ts` (colour-scheme emulation, reload, first parse, live change)
 - **Ignores the choice:** anything styled without `dark:` (hard-coded colours, inline styles, images) looks the same in every mode
 
+## Fixed Issues
+
+- **#671 Header user menu stayed open** (`src/components/layout/Header.tsx`): it closed only from its own items and the avatar button. Now, while open, a `mousedown` outside both the portaled menu (`dropdownRef`) and the avatar button's wrapper (`containerRef`, counted as inside so the button still toggles it shut) closes it; Escape closes it and focuses the avatar button. Listeners exist only while open. A theme pick inside the menu keeps it open. Tests: `tests/components/layout/Header.user-menu.test.tsx`; e2e `e2e/specs/regressions/671-header-user-menu.spec.ts`
+
 ## Responsive Breakpoints
 
 - Mobile: <768px (1 col)

@@ -14,7 +14,7 @@
  */
 
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
-import { evidencePath, execBridgeAvailable, EXEC_BRIDGE_SKIP, snap, writeEvidence } from '../../lib/harness';
+import { evidencePath, execBridgeAvailable, EXEC_BRIDGE_SKIP, snap, writeEvidence, settleAnimations } from '../../lib/harness';
 import { psql, sqlStr } from './library-delete-helpers';
 
 test.skip(!execBridgeAvailable(), EXEC_BRIDGE_SKIP);
@@ -65,8 +65,6 @@ async function session(browser: Browser, opts: { width: number; height: number; 
   return { ctx, page: await ctx.newPage() };
 }
 
-const settle = (page: Page) => page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
-
 /** The visible table row (sm and up) or mobile card for a user. */
 function userEntry(page: Page, name: string, mobile: boolean): Locator {
   return mobile
@@ -79,20 +77,20 @@ async function deleteFlow(page: Page, user: Seeded, mobile: boolean, tag: string
   const entry = userEntry(page, user.name, mobile);
   await expect(entry).toBeVisible({ timeout: 30_000 });
   await entry.scrollIntoViewIfNeeded();
-  await settle(page);
+  await settleAnimations(page);
   await snap(page, DIR, `${tag}-1-row`);
 
   await entry.getByRole('button', { name: 'Delete' }).click();
   const dialog = page.locator('div.fixed.inset-0.z-50', { has: page.getByRole('heading', { name: 'Delete User' }) });
   await expect(dialog).toBeVisible();
-  await settle(page);
+  await settleAnimations(page);
   await snap(page, DIR, `${tag}-2-confirm`);
   const confirmText = (await dialog.innerText()).trim();
 
   await dialog.getByRole('button', { name: 'Delete User' }).click();
   await expect(entry).toHaveCount(0, { timeout: 15_000 });
   await page.evaluate(() => window.scrollTo(0, 0));
-  await settle(page);
+  await settleAnimations(page);
   await snap(page, DIR, `${tag}-3-after`);
   return confirmText;
 }

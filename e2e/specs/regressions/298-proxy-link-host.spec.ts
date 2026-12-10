@@ -16,7 +16,7 @@
  */
 
 import { test, expect, type Page } from '@playwright/test';
-import { ctl, env, evidencePath, execBridgeAvailable, EXEC_BRIDGE_SKIP, fakeArr, keyLeaks, snap, stackLogsSync, waitFor, writeEvidence, Rmab, type Book, type Recorded } from '../../lib/harness';
+import { ctl, env, evidencePath, execBridgeAvailable, EXEC_BRIDGE_SKIP, fakeArr, keyLeaks, snap, stackLogsSync, waitFor, writeEvidence, Rmab, type Book, type Recorded, settleAnimations } from '../../lib/harness';
 import { psql, sqlStr } from './242-helpers';
 
 test.skip(!execBridgeAvailable(), EXEC_BRIDGE_SKIP);
@@ -42,7 +42,7 @@ const lastSeq = async () => (await fakeArr.requests()).reduce((max, r) => Math.m
 const rmabLogLines = () => stackLogsSync('rmab').split('\n').filter((l) => l.includes('Prowlarr published download links on'));
 
 async function settled(page: Page) {
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+  await settleAnimations(page);
 }
 
 test('#298 A: an interactive pick of a link published on the proxy address reaches the download client', async ({ page }) => {

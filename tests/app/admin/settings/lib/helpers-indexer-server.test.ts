@@ -13,7 +13,7 @@ const json = (body: unknown, ok = true, status = 200) => ({ ok, status, json: as
 const settingsWith = (prowlarr: Record<string, unknown>) =>
   ({ prowlarr: { url: 'http://hydra.invalid:5076', apiKey: '••••••••', serverType: 'prowlarr', ...prowlarr }, indexerOptions: { skipUnreleased: true } }) as unknown as Settings;
 const NO_INDEXERS = { indexerPlan: { saveIndexers: false, allowEmpty: false, saveFlags: false } };
-const UNCONFIRMED = 'Settings saved, but the server did not answer, so its type was not checked. Test the connection, then save again.';
+const UNCONFIRMED = 'Settings saved, but the server did not answer, so its type was not checked. On the Indexers tab, test the connection, then save again.';
 
 const putBody = () => JSON.parse(String((fetchWithAuthMock.mock.calls[0][1] as RequestInit).body));
 

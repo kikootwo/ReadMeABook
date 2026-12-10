@@ -14,7 +14,7 @@
  */
 
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
-import { env, evidencePath, execBridgeAvailable, EXEC_BRIDGE_SKIP, Rmab, snap, writeEvidence } from '../../lib/harness';
+import { env, evidencePath, execBridgeAvailable, EXEC_BRIDGE_SKIP, Rmab, snap, writeEvidence, settleAnimations } from '../../lib/harness';
 import { psql, sqlStr } from './242-helpers';
 
 test.skip(!execBridgeAvailable(), EXEC_BRIDGE_SKIP);
@@ -52,8 +52,6 @@ async function session(browser: Browser, opts: { width: number; height: number; 
   return { ctx, page: await ctx.newPage() };
 }
 
-const settle = (page: Page) => page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
-
 function userEntry(page: Page, name: string, mobile: boolean): Locator {
   return mobile
     ? page.locator('div.space-y-3.sm\\:hidden > div', { hasText: name })
@@ -72,20 +70,20 @@ async function addFlow(page: Page, tag: string, mobile: boolean, username: strin
   await page.goto('/admin/users');
   const button = page.getByRole('button', { name: 'Add User' });
   await expect(button).toBeVisible({ timeout: 30_000 });
-  await settle(page);
+  await settleAnimations(page);
   await snap(page, DIR, `${tag}-1-page`);
 
   await button.click();
   const dialog = page.getByRole('dialog', { name: 'Add User' });
   await expect(dialog).toBeVisible();
-  await settle(page);
+  await settleAnimations(page);
   await snap(page, DIR, `${tag}-2-dialog`);
 
   await fill(dialog, bad.username, password, bad.confirm);
   await dialog.getByRole('button', { name: 'Add User' }).click();
   const errorText = dialog.locator('p.text-red-600');
   await expect(errorText).toBeVisible({ timeout: 15_000 });
-  await settle(page);
+  await settleAnimations(page);
   await snap(page, DIR, `${tag}-3-error`);
   const error = (await errorText.innerText()).trim();
 
@@ -97,7 +95,7 @@ async function addFlow(page: Page, tag: string, mobile: boolean, username: strin
   const entry = userEntry(page, username.toLowerCase(), mobile);
   await expect(entry).toBeVisible({ timeout: 15_000 });
   await entry.scrollIntoViewIfNeeded();
-  await settle(page);
+  await settleAnimations(page);
   await snap(page, DIR, `${tag}-4-after`);
 
   return { headerButton: true, error, toast: (await toast.innerText()).trim(), listed: await entry.isVisible() };
@@ -110,7 +108,7 @@ async function narrowHeader(page: Page, width: number): Promise<Narrow> {
   await page.goto('/admin/users');
   const button = page.getByRole('button', { name: 'Add User' });
   await expect(button).toBeVisible({ timeout: 30_000 });
-  await settle(page);
+  await settleAnimations(page);
   if (width === 320) await snap(page, DIR, '320-dark-1-page');
   return button.evaluate((el) => {
     const row = el.parentElement as HTMLElement;
@@ -170,7 +168,7 @@ test('77: an admin adds local users from the Users page and the new user signs i
       await page.locator('#admin-password').fill(first.password);
       await page.getByRole('button', { name: /^Login$/ }).click();
       await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 30_000 });
-      await settle(page);
+      await settleAnimations(page);
       await snap(page, DIR, '1280-light-5-signed-in');
       const me = await page.evaluate(async () => {
         const token = localStorage.getItem('accessToken');

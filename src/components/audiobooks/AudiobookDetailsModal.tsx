@@ -331,6 +331,44 @@ export function AudiobookDetailsModal({
 
   if (!isOpen || !mounted) return null;
 
+  // Status badge: no In Your Library while the caller has no access (libraryAccess set)
+  const showStatusBadge = status.type !== 'none' && !(status.type === 'available' && libraryAccess);
+  // Issue Reported badge: not while the caller has no access (libraryAccess set)
+  const showIssueBadge = isAvailable && hasReportedIssue && !libraryAccess;
+
+  const statusBadge = (
+    <span className={`
+      inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium
+      ${status.type === 'available' ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400' : ''}
+      ${status.type === 'downloaded' ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400' : ''}
+      ${status.type === 'processing' ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400' : ''}
+      ${status.type === 'pending' ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400' : ''}
+      ${status.type === 'denied' ? 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400' : ''}
+    `}>
+      {status.type === 'available' && (
+        <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+          <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
+        </svg>
+      )}
+      {status.type === 'processing' && (
+        <svg className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
+          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" />
+          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+        </svg>
+      )}
+      {status.label}
+    </span>
+  );
+
+  const issueBadge = (
+    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400">
+      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 21v-4m0 0V5a2 2 0 012-2h6.5l1 1H21l-3 6 3 6h-8.5l-1-1H5a2 2 0 00-2 2zm9-13.5V9" />
+      </svg>
+      Issue Reported
+    </span>
+  );
+
   const modalContent = (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
@@ -483,43 +521,17 @@ export function AudiobookDetailsModal({
                   )}
                   <RequestedEditionLine requested={audiobook} requestedAsin={asin} libraryAsin={library.libraryAsin} libraryShown={!!library.libraryBook} />
 
-                  {/* Status Badge: no In Your Library while the caller has no access (libraryAccess set) */}
-                  {status.type !== 'none' && !(status.type === 'available' && libraryAccess) && (
-                    <div className="mt-4 inline-flex">
-                      <span className={`
-                        inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium
-                        ${status.type === 'available' ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400' : ''}
-                        ${status.type === 'downloaded' ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400' : ''}
-                        ${status.type === 'processing' ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400' : ''}
-                        ${status.type === 'pending' ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400' : ''}
-                        ${status.type === 'denied' ? 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400' : ''}
-                      `}>
-                        {status.type === 'available' && (
-                          <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                            <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
-                          </svg>
-                        )}
-                        {status.type === 'processing' && (
-                          <svg className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
-                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" />
-                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                          </svg>
-                        )}
-                        {status.label}
-                      </span>
+                  {/* Status and Issue Reported badges: both → one wrapping row with the house badge gap (#662); one alone keeps its own block */}
+                  {showStatusBadge && showIssueBadge ? (
+                    <div data-testid="details-badges" className="mt-4 flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                      {statusBadge}
+                      {issueBadge}
                     </div>
-                  )}
-
-                  {/* Issue Reported Badge: not while the caller has no access (libraryAccess set) */}
-                  {isAvailable && hasReportedIssue && !libraryAccess && (
-                    <div className="mt-2 inline-flex">
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400">
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 21v-4m0 0V5a2 2 0 012-2h6.5l1 1H21l-3 6 3 6h-8.5l-1-1H5a2 2 0 00-2 2zm9-13.5V9" />
-                        </svg>
-                        Issue Reported
-                      </span>
-                    </div>
+                  ) : (
+                    <>
+                      {showStatusBadge && <div className="mt-4 inline-flex">{statusBadge}</div>}
+                      {showIssueBadge && <div className="mt-2 inline-flex">{issueBadge}</div>}
+                    </>
                   )}
 
                   {/* Report Issue Button - inline with metadata, not in action bar; not while the caller has no access */}
