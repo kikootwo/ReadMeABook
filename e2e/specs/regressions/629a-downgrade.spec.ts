@@ -94,6 +94,11 @@ const progressOf = (id: string) => Number(psql(`select progress from requests wh
 const statuses = (books: Record<Key, Seeded>) => Object.fromEntries(KEYS.map((k) => [k, requestStatus(books[k].requestId)])) as Record<Key, string>;
 const library = () => Object.fromEntries(KEYS.map((k) => [k, libraryCopies(BOOKS[k].asin)])) as Record<Key, LibraryCopy[]>;
 const lastRun = (type: string) => psql(`select coalesce(last_run::text, '') from scheduled_jobs where type = ${sqlStr(type)} limit 1`);
+/** On 1.3.0: every request's status and progress, and every jobs row of the five requests (C's re-import included). */
+const onRelease = () => ({
+  requests: psql(`select json_agg(json_build_object('id', id, 'status', status, 'progress', progress, 'deleted', deleted_at is not null) order by created_at)::text from requests where audiobook_id in (select id from audiobooks where audible_asin like 'B0E2E629D%')`),
+  jobs: psql(`select json_agg(json_build_object('id', id, 'request', request_id, 'type', type, 'status', status, 'bullJobId', bull_job_id) order by created_at)::text from jobs where request_id in (select r.id from requests r join audiobooks a on a.id = r.audiobook_id where a.audible_asin like 'B0E2E629D%')`),
+});
 /** The newest import row of a request, or undefined. */
 const newestRow = (requestId: string): OrganizeRow | undefined => organizeRows(`request_id = ${sqlStr(requestId)}`).at(-1);
 /** A saved phase log ('' when run.mjs did not write it). */
@@ -196,7 +201,7 @@ test('629a downgrade: imports waiting on audiobook-organize across 1.3.0 and bac
         requestId: ids('d'), downloadHistoryId: state.dHistoryId, downloadClientId: state.dHash, downloadClient: 'qbittorrent',
       }, { ...APP_JOB_OPTS, priority: 5 });
       out.dQueued = await poll(() => newestRow(ids('d')), 120_000);
-      // E: queued by the scheduled retry (priority 9)
+      // E: queued by the scheduled retry
       await rmab.triggerScheduledJob('retry_failed_imports');
       out.eQueued = await poll(() => newestRow(ids('e')), 120_000);
       out.settled = await sampleUntil(samples, rowsWhere, (s) => s.active === 2 && s.waiting === 3, { timeoutMs: 60_000, what: '2 active and 3 waiting' })
@@ -236,7 +241,7 @@ test('629a downgrade: imports waiting on audiobook-organize across 1.3.0 and bac
     try {
       out.countsBefore = counts();
       await sleep(90_000);
-      out.after90s = { statuses: statuses(books), dProgress: progressOf(ids('d')), openJobs: openOrganizeJobs(), library: library() };
+      out.after90s = { statuses: statuses(books), dProgress: progressOf(ids('d')), openJobs: openOrganizeJobs(), library: library(), onRelease: onRelease() };
       save();
 
       // What a user sees while a book waits on 1.3.0
@@ -265,7 +270,7 @@ test('629a downgrade: imports waiting on audiobook-organize across 1.3.0 and bac
       const c2 = String(reBody.requestId || '');
       out.c2Delivered = c2 ? await waitDelivered([c2], 5 * 60_000) : {};
       if (c2) saveState({ ...state, c2RequestId: c2 });
-      out.end = { statuses: statuses(books), openJobs: openOrganizeJobs(), library: library() };
+      out.end = { statuses: statuses(books), openJobs: openOrganizeJobs(), library: library(), onRelease: onRelease() };
       out.countsAfter = counts();
     } finally {
       save();
