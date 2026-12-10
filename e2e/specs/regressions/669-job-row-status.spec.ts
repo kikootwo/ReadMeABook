@@ -40,7 +40,7 @@ test.skip(!execBridgeAvailable(), EXEC_BRIDGE_SKIP);
 test.describe.configure({ mode: 'default' });
 
 /** Fast jobs queued through the app at once (at least 20; raise it if a run without the fix leaves no row pending). */
-const FAST_JOBS = 24;
+const FAST_JOBS = 90;
 /** Fast jobs whose Bull id write the spec holds back (step 2). */
 const REPLAY_JOBS = 3;
 /** How long a row may take to show what Bull already reports (the app writes it after the event). */
@@ -58,7 +58,7 @@ test.afterAll(() => {
 
 const countBy = (values: string[]) =>
   values.reduce<Record<string, number>>((acc, v) => ({ ...acc, [v]: (acc[v] ?? 0) + 1 }), {});
-/** "3 pending, 1 active of 24" (rows not `completed`), or "none of 24". */
+/** "3 pending, 1 active of 90" (rows not `completed`), or "none of 90". */
 function leftOver(rows: JobRow[]): string {
   const left = countBy(rows.filter((r) => r.status !== 'completed').map((r) => r.status));
   const parts = Object.entries(left).map(([s, n]) => `${n} ${s}`);
