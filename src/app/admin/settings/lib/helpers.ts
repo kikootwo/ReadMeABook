@@ -99,11 +99,14 @@ const saveIndexerServer = async (prowlarr: ProwlarrSettings): Promise<IndexerSer
 
 /**
  * Settings as saved after an indexer server save: the stored type, and `redetect` only while
- * the server could not confirm the type (the next save asks again)
+ * the server could not confirm the type (the next save asks again). `sentRedetect` false with
+ * `redetect` set: a test that ended while the save ran found the type other than the one shown
+ * then, so the re-check stays while that type is not the one now stored.
  */
-export const withSavedServerType = (settings: Settings, saved: IndexerServerSaved): Settings => {
+export const withSavedServerType = (settings: Settings, saved: IndexerServerSaved, sentRedetect = settings.prowlarr.redetect === true): Settings => {
   const { redetect, ...prowlarr } = settings.prowlarr;
-  const keepRedetect = redetect === true && !saved.serverTypeConfirmed;
+  const foundByLaterTest = (prowlarr.serverType ?? 'prowlarr') === 'newznab' ? 'prowlarr' : 'newznab';
+  const keepRedetect = redetect === true && (sentRedetect ? !saved.serverTypeConfirmed : foundByLaterTest !== saved.serverType);
   return { ...settings, prowlarr: { ...prowlarr, serverType: saved.serverType, ...(keepRedetect ? { redetect: true } : {}) } };
 };
 
