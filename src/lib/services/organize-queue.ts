@@ -109,6 +109,7 @@ export async function forwardLegacyOrganizeJob(
   const newId = rowId ? organizeBullJobId(rowId) : `${ORGANIZE_ID_PREFIX}legacy-${job.id}`;
 
   // Without a row id there is nothing to re-point (an undefined id would be "no filter")
+  let repointedNow = false;
   if (rowId) {
     const row = await prisma.job.findUnique({ where: { id: rowId }, select: { bullJobId: true, status: true } });
     if (row?.bullJobId === newId && FINISHED_ROW_STATUSES.includes(row.status)) {
@@ -116,10 +117,11 @@ export async function forwardLegacyOrganizeJob(
       return { forwardedTo: newId };
     }
     // A bare `not` skips NULL: the row whose post-add id write failed would stay pending forever
-    await prisma.job.updateMany({
+    const { count } = await prisma.job.updateMany({
       where: { id: rowId, OR: [{ bullJobId: null }, { bullJobId: { not: newId } }] },
       data: { bullJobId: newId, status: 'pending' },
     });
+    repointedNow = count === 1;
   }
 
   try {
@@ -129,8 +131,9 @@ export async function forwardLegacyOrganizeJob(
       attempts: Math.max(1, (job.opts?.attempts ?? 3) - (job.attemptsMade ?? 0)),
     });
   } catch (addError) {
-    // Point the row back at the legacy id, so the main queue's failed handler still finds it
-    if (rowId) {
+    // Point the row back at the legacy id, so the main queue's failed handler still finds it. Only when
+    // this run re-pointed it: a row an earlier run forwarded belongs to that live import, so it stays
+    if (rowId && repointedNow) {
       try {
         await prisma.job.updateMany({ where: { id: rowId, bullJobId: newId }, data: { bullJobId: String(job.id) } });
       } catch (restoreError) {

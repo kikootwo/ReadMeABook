@@ -196,6 +196,20 @@ describe('import queue (#629)', () => {
     await expect(forward(legacyJob())).rejects.toThrow('Redis connection lost');
   });
 
+  it('a rerun whose add fails leaves a row an earlier run already forwarded alone (it belongs to the live import) and the error propagates', async () => {
+    const forward = await forwarder();
+    // An earlier run re-pointed the row and its add went through: this run's re-point changes nothing
+    prismaMock.job.findUnique.mockResolvedValue({ bullJobId: 'organize-row-1', status: 'processing' });
+    prismaMock.job.updateMany.mockResolvedValue({ count: 0 });
+    organizeQueueMock.add.mockRejectedValueOnce(new Error('Redis connection lost'));
+
+    await expect(forward(legacyJob())).rejects.toThrow('Redis connection lost');
+
+    expect(prismaMock.job.updateMany.mock.calls.map(([args]) => args)).toEqual([
+      { where: { id: 'row-1', OR: [{ bullJobId: null }, { bullJobId: { not: 'organize-row-1' } }] }, data: { bullJobId: 'organize-row-1', status: 'pending' } },
+    ]);
+  });
+
   it('the re-point matches a row whose bull id is NULL', async () => {
     const forward = await forwarder();
     prismaMock.job.findUnique.mockResolvedValue({ bullJobId: null, status: 'pending' });
