@@ -19,7 +19,7 @@
  */
 
 import { test, expect, type Browser, type Page } from '@playwright/test';
-import { ctl, env, evidencePath, execBridgeAvailable, EXEC_BRIDGE_SKIP, fakeArr, keyLeaks, stackLogsSync, waitFor, writeEvidence, Rmab, type Book, type Recorded } from '../../lib/harness';
+import { ctl, env, evidencePath, execBridgeAvailable, EXEC_BRIDGE_SKIP, fakeArr, keyLeaks, stackLogsSync, waitFor, writeEvidence, Rmab, type Book, type Recorded, settleAnimations } from '../../lib/harness';
 import { psql, sqlStr } from './242-helpers';
 
 test.skip(!execBridgeAvailable(), EXEC_BRIDGE_SKIP);
@@ -66,7 +66,7 @@ async function settledIndexersTab(page: Page) {
   await expect(page.getByRole('heading', { name: 'Indexer Configuration' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(/Configured Indexers \(\d+\)/)).toBeVisible();
   await page.waitForTimeout(800);
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+  await settleAnimations(page);
 }
 
 const VIEWS = [{ width: 1280, height: 900, scheme: 'light' as const, tag: '1280-light' }, { width: 375, height: 812, scheme: 'dark' as const, tag: '375-dark' }];

@@ -13,7 +13,7 @@
  */
 
 import { test, expect, type Browser, type Page } from '@playwright/test';
-import { evidencePath, execBridgeAvailable, EXEC_BRIDGE_SKIP, fakeArr, snap, writeEvidence } from '../../lib/harness';
+import { evidencePath, execBridgeAvailable, EXEC_BRIDGE_SKIP, fakeArr, snap, writeEvidence, settleAnimations } from '../../lib/harness';
 import { psql, sqlStr, adminUserId } from './library-delete-helpers';
 
 test.skip(!execBridgeAvailable(), EXEC_BRIDGE_SKIP);
@@ -45,8 +45,6 @@ async function session(browser: Browser, opts: { width: number; height: number; 
   return { ctx, page: await ctx.newPage() };
 }
 
-const settle = (page: Page) => page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
-
 /** Approve from the dashboard card; snap the toast, then the Recent Requests row. */
 async function approveFromCard(page: Page, title: string, shot: string) {
   await page.goto('/admin');
@@ -56,7 +54,7 @@ async function approveFromCard(page: Page, title: string, shot: string) {
   const toast = page.locator('div.fixed.top-4.right-4 > div').first();
   await expect(toast).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 0));
-  await settle(page);
+  await settleAnimations(page);
   const toastText = (await toast.innerText()).trim();
   await snap(page, DIR, `toast-${shot}`);
 
@@ -64,7 +62,7 @@ async function approveFromCard(page: Page, title: string, shot: string) {
   await expect(row).toBeVisible({ timeout: 30_000 });
   await expect(row).toContainText(/Awaiting Release|Pending|Searching|Awaiting Search/, { timeout: 15_000 });
   await row.scrollIntoViewIfNeeded();
-  await settle(page);
+  await settleAnimations(page);
   const rowText = (await row.innerText()).replace(/\s+/g, ' ').trim();
   await snap(page, DIR, `row-${shot}`);
   return { toastText, rowText };

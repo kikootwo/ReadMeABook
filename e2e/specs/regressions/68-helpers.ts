@@ -4,7 +4,7 @@
  */
 
 import { expect, type Browser, type Page } from '@playwright/test';
-import { Abs, authState, ctl, env, evidencePath, fakeArr, Rmab, urls, waitFor, type Book } from '../../lib/harness';
+import { Abs, authState, ctl, env, evidencePath, fakeArr, Rmab, urls, waitFor, type Book, settleAnimations } from '../../lib/harness';
 import { asApp, markJobs, psql, q, sh, sqlStr, waitOrganized } from './242-helpers';
 
 export const SHOTS = '68';
@@ -149,7 +149,7 @@ export async function openPaths(page: Page) {
 
 /** Full-height capture (sticky header stays on top) after transitions settle. */
 export async function fullShot(page: Page, name: string) {
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+  await settleAnimations(page);
   const size = page.viewportSize()!;
   const height = await page.evaluate(() => document.documentElement.scrollHeight);
   await page.setViewportSize({ width: size.width, height: Math.max(size.height, height) });

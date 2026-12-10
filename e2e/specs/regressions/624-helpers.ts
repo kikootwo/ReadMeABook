@@ -8,6 +8,7 @@ import { Abs, env, evidencePath, fakeArr, Rmab, urls, waitFor, type Book, type R
 import { psql, sqlStr } from './242-helpers';
 import { absItemFor, importGenerated, itemTags, requestStatus, runJob, waitSettled } from './232-tag-helpers';
 import { contextFor, viewer, type Viewer } from './177-library-page-helpers';
+import { setExplicitMark } from './542-setting-leg';
 
 export const POPULAR = '__popular__';
 
@@ -168,6 +169,39 @@ export async function rowMenu(page: Page, row: Locator) {
   const menu = page.getByRole('menu').first();
   await expect(menu).toBeVisible();
   return { menu, items: (await menu.locator('button').allInnerTexts()).map((t) => t.trim()).filter(Boolean) };
+}
+
+/**
+ * Row menus in the admin requests table (1280 light, shots) with the Explicit mark setting on, which
+ * adds Mark explicit to an ordinary audiobook request: k's granted access request owned by
+ * `owners.granted` and k's ordinary available request owned by `owners.ordinary`. The setting is put
+ * back as it was. `flag` is the page's own providers answer, so the menus were read after it arrived.
+ */
+export async function grantedRowMenus(browser: Browser, admin: Rmab, k: Book, owners: { granted: string; ordinary: string }, dir: string) {
+  const wasOn = (await admin.get<{ audiobookshelf: { explicitMarkEnabled?: boolean } }>('/api/admin/settings')).audiobookshelf.explicitMarkEnabled === true;
+  await setExplicitMark(admin, true);
+  const out: { flag: unknown; granted: string[]; ordinary: string[] } = { flag: null, granted: [], ordinary: [] };
+  try {
+    const { ctx, page } = await pageFor(browser, await adminViewer(), k, 1280, 900, false);
+    const flag = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/auth/providers', { timeout: 60_000 })
+      .then((r) => r.json()).then((b: { explicitMarkEnabled?: unknown }) => b.explicitMarkEnabled).catch((e: Error) => e.message.split('\n')[0]);
+    await page.goto('/admin?pageSize=100');
+    out.flag = await flag;
+    for (const key of ['granted', 'ordinary'] as const) {
+      const row = page.locator('tr', { hasText: owners[key] }).filter({ hasText: k.title }).first();
+      await expect(row).toBeVisible({ timeout: 30_000 });
+      await row.scrollIntoViewIfNeeded();
+      out[key] = (await rowMenu(page, row)).items;
+      await shot(page, dir, `row-menu-${key}-1280-light`);
+      // No Escape, and the toggle reopens it (its mousedown closes the portaled menu, its click opens it): a mousedown outside closes it
+      await page.evaluate(() => document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })));
+      await expect(page.getByRole('menu')).toHaveCount(0);
+    }
+    await ctx.close();
+  } finally {
+    await setExplicitMark(admin, wasOn);
+  }
+  return out;
 }
 
 /** Tags on K's ABS item, `req:` only. */
