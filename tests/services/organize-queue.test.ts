@@ -351,7 +351,7 @@ describe('import queue (#629)', () => {
       };
       return job;
     }
-    const runArg = (call = 0) => processOrganizeFiles.mock.calls[call][1] as { claimedBefore: boolean; markClaimed: () => Promise<void> };
+    const runArg = (call = 0) => processOrganizeFiles.mock.calls[call][1] as { claimedBefore: boolean; markClaimed: () => Promise<void>; markDelivered: () => Promise<void> };
     beforeEach(() => {
       processOrganizeFiles.mockResolvedValue({ success: true });
     });
@@ -369,6 +369,12 @@ describe('import queue (#629)', () => {
       // Killed, left active at a stop, or retried by Bull: the same job, with the data it saved
       await handler(job);
       expect(runArg(1).claimedBefore).toBe(true);
+
+      // Delivered: the mark is cleared, so a later run of the job keeps the completed-status test
+      await runArg(1).markDelivered();
+      expect(job.data).toEqual({ ...legacyData, jobId: 'row-organize-r', requestId: 'req-9', importClaimed: false });
+      await handler(job);
+      expect(runArg(2).claimedBefore).toBe(false);
     });
 
     it('a job that carries no mark (a second import, or a job queued by 1.3.0) is not a rerun', async () => {
@@ -395,10 +401,12 @@ describe('import queue (#629)', () => {
       await handler(job);
       expect(runArg(1).claimedBefore).toBe(false);
 
+      // The first copy delivers the request (clearing the mark) and ends: a replay that starts now is no rerun either
+      await runArg(0).markDelivered();
       settle({ success: true });
       await first;
       await handler(job);
-      expect(runArg(2).claimedBefore).toBe(true);
+      expect(runArg(2).claimedBefore).toBe(false);
     });
   });
 

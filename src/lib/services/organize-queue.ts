@@ -42,7 +42,7 @@ export interface OrganizeFilesPayload extends JobPayload {
   cleanupSource?: boolean; // If true, delete source files after successful import
   selectedFiles?: string[]; // If set, only import these specific files from downloadPath
   downloadHistoryId?: string; // Set only for downloads RMAB completed; gates download cleanup (absent for manual/bulk import)
-  importClaimed?: boolean; // Written into the Bull job's data by its first run once it claimed the request (#679); never set by a door
+  importClaimed?: boolean; // Bull job data only (#679): true once its first run claimed the request, false again once it delivered it; never set by a door
 }
 
 const ORGANIZE_ID_PREFIX = 'organize-';
@@ -234,6 +234,7 @@ export async function runImportJob(job: BullJob<OrganizeFilesPayload>): Promise<
     return await processOrganizeFiles(job.data, {
       claimedBefore,
       markClaimed: () => job.update({ ...job.data, importClaimed: true }),
+      markDelivered: () => job.update({ ...job.data, importClaimed: false }),
     });
   } finally {
     if (requestId) releaseImportRun(requestId, bullJobId);

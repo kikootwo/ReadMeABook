@@ -159,4 +159,45 @@ describe('processOrganizeFiles: an import run again after it was interrupted (#6
     );
     warn.mockRestore();
   });
+  it.each([false, true])('a run (claimedBefore %s) clears the mark right after the request is set downloaded, before the post-import steps', async (claimedBefore) => {
+    requestRow({ status: claimedBefore ? 'available' : 'awaiting_import', deletedAt: null });
+    const seen: { downloadedWritten?: boolean; ebookStepStarted?: boolean } = {};
+    const markDelivered = vi.fn(async () => {
+      seen.downloadedWritten = prismaMock.request.update.mock.calls.some(([arg]: [{ data: { status?: string } }]) => arg.data.status === 'downloaded');
+      seen.ebookStepStarted = configMock.get.mock.calls.some(([key]: [string]) => key === 'ebook_auto_grab_enabled');
+    });
+
+    const { processOrganizeFiles } = await import('@/lib/processors/organize-files.processor');
+    const result = await processOrganizeFiles(job, { claimedBefore, markClaimed: vi.fn().mockResolvedValue(undefined), markDelivered });
+
+    expect(result).toMatchObject({ success: true, message: 'Files organized successfully' });
+    expect(markDelivered).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual({ downloadedWritten: true, ebookStepStarted: false });
+    expect(configMock.get).toHaveBeenCalledWith('ebook_auto_grab_enabled');
+  });
+
+  it('a failed import never clears the mark (its rerun imports)', async () => {
+    requestRow({ status: 'awaiting_import', deletedAt: null });
+    organizerMock.organize.mockResolvedValue({ success: false, errors: ['disk full'], audioFiles: [] });
+    const markDelivered = vi.fn().mockResolvedValue(undefined);
+
+    const { processOrganizeFiles } = await import('@/lib/processors/organize-files.processor');
+    await processOrganizeFiles(job, { claimedBefore: false, markClaimed: vi.fn().mockResolvedValue(undefined), markDelivered }).catch(() => undefined);
+
+    expect(markDelivered).not.toHaveBeenCalled();
+  });
+
+  it('a mark that cannot be cleared after delivery logs a warning and the import still succeeds', async () => {
+    const { RMABLogger } = await import('@/lib/utils/logger');
+    const warn = vi.spyOn(RMABLogger.prototype, 'warn');
+    requestRow({ status: 'awaiting_import', deletedAt: null });
+    const markDelivered = vi.fn().mockRejectedValue(new Error('Connection is closed.'));
+
+    const { processOrganizeFiles } = await import('@/lib/processors/organize-files.processor');
+    const result = await processOrganizeFiles(job, { claimedBefore: false, markClaimed: vi.fn().mockResolvedValue(undefined), markDelivered });
+
+    expect(result).toMatchObject({ success: true, message: 'Files organized successfully' });
+    expect(warn).toHaveBeenCalledWith('Could not record in job job-i that request req-i is delivered (Connection is closed.); a rerun of this job would import it again');
+    warn.mockRestore();
+  });
 });

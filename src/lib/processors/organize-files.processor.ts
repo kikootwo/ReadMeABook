@@ -45,6 +45,18 @@ export interface ImportRun {
   claimedBefore?: boolean;
   /** Record in the job's own data that it has claimed its request (kept across a kill, a stall rerun and a Bull retry) */
   markClaimed?: () => Promise<void>;
+  /** Clear that record once the request is delivered: a later run of the job keeps the completed-status test */
+  markDelivered?: () => Promise<void>;
+}
+
+/** Clear the job's claim record after delivery; a failed write only warns, the import is done */
+async function recordDelivered(run: ImportRun, requestId: string, jobId: string | undefined, logger: RMABLogger): Promise<void> {
+  if (!run.markDelivered) return;
+  try {
+    await run.markDelivered();
+  } catch (markError) {
+    logger.warn(`Could not record in job ${jobId} that request ${requestId} is delivered (${markError instanceof Error ? markError.message : String(markError)}); a rerun of this job would import it again`);
+  }
 }
 
 /**
@@ -374,6 +386,9 @@ export async function processOrganizeFiles(payload: OrganizeFilesPayload, run: I
         updatedAt: new Date(),
       },
     });
+    // Delivered: a later run of this job (a kill in the steps below, a stall replay that starts after
+    // this copy finished) is refused as "already imported" instead of importing again (#679)
+    await recordDelivered(run, requestId, jobId, logger);
 
     // Discord cards show "Downloaded" (bot running only; background, never awaited)
     refreshDiscordRequestCards(requestId);
