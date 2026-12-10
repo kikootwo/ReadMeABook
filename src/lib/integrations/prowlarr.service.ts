@@ -351,10 +351,9 @@ export class ProwlarrService {
 
   /**
    * Get list of configured indexers. A redirect off the configured server sends nothing more and
-   * counts as "answered, not Prowlarr". `sameServerOnly` (detection and Test) is now how every
-   * request follows redirects (`getOnServer`); kept so callers need no change.
+   * counts as "answered, not Prowlarr". Every request follows redirects this way (`getOnServer`).
    */
-  async getIndexers(options: { timeout?: number; sameServerOnly?: boolean } = {}): Promise<Indexer[]> {
+  async getIndexers(options: { timeout?: number } = {}): Promise<Indexer[]> {
     if (this.newznab) return this.newznab.listIndexers();
     let data: unknown;
     try {

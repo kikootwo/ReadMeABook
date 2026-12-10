@@ -60,12 +60,6 @@ const CASES: Case[] = [
     failed: (run) => expect(run).rejects.toBeInstanceOf(ProwlarrIndexerListError),
   },
   {
-    name: 'indexer list (detection and Test)', path: '/indexer', data: [{ id: 1, name: 'A' }],
-    run: (s) => s.getIndexers({ sameServerOnly: true }),
-    ok: (outcome) => expect(outcome).toEqual([{ id: 1, name: 'A' }]),
-    failed: (run) => expect(run).rejects.toBeInstanceOf(ProwlarrIndexerListError),
-  },
-  {
     name: 'health', path: '/health', data: [],
     run: (s) => s.testConnection(),
     ok: (outcome) => expect(outcome).toBe(true),
@@ -153,6 +147,7 @@ describe('Prowlarr API requests: redirects', () => {
 describe('Prowlarr RSS request (key in the query): redirects', () => {
   beforeEach(() => {
     axiosMock.get.mockReset();
+    logged.length = 0;
   });
 
   it('does not follow a redirect to another host', async () => {
@@ -171,5 +166,21 @@ describe('Prowlarr RSS request (key in the query): redirects', () => {
     expect(secondUrl).toBe(moved);
     expect(second).toMatchObject({ maxRedirects: 0, responseType: 'text' });
     expect(second.params).toBeUndefined();
+  });
+
+  it('after a same-server redirect that keeps the query, sends nothing to another host and logs neither the key nor a query', async () => {
+    const moved = `https://prowlarr.test/1/api?apikey=${KEY}&t=search&cat=3030`;
+    axiosMock.get
+      .mockRejectedValueOnce(redirect(301, moved))
+      .mockRejectedValueOnce(redirect(302, `http://other.test/1/api?apikey=${KEY}&t=search&cat=3030`))
+      .mockResolvedValue({ data: '<rss><channel></channel></rss>' });
+    await expect(new ProwlarrService(BASE, KEY).getRssFeed(1)).rejects.toThrow('Failed to get RSS feed');
+    expect(axiosMock.get.mock.calls.map(([url]) => url)).toEqual([`${BASE}/1/api`, moved]);
+    expect(logged.some((line) => line.includes('other.test'))).toBe(true);
+    const text = logged.join('\n');
+    expect(text).not.toContain(KEY);
+    expect(text).not.toContain('apikey');
+    expect(text).not.toContain('t=search');
+    expect(text).not.toContain('?');
   });
 });

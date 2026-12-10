@@ -40,7 +40,7 @@ export async function testIndexerServer(
 ): Promise<IndexerServerTestResult> {
   let prowlarrError: unknown;
   try {
-    const indexers = await new ProwlarrService(url, apiKey).getIndexers({ timeout: options.prowlarrTimeout, sameServerOnly: true });
+    const indexers = await new ProwlarrService(url, apiKey).getIndexers({ timeout: options.prowlarrTimeout });
     return { serverType: 'prowlarr', indexers };
   } catch (error) {
     prowlarrError = error;
