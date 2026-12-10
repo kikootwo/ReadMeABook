@@ -92,10 +92,12 @@ describe('GET /api/requests/[id]/download (on the wire)', () => {
     });
   });
 
-  it('sends Content-Length equal to the file size to a client that accepts gzip, with no Transfer-Encoding or Content-Encoding', async () => {
+  // Compression lives in Next's router server, not in apiResolver: the e2e download-wire spec (W1)
+  // checks a gzip client against the real server
+  it('writes Content-Length equal to the file size, with no Transfer-Encoding or Content-Encoding', async () => {
     givenRequest(bigDir);
 
-    const response = await api.rawRequest('GET', urlFor(linkFor()), { 'Accept-Encoding': 'gzip, deflate, br' });
+    const response = await api.rawRequest('GET', urlFor(linkFor()));
 
     expect(response.status).toBe(200);
     expect(rawHeader(response, 'content-length')).toBe(String(BIG.length));
@@ -173,7 +175,9 @@ describe('GET /api/requests/[id]/download (on the wire)', () => {
       expect(await second.json()).toEqual({ error: 'Unauthorized', message: 'Invalid or expired download token' });
     });
 
-    it('takes the request id from the path, not from an id query parameter', async () => {
+    // The path id over an id query value is Next's merge, copied by the test helper; the e2e
+    // download-wire spec (W6) checks it against real Next. Here: the route reads req.query.id
+    it('reads the request id from req.query.id, and the token is refused for any other id', async () => {
       const served = await api.callRoute('GET', `/api/requests/req-1/download?token=${linkFor('req-1')}&id=req-2`);
       expect(served.status).toBe(200);
       await served.arrayBuffer();
@@ -258,7 +262,7 @@ describe('GET /api/requests/[id]/download (on the wire)', () => {
 
       expect(response.status).toBe(200);
       // Next writes "API response for <req.url> exceeds 4MB. API Routes are meant to respond quickly..."
-      const leaks = output.filter((line) => /exceeds 4s?MB/.test(line) && line.includes(`token=${token}`));
+      const leaks = output.filter((line) => /exceeds 4 ?MB/.test(line) && line.includes(`token=${token}`));
       expect(leaks).toHaveLength(1);
     });
   });

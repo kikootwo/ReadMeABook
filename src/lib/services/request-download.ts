@@ -39,6 +39,8 @@ export interface DownloadRefusal {
 /** A download that passed every check: its headers (lowercase names), and how to open its body */
 export interface PreparedDownload {
   headers: Record<string, string>;
+  /** One file: the byte count sent as Content-Length (the body is read up to it). A zip: null */
+  size: number | null;
   openBody: () => Readable;
 }
 
@@ -139,7 +141,8 @@ export async function prepareDownload(id: string, token: string | null): Promise
         'Content-Disposition': attachmentDisposition(sanitizedTitle, ext),
         'Content-Length': String(stat.size),
       }),
-      openBody: () => streamFile(id, filePath),
+      size: stat.size,
+      openBody: () => streamFile(id, filePath, stat.size),
     };
   }
 
@@ -149,6 +152,7 @@ export async function prepareDownload(id: string, token: string | null): Promise
       'Content-Type': 'application/zip',
       'Content-Disposition': attachmentDisposition(sanitizedTitle, '.zip'),
     }),
+    size: null,
     openBody: () => streamZip(id, matchingFiles),
   };
 }

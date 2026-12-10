@@ -439,6 +439,11 @@ where: {
 - **A `forever` hold can end after its owner is gone:** a soft-deleted owner held by a cancelled request with unlimited seeding is hard-deleted; if that request is re-requested later (hard-deleted) or its indexer gets a limit while it was never swept, no row owns the torrent and it stays (as before)
 - **Delete inside the cleanup's 30-minute window:** a delete can remove a shared torrent and its files that a same-book request relied on (finished, imported, rule met), then remove the library copy and reset the book; that request stays `available` with neither (as before, when the cleanup runs just before the delete; same loss as #526)
 
+**11. Row Actions Menu Would Not Close From Its Own Button or Escape (#666)**
+- **Issue:** a second click on a row's three-dot Actions button closed the menu and opened it again; Escape did nothing
+- **Cause:** the menu is portaled to `document.body`, so the `mousedown` click-outside handler counted the button as outside and closed it; the button's `onClick` toggle then reopened it. No key handler
+- **Fix:** `RequestActionsDropdown.tsx`: the click-outside check skips the button's container (`containerRef`), so the toggle closes it; a `keydown` listener (while open) closes on Escape and focuses the button
+
 ## File Structure
 
 ```

@@ -14,7 +14,7 @@
  */
 
 import { test, expect, type Browser, type Page } from '@playwright/test';
-import { ctl, env, evidencePath, execBridgeAvailable, EXEC_BRIDGE_SKIP, fakeArr, snap, waitFor, writeEvidence, Rmab, type Book } from '../../lib/harness';
+import { ctl, env, evidencePath, execBridgeAvailable, EXEC_BRIDGE_SKIP, fakeArr, snap, waitFor, writeEvidence, Rmab, type Book, settleAnimations } from '../../lib/harness';
 import { psql, sqlStr } from './242-helpers';
 
 test.skip(!execBridgeAvailable(), EXEC_BRIDGE_SKIP);
@@ -68,7 +68,7 @@ async function openInteractiveSearch(page: Page) {
 }
 
 async function settledShot(page: Page, name: string) {
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+  await settleAnimations(page);
   await snap(page, DIR, name);
 }
 

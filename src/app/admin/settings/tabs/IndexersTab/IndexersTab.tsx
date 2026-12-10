@@ -33,6 +33,8 @@ interface IndexersTabProps {
   indexersLoaded?: boolean;
   /** False until the saved flag rules loaded (a connection-change clear does not load them). Default true. */
   flagsLoaded?: boolean;
+  /** A save of this tab is running */
+  saving?: boolean;
 }
 
 const LOCKED_NOTE =
@@ -52,6 +54,7 @@ export function IndexersTab({
   onClearIndexers,
   indexersLoaded = true,
   flagsLoaded = true,
+  saving = false,
 }: IndexersTabProps) {
   const {
     testing,
@@ -82,6 +85,7 @@ export function IndexersTab({
     onRefreshIndexers,
     onClearIndexers: onClearIndexers ?? (() => onIndexersChange([])),
     savedSnapshot: originalSettings,
+    saving,
   });
 
   // Auto-load indexers when component mounts if prowlarr is configured
