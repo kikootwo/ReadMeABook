@@ -1,0 +1,140 @@
+/**
+ * Component: Import Queue (organize_files on a Bull queue of its own, two at a time)
+ * Documentation: documentation/backend/services/jobs.md
+ *
+ * Every job type on `audiobook-jobs` shares that queue's fetch loops, so a batch of
+ * imports could take all of them at once (#629). Imports now run on
+ * `audiobook-organize`, whose only processor runs ORGANIZE_CONCURRENCY at a time.
+ * The old queue keeps one organize_files processor: a forwarder that moves an import
+ * left there (queued before an upgrade, or injected by a script) onto the import queue.
+ */
+
+import { randomUUID } from 'crypto';
+import Queue, { Job as BullJob, JobOptions } from 'bull';
+import { prisma } from '../db';
+import { RMABLogger } from '../utils/logger';
+import type { JobPayload } from './job-queue.service';
+
+const logger = RMABLogger.create('JobQueue');
+
+export const MAIN_QUEUE_NAME = 'audiobook-jobs';
+export const ORGANIZE_QUEUE_NAME = 'audiobook-organize';
+/** Imports that may run at once (one fetch loop each on the import queue) */
+export const ORGANIZE_CONCURRENCY = 2;
+/** Priority of an import queued with none given (Bull: 1 is the highest) */
+const DEFAULT_IMPORT_PRIORITY = 8;
+
+/** Options every job on both queues starts from */
+export const JOB_DEFAULT_OPTIONS: JobOptions = {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 2000 },
+  removeOnComplete: 100,
+  removeOnFail: 200,
+};
+
+export interface OrganizeFilesPayload extends JobPayload {
+  requestId: string;
+  audiobookId: string;
+  downloadPath: string;
+  targetPath?: string; // Optional - not used by processor (reads from database config)
+  cleanupSource?: boolean; // If true, delete source files after successful import
+  selectedFiles?: string[]; // If set, only import these specific files from downloadPath
+  downloadHistoryId?: string; // Set only for downloads RMAB completed; gates download cleanup (absent for manual/bulk import)
+}
+
+const ORGANIZE_ID_PREFIX = 'organize-';
+
+/**
+ * Bull id of an import: `organize-<jobs row id>`. Bull's own ids count from 1 per queue, so
+ * the new queue's would repeat numeric ids already stored in `jobs.bull_job_id`.
+ */
+export function organizeBullJobId(rowId: string): string {
+  return `${ORGANIZE_ID_PREFIX}${rowId}`;
+}
+
+/** True for a Bull id that lives on the import queue */
+export function isOrganizeBullJobId(bullJobId: string): boolean {
+  return bullJobId.startsWith(ORGANIZE_ID_PREFIX);
+}
+
+/** Row statuses that mean a forwarded import has already run to its end */
+const FINISHED_ROW_STATUSES = ['completed', 'failed', 'cancelled'];
+
+export function createOrganizeQueue(redisUrl: string): Queue.Queue {
+  const queue = new Queue(ORGANIZE_QUEUE_NAME, redisUrl, { defaultJobOptions: JOB_DEFAULT_OPTIONS });
+  queue.setMaxListeners(20);
+  return queue;
+}
+
+/**
+ * Queue an import: the `jobs` row is created already holding its Bull id, so no write
+ * follows the add (and no row is left with a NULL id when that write would fail).
+ */
+export async function addImportJob(
+  organize: Queue.Queue,
+  payload: OrganizeFilesPayload,
+  options: JobOptions = { priority: DEFAULT_IMPORT_PRIORITY }
+): Promise<string> {
+  const rowId = randomUUID();
+  const bullJobId = organizeBullJobId(rowId);
+  await prisma.job.create({
+    data: {
+      id: rowId,
+      bullJobId,
+      requestId: payload.requestId || null,
+      type: 'organize_files',
+      status: 'pending',
+      priority: options.priority || 0,
+      payload,
+      maxAttempts: options.attempts || 3,
+    },
+  });
+  await organize.add('organize_files', { ...payload, jobId: rowId }, { ...options, jobId: bullJobId });
+  return rowId;
+}
+
+/**
+ * Move an organize_files job found on the main queue onto the import queue, once.
+ * The row is re-pointed at the new Bull id before the add, so the main queue's
+ * events for the old id (this forwarder completing) never touch it again; Bull
+ * ignores an add whose id it already holds, so a rerun adds nothing new.
+ */
+export async function forwardLegacyOrganizeJob(
+  job: BullJob<OrganizeFilesPayload>,
+  organize: Queue.Queue
+): Promise<{ forwardedTo: string }> {
+  const rowId = job.data?.jobId;
+  const newId = rowId ? organizeBullJobId(rowId) : `${ORGANIZE_ID_PREFIX}legacy-${job.id}`;
+
+  // Without a row id there is nothing to re-point (an undefined id would be "no filter")
+  if (rowId) {
+    const row = await prisma.job.findUnique({ where: { id: rowId }, select: { bullJobId: true, status: true } });
+    if (row?.bullJobId === newId && FINISHED_ROW_STATUSES.includes(row.status)) {
+      logger.info(`Legacy organize_files job ${job.id} was already forwarded as ${newId} and has finished`);
+      return { forwardedTo: newId };
+    }
+    // A bare `not` skips NULL: the row whose post-add id write failed would stay pending forever
+    await prisma.job.updateMany({
+      where: { id: rowId, OR: [{ bullJobId: null }, { bullJobId: { not: newId } }] },
+      data: { bullJobId: newId, status: 'pending' },
+    });
+  }
+
+  await organize.add('organize_files', job.data, {
+    jobId: newId,
+    priority: job.opts?.priority ?? DEFAULT_IMPORT_PRIORITY,
+    attempts: Math.max(1, (job.opts?.attempts ?? 3) - (job.attemptsMade ?? 0)),
+  });
+  logger.info(`Forwarded legacy organize_files job ${job.id} to ${ORGANIZE_QUEUE_NAME} as ${newId} (request ${job.data?.requestId})`);
+  return { forwardedTo: newId };
+}
+
+/** The import processor (ORGANIZE_CONCURRENCY at a time) and the main queue's forwarder (1) */
+export function startOrganizeProcessors(main: Queue.Queue, organize: Queue.Queue): void {
+  organize.process('organize_files', ORGANIZE_CONCURRENCY, async (job: BullJob<OrganizeFilesPayload>) => {
+    const { processOrganizeFiles } = await import('../processors/organize-files.processor');
+    return await processOrganizeFiles(job.data);
+  });
+
+  main.process('organize_files', 1, (job: BullJob<OrganizeFilesPayload>) => forwardLegacyOrganizeJob(job, organize));
+}

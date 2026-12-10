@@ -1,0 +1,188 @@
+/**
+ * Component: Import Queue Tests (audiobook-organize, the legacy forwarder, organize Bull ids)
+ * Documentation: documentation/backend/services/jobs.md
+ *
+ * Reaches everything through JobQueueService and the processors it registers, so each
+ * case shows the wiring as well as the behaviour.
+ */
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPrismaMock } from '../helpers/prisma';
+
+const prismaMock = createPrismaMock();
+const log = vi.hoisted(() => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }));
+const processOrganizeFiles = vi.hoisted(() => vi.fn().mockResolvedValue({ success: true }));
+
+const newQueueMock = vi.hoisted(() => () => ({
+  on: vi.fn(),
+  process: vi.fn(),
+  add: vi.fn(),
+  getJob: vi.fn(),
+  setMaxListeners: vi.fn(),
+}));
+const queueMock = vi.hoisted(() => newQueueMock());
+const organizeQueueMock = vi.hoisted(() => newQueueMock());
+const QueueConstructor = vi.hoisted(() =>
+  vi.fn(function Queue(name: string) {
+    return name === 'audiobook-organize' ? organizeQueueMock : queueMock;
+  })
+);
+
+vi.mock('bull', () => ({ default: QueueConstructor }));
+vi.mock('ioredis', () => ({ default: vi.fn(function Redis() { return { setMaxListeners: vi.fn(), disconnect: vi.fn() }; }) }));
+vi.mock('@/lib/db', () => ({ prisma: prismaMock }));
+vi.mock('@/lib/utils/logger', () => ({ RMABLogger: { create: () => log, forJob: () => log } }));
+vi.mock('@/lib/processors/organize-files.processor', () => ({ processOrganizeFiles }));
+
+type Handler = (job: unknown) => Promise<unknown>;
+
+async function startService() {
+  const { JobQueueService } = await import('@/lib/services/job-queue.service');
+  return new JobQueueService();
+}
+
+/** The organize_files processors registered on one queue: [concurrency, handler] */
+function organizeProcessors(queue: typeof queueMock): Array<[number, Handler]> {
+  return queue.process.mock.calls.filter(([name]) => name === 'organize_files').map(([, concurrency, handler]) => [concurrency, handler]);
+}
+
+/** The main queue's organize_files processor: the forwarder */
+async function forwarder(): Promise<Handler> {
+  await startService();
+  return organizeProcessors(queueMock)[0][1];
+}
+
+const legacyData = { jobId: 'row-1', requestId: 'req-1', audiobookId: 'book-1', downloadPath: '/downloads/book' };
+const legacyJob = (overrides: Record<string, unknown> = {}) => ({
+  id: '41',
+  name: 'organize_files',
+  data: legacyData,
+  opts: { priority: 9, attempts: 3 },
+  attemptsMade: 1,
+  ...overrides,
+});
+
+const sharedDefaults = {
+  defaultJobOptions: { attempts: 3, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: 100, removeOnFail: 200 },
+};
+
+describe('import queue (#629)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    for (const queue of [queueMock, organizeQueueMock]) for (const fn of Object.values(queue)) fn.mockReset();
+    prismaMock.job.create.mockReset();
+    prismaMock.job.update.mockReset();
+    prismaMock.job.updateMany.mockReset();
+    prismaMock.job.findUnique.mockReset();
+    processOrganizeFiles.mockClear();
+  });
+
+  it('audiobook-organize gets the shared defaults and one processor, organize_files at 2; the main queue gets the forwarder at 1 and no other organize processor', async () => {
+    await startService();
+
+    expect(QueueConstructor).toHaveBeenCalledWith('audiobook-jobs', expect.any(String), sharedDefaults);
+    expect(QueueConstructor).toHaveBeenCalledWith('audiobook-organize', expect.any(String), sharedDefaults);
+    expect(organizeQueueMock.process.mock.calls.map(([name, concurrency]) => [name, concurrency])).toEqual([['organize_files', 2]]);
+    const mainOrganize = organizeProcessors(queueMock);
+    expect(mainOrganize.map(([concurrency]) => concurrency)).toEqual([1]);
+
+    // The import queue's processor imports; the main queue's only forwards
+    const job = legacyJob();
+    await organizeProcessors(organizeQueueMock)[0][1](job);
+    expect(processOrganizeFiles).toHaveBeenCalledWith(legacyData);
+    processOrganizeFiles.mockClear();
+    prismaMock.job.findUnique.mockResolvedValue({ bullJobId: '41', status: 'pending' });
+    prismaMock.job.updateMany.mockResolvedValue({ count: 1 });
+    await mainOrganize[0][1](job);
+    expect(processOrganizeFiles).not.toHaveBeenCalled();
+    expect(organizeQueueMock.add).toHaveBeenCalledTimes(1);
+  });
+
+  it("an import's row is created with Bull id organize-<row id> and added to audiobook-organize with that id; its events update that row only, never a row with a numeric id", async () => {
+    prismaMock.job.create.mockImplementation(async ({ data }: { data: { id: string } }) => ({ id: data.id }));
+    prismaMock.job.updateMany.mockResolvedValue({ count: 1 });
+    organizeQueueMock.add.mockResolvedValue({});
+    const service = await startService();
+
+    const rowId = await service.addOrganizeJob('req-1', 'book-1', '/downloads/book', undefined, true, ['a.mp3'], 'hist-1');
+
+    expect(rowId).toMatch(/^[0-9a-f-]{36}$/);
+    const bullJobId = `organize-${rowId}`;
+    expect(prismaMock.job.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ id: rowId, bullJobId, requestId: 'req-1', type: 'organize_files', status: 'pending', priority: 8 }),
+    });
+    expect(organizeQueueMock.add).toHaveBeenCalledWith(
+      'organize_files',
+      expect.objectContaining({ jobId: rowId, requestId: 'req-1', cleanupSource: true, selectedFiles: ['a.mp3'], downloadHistoryId: 'hist-1' }),
+      { priority: 8, jobId: bullJobId }
+    );
+    expect(queueMock.add).not.toHaveBeenCalled();
+    expect(prismaMock.job.update).not.toHaveBeenCalled(); // no id write after the add
+
+    const handlers = Object.fromEntries(organizeQueueMock.on.mock.calls.map(([event, handler]) => [event, handler]));
+    await handlers.active({ id: bullJobId, name: 'organize_files', data: { requestId: 'req-1' } });
+    await handlers.completed({ id: bullJobId }, { success: true });
+    const wheres = prismaMock.job.updateMany.mock.calls.map(([args]) => args.where);
+    expect(wheres).toEqual([{ bullJobId }, { bullJobId }]);
+  });
+
+  it('forwards a legacy job: re-points the row before adding, keeps priority and remaining attempts; a rerun adds nothing new and leaves a finished row alone; a crash between re-point and add still adds once', async () => {
+    const forward = await forwarder();
+    prismaMock.job.findUnique.mockResolvedValue({ bullJobId: '41', status: 'pending' });
+    prismaMock.job.updateMany.mockResolvedValue({ count: 1 });
+
+    await expect(forward(legacyJob())).resolves.toEqual({ forwardedTo: 'organize-row-1' });
+    expect(prismaMock.job.updateMany).toHaveBeenCalledWith({
+      where: { id: 'row-1', OR: [{ bullJobId: null }, { bullJobId: { not: 'organize-row-1' } }] },
+      data: { bullJobId: 'organize-row-1', status: 'pending' },
+    });
+    expect(organizeQueueMock.add).toHaveBeenCalledWith('organize_files', legacyData, { jobId: 'organize-row-1', priority: 9, attempts: 2 });
+    // Re-pointed first: the main queue's events for '41' (this forwarder completing) then match no row
+    expect(prismaMock.job.updateMany.mock.invocationCallOrder[0]).toBeLessThan(organizeQueueMock.add.mock.invocationCallOrder[0]);
+    expect(log.info).toHaveBeenCalledWith('Forwarded legacy organize_files job 41 to audiobook-organize as organize-row-1 (request req-1)');
+
+    // Crash after the re-point, before the add: the rerun adds under the same fixed id (Bull keeps one job per id)
+    prismaMock.job.findUnique.mockResolvedValue({ bullJobId: 'organize-row-1', status: 'pending' });
+    await forward(legacyJob());
+    expect(organizeQueueMock.add).toHaveBeenCalledTimes(2);
+    expect(new Set(organizeQueueMock.add.mock.calls.map(([, , opts]) => opts.jobId))).toEqual(new Set(['organize-row-1']));
+
+    // Forwarded and finished (the import job may be pruned by now): nothing is re-added or rewritten
+    for (const status of ['completed', 'failed', 'cancelled']) {
+      prismaMock.job.findUnique.mockResolvedValue({ bullJobId: 'organize-row-1', status });
+      await expect(forward(legacyJob())).resolves.toEqual({ forwardedTo: 'organize-row-1' });
+    }
+    expect(organizeQueueMock.add).toHaveBeenCalledTimes(2);
+    expect(prismaMock.job.updateMany).toHaveBeenCalledTimes(2);
+
+    // Attempts left never drop below one; no priority on the old job = the import default
+    prismaMock.job.findUnique.mockResolvedValue({ bullJobId: '41', status: 'failed' });
+    await forward(legacyJob({ opts: {}, attemptsMade: 5 }));
+    expect(organizeQueueMock.add).toHaveBeenLastCalledWith('organize_files', legacyData, { jobId: 'organize-row-1', priority: 8, attempts: 1 });
+  });
+
+  it('the re-point matches a row whose bull id is NULL', async () => {
+    const forward = await forwarder();
+    prismaMock.job.findUnique.mockResolvedValue({ bullJobId: null, status: 'pending' });
+    prismaMock.job.updateMany.mockResolvedValue({ count: 1 });
+
+    await forward(legacyJob());
+
+    const [{ where }] = prismaMock.job.updateMany.mock.calls[0];
+    // A bare { not: id } would skip NULL in SQL: the row whose post-add id write failed
+    expect(where.OR).toContainEqual({ bullJobId: null });
+    expect(where.id).toBe('row-1');
+    expect(organizeQueueMock.add).toHaveBeenCalledTimes(1);
+  });
+
+  it('a legacy job with no row id is forwarded as organize-legacy-<id> and writes no row', async () => {
+    const forward = await forwarder();
+    const noRow = { requestId: 'req-1', audiobookId: 'book-1', downloadPath: '/downloads/book' };
+
+    await expect(forward(legacyJob({ id: '77', data: noRow }))).resolves.toEqual({ forwardedTo: 'organize-legacy-77' });
+
+    expect(prismaMock.job.findUnique).not.toHaveBeenCalled();
+    expect(prismaMock.job.updateMany).not.toHaveBeenCalled();
+    expect(organizeQueueMock.add).toHaveBeenCalledWith('organize_files', noRow, { jobId: 'organize-legacy-77', priority: 9, attempts: 2 });
+  });
+});
