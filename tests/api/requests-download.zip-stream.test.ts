@@ -7,12 +7,13 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { createPrismaMock } from '../helpers/prisma';
+import { servePagesApi } from '../helpers/pages-api';
+import { readPast } from '../helpers/download-files';
 
 const prismaMock = createPrismaMock();
 const { logged } = vi.hoisted(() => ({
@@ -82,14 +83,12 @@ function instrumentFs(dir: string) {
   };
 }
 
+const api = servePagesApi('/api/requests/[id]/download', () => import('@/pages/api/requests/[id]/download'));
+
 async function startZip(): Promise<ReadableStreamDefaultReader<Uint8Array>> {
   const { generateDownloadToken } = await import('@/lib/utils/jwt');
-  const { GET } = await import('@/app/api/requests/[id]/download/route');
   const token = generateDownloadToken('user-1', 'req-1');
-  const response = await GET(
-    new NextRequest(`http://localhost/api/requests/req-1/download?token=${token}`),
-    { params: Promise.resolve({ id: 'req-1' }) }
-  );
+  const response = await api.callRoute('GET', `/api/requests/req-1/download?token=${token}`);
   expect(response.status).toBe(200);
   expect(response.headers.get('content-type')).toBe('application/zip');
   return response.body!.getReader() as ReadableStreamDefaultReader<Uint8Array>;
@@ -170,13 +169,16 @@ describe('GET /api/requests/[id]/download (zip stream)', () => {
   });
 
   it('closes every file it opened when the client cancels partway', async () => {
-    writeParts(3, 2 * MB);
+    // Each part is bigger than socket buffers take while the client waits (under 16 MB, see the
+    // slow-reader test), so the first file is still open when the client goes away
+    writeParts(3, 20 * MB);
     reader = await startZip();
 
     // past the first entry's header, so a file is being read when the client goes away
     let received = 0;
     while (received < 512 * 1024) received += (await reader.read()).value?.byteLength ?? 0;
     expect(opened).toBeGreaterThan(0);
+    expect(openFds.size).toBeGreaterThan(0);
     await reader.cancel();
     reader = null;
 
@@ -207,16 +209,20 @@ describe('GET /api/requests/[id]/download (zip stream)', () => {
     writeParts(5, 20 * MB); // a 100 MB zip
     reader = await startZip();
 
-    await reader.read();
+    const first = await reader.read();
     await sleep(3000); // the client stops reading
     const readWhilePaused = bytesRead;
     console.log(`[zip-stream] read from disk while the client paused: ${(readWhilePaused / MB).toFixed(1)} MB of 100 MB`);
 
     expect(readWhilePaused).toBeLessThan(16 * MB);
 
-    // The client reads on: the zip carries on from where it stopped
-    let received = 0;
-    while (received < 4 * MB) received += (await reader.read()).value?.byteLength ?? 0;
+    // The client reads on: the zip carries on from where it stopped. Everything read while it was
+    // paused may already sit in socket buffers (how much they hold depends on the platform), so it
+    // reads 1 MiB past that. Deflate leaves random data at about its own size, so those zip bytes
+    // exist only if the server reads the files again, and a server that stopped for good fails on
+    // the timeout
+    const target = readWhilePaused + MB - (first.value?.byteLength ?? 0);
+    expect(await readPast(reader, target, 10000)).toBeGreaterThan(target);
     expect(bytesRead).toBeGreaterThan(readWhilePaused);
     await reader.cancel();
     reader = null;

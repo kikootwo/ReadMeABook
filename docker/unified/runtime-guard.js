@@ -159,7 +159,7 @@ function checkRecovery() {
 // Never shipped: the tracer sweeps in the whole project root (dynamic fs access in routes), and
 // next.config.ts outputFileTracingExcludes keeps these out of .next/standalone.
 const NOT_SHIPPED = [
-  'src/app', 'src/components', 'src/contexts', 'src/hooks', 'src/lib', 'tests', 'e2e', 'screenshots',
+  'src/app', 'src/pages', 'src/components', 'src/contexts', 'src/hooks', 'src/lib', 'tests', 'e2e', 'screenshots',
   'documentation', 'docker', 'dockerfile.unified', 'package-lock.json', 'tsconfig.json',
 ];
 

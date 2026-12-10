@@ -6,12 +6,12 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 import AdmZip from 'adm-zip';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { createPrismaMock } from '../helpers/prisma';
+import { servePagesApi } from '../helpers/pages-api';
 
 const prismaMock = createPrismaMock();
 
@@ -22,14 +22,12 @@ vi.mock('@/lib/db', () => ({
 const PART_ONE = Buffer.from('ID3 part one audio bytes');
 const PART_TWO = Buffer.alloc(64 * 1024, 7); // larger than one stream chunk
 
+const api = servePagesApi('/api/requests/[id]/download', () => import('@/pages/api/requests/[id]/download'));
+
 async function downloadZip(): Promise<{ response: Response; zip: AdmZip }> {
   const { generateDownloadToken } = await import('@/lib/utils/jwt');
-  const { GET } = await import('@/app/api/requests/[id]/download/route');
   const token = generateDownloadToken('user-1', 'req-1');
-  const response = await GET(
-    new NextRequest(`http://localhost/api/requests/req-1/download?token=${token}`),
-    { params: Promise.resolve({ id: 'req-1' }) }
-  );
+  const response = await api.callRoute('GET', `/api/requests/req-1/download?token=${token}`);
   expect(response.status).toBe(200);
   const zip = new AdmZip(Buffer.from(await response.arrayBuffer()));
   return { response, zip };

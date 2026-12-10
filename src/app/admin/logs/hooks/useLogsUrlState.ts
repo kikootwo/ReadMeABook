@@ -135,7 +135,7 @@ export interface UseLogsUrlStateResult {
 
 export function useLogsUrlState(): UseLogsUrlStateResult {
   const router = useRouter();
-  const pathname = usePathname();
+  const pathname = usePathname()!;
   const searchParams = useSearchParams();
 
   // Zach Resolution #1: on FIRST mount, if the URL has neither dateFrom nor

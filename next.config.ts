@@ -10,7 +10,7 @@ const nextConfig: NextConfig = {
   // generated client explicitly. See documentation/deployment/unified.md ("Not shipped").
   outputFileTracingExcludes: {
     '*': [
-      './src/app/**', './src/components/**', './src/contexts/**', './src/hooks/**', './src/lib/**', './src/*.ts',
+      './src/app/**', './src/pages/**', './src/components/**', './src/contexts/**', './src/hooks/**', './src/lib/**', './src/*.ts',
       './tests/**', './e2e/**', './screenshots/**', './documentation/**', './docker/**', './.github/**',
       './*.md', './LICENSE', './unraid.xml', './dockerfile.unified', './docker-compose*.yml', './docker-entrypoint.sh',
       './tsconfig.json', './vitest.config.ts', './eslint.config.mjs', './postcss.config.mjs', './next.config.ts',
