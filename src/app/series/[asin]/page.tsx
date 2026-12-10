@@ -26,7 +26,7 @@ export default function SeriesDetailPage({
 }) {
   const { asin } = use(params);
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const searchParams = useSearchParams()!;
   const fromSeriesTitle = searchParams.get('from');
   const { series, hasMore, isLoading: seriesLoading, isLoadingMore, loadMore, filterLanguage, hiddenCount } = useSeriesDetail(asin);
   const { cardSize, setCardSize, squareCovers, setSquareCovers, hideAvailable, setHideAvailable } = usePreferences();

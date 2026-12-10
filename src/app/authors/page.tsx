@@ -15,7 +15,7 @@ import { CardSizeControls } from '@/components/ui/CardSizeControls';
 import { usePreferences } from '@/contexts/PreferencesContext';
 
 function AuthorsPageContent() {
-  const searchParams = useSearchParams();
+  const searchParams = useSearchParams()!;
   const router = useRouter();
   const initialQuery = searchParams.get('q') || '';
 

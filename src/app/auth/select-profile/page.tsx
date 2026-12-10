@@ -26,7 +26,7 @@ interface PlexHomeUser {
 
 function SelectProfileContent() {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const searchParams = useSearchParams()!;
   const { setAuthData } = useAuth();
 
   const [profiles, setProfiles] = useState<PlexHomeUser[]>([]);

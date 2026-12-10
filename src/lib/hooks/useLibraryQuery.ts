@@ -86,8 +86,8 @@ function toggled<T>(list: T[], value: T): T[] {
 
 export function useLibraryQuery() {
   const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
+  const pathname = usePathname()!;
+  const searchParams = useSearchParams()!;
   const urlString = searchParams.toString();
 
   const initial = useMemo(() => parseLibraryQuery(new URLSearchParams(urlString)), []); // eslint-disable-line react-hooks/exhaustive-deps

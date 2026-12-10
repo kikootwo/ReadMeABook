@@ -11,7 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 
 function TokenLoginContent() {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const searchParams = useSearchParams()!;
   const { setAuthData } = useAuth();
 
   useEffect(() => {

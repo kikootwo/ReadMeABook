@@ -16,7 +16,7 @@ interface ProtectedRouteProps {
 
 export function ProtectedRoute({ children, requireAdmin = false }: ProtectedRouteProps) {
   const router = useRouter();
-  const pathname = usePathname();
+  const pathname = usePathname()!;
   const { user, isLoading } = useAuth();
 
   useEffect(() => {

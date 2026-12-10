@@ -21,7 +21,7 @@ interface BookCover {
 
 function LoginContent() {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const searchParams = useSearchParams()!;
   const { user, login, setAuthData, isLoading: authLoading } = useAuth();
 
   const [isLoggingIn, setIsLoggingIn] = useState(false);
