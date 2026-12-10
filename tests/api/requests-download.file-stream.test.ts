@@ -5,8 +5,8 @@
  *
  * Runs the real route through Next's apiResolver over a real socket. The slow-reader test counts the
  * chunks a synchronous source makes; the other tests use a real temp file and count file handles and
- * bytes read by wrapping fs.open, fs.read and fs.close, which every fs.ReadStream calls. Sockets
- * buffer more than web streams, so the slow-reader bounds are "under 16 MiB of 64 MiB".
+ * bytes read (tests/helpers/download-files.ts). Sockets buffer more than web streams, so the
+ * slow-reader bounds are "under 4 MiB of 64 MiB" (measured: under 1 MiB).
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,6 +18,7 @@ import path from 'path';
 import { Readable } from 'stream';
 import { createPrismaMock } from '../helpers/prisma';
 import { servePagesApi } from '../helpers/pages-api';
+import { files, recordStreams, trackFiles, untrackFiles } from '../helpers/download-files';
 
 const prismaMock = createPrismaMock();
 const { logged } = vi.hoisted(() => ({
@@ -49,61 +50,8 @@ vi.mock('@/lib/utils/logger', () => {
   return { RMABLogger: { create: make, forJob: make } };
 });
 
-type Callback = (...args: unknown[]) => void;
-type FsFn = (...args: unknown[]) => unknown;
-const mutableFs = fs as unknown as Record<'open' | 'read' | 'close', FsFn>;
-const realFs = { open: mutableFs.open, read: mutableFs.read, close: mutableFs.close };
-const realCreateReadStream = fs.createReadStream;
-
 const KB = 1024;
 const MB = 1024 * KB;
-const openFds = new Set<number>();
-let bytesRead = 0;
-let failReadsAfter: number | null = null;
-
-/** Tracks every file the route opens under `dir`; once `failReadsAfter` bytes are read, its reads fail with EIO */
-function instrumentFs(dir: string) {
-  mutableFs.open = function (this: unknown, file: unknown, ...rest: unknown[]) {
-    const cb = rest[rest.length - 1];
-    if (typeof file === 'string' && path.resolve(file).startsWith(dir) && typeof cb === 'function') {
-      rest[rest.length - 1] = (err: unknown, fd: number) => {
-        if (!err) openFds.add(fd);
-        (cb as Callback)(err, fd);
-      };
-    }
-    return realFs.open.call(fs, file, ...rest);
-  };
-  mutableFs.read = function (this: unknown, fd: unknown, ...rest: unknown[]) {
-    const cb = rest[rest.length - 1];
-    if (typeof fd === 'number' && openFds.has(fd) && typeof cb === 'function') {
-      if (failReadsAfter !== null && bytesRead >= failReadsAfter) {
-        const err = Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO', errno: -5, syscall: 'read' });
-        process.nextTick(cb as Callback, err);
-        return undefined;
-      }
-      rest[rest.length - 1] = (err: unknown, n: number, buf: unknown) => {
-        if (!err) bytesRead += n;
-        (cb as Callback)(err, n, buf);
-      };
-    }
-    return realFs.read.call(fs, fd, ...rest);
-  };
-  mutableFs.close = function (this: unknown, fd: unknown, ...rest: unknown[]) {
-    if (typeof fd === 'number') openFds.delete(fd);
-    return realFs.close.call(fs, fd, ...rest);
-  };
-}
-
-/** Records every read stream the route creates, so a test can check it was destroyed */
-function recordStreams(): fs.ReadStream[] {
-  const created: fs.ReadStream[] = [];
-  vi.spyOn(fs, 'createReadStream').mockImplementation(((...args: Parameters<typeof fs.createReadStream>) => {
-    const stream = realCreateReadStream.apply(fs, args);
-    created.push(stream);
-    return stream;
-  }) as typeof fs.createReadStream);
-  return created;
-}
 
 const api = servePagesApi('/api/requests/[id]/download', () => import('@/pages/api/requests/[id]/download'));
 
@@ -156,9 +104,6 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
     vi.restoreAllMocks();
     logged.length = 0;
     uncaught.length = 0;
-    openFds.clear();
-    bytesRead = 0;
-    failReadsAfter = null;
     brokenDisposition.value = null;
     reader = null;
     bookDir = path.resolve(fs.mkdtempSync(path.join(os.tmpdir(), 'rmab-download-file-stream-')));
@@ -179,13 +124,13 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
       sessionsInvalidatedAt: null,
     });
     process.on('uncaughtException', onUncaught);
-    instrumentFs(bookDir);
+    trackFiles(bookDir);
   });
 
   afterEach(async () => {
     await reader?.cancel().catch(() => {});
     await sleep(50);
-    Object.assign(mutableFs, realFs);
+    untrackFiles();
     vi.restoreAllMocks();
     process.off('uncaughtException', onUncaught);
     try {
@@ -209,7 +154,11 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
         else this.push(Buffer.alloc(chunkSize, made++ % 256));
       },
     });
-    vi.spyOn(fs, 'createReadStream').mockReturnValue(source as unknown as fs.ReadStream);
+    // The route sends the head once the file is open, which a ReadStream says with 'ready'
+    vi.spyOn(fs, 'createReadStream').mockImplementation(() => {
+      process.nextTick(() => source.emit('ready'));
+      return source as unknown as fs.ReadStream;
+    });
 
     reader = await startDownload(chunkSize * chunkCount);
     const first = await reader.read();
@@ -217,9 +166,8 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
     expect(first.value!.byteLength).toBeGreaterThan(0); // socket reads do not keep the source's chunk size
     await sleep(500); // the client stops reading
     const madeWhilePaused = made;
-    console.log(`[file-stream] made while the client paused: ${((madeWhilePaused * chunkSize) / MB).toFixed(1)} MiB of 64 MiB`);
 
-    expect(madeWhilePaused * chunkSize).toBeLessThan(16 * MB);
+    expect(madeWhilePaused * chunkSize).toBeLessThan(4 * MB);
 
     // The client reads on: every chunk arrives, in order
     const parts: Buffer[] = [Buffer.from(first.value!)];
@@ -241,14 +189,13 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
 
     await reader.read();
     await sleep(500); // the client stops reading
-    const readWhilePaused = bytesRead;
-    console.log(`[file-stream] read from disk while the client paused: ${(readWhilePaused / MB).toFixed(1)} MiB of 64 MiB`);
+    const readWhilePaused = files.bytesRead;
 
-    expect(readWhilePaused).toBeLessThan(16 * MB);
+    expect(readWhilePaused).toBeLessThan(4 * MB);
 
     let received = 0;
     while (received < 2 * MB) received += (await reader.read()).value?.byteLength ?? 0;
-    expect(bytesRead).toBeGreaterThan(readWhilePaused);
+    expect(files.bytesRead).toBeGreaterThan(readWhilePaused);
   });
 
   it('closes the file when the client cancels, without logging an error', async () => {
@@ -257,16 +204,16 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
     reader = await startDownload(4 * MB);
 
     await reader.read();
-    expect(openFds.size).toBe(1);
+    expect(files.openFds.size).toBe(1);
     await reader.cancel();
     reader = null;
 
-    await waitFor(() => openFds.size === 0, 3000);
+    await waitFor(() => files.openFds.size === 0, 3000);
     await sleep(100);
     expect(created).toHaveLength(1);
     expect({
       destroyed: created[0].destroyed,
-      stillOpen: openFds.size,
+      stillOpen: files.openFds.size,
       errors: logged.filter((entry) => entry.level === 'error'),
       uncaught: uncaught.map(String),
     }).toEqual({ destroyed: true, stillOpen: 0, errors: [], uncaught: [] });
@@ -274,20 +221,19 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
 
   it('ends the response with the read error, logs it once and closes the file', async () => {
     fs.writeFileSync(filePath, crypto.randomBytes(MB));
-    // The first chunk goes out with the head; a read that fails before any byte is written ends the
-    // connection before the head, so the client would see no response at all
-    failReadsAfter = 64 * KB;
+    // The head goes out once the file is open, so the read fails after it (a failed open is a 500)
+    files.failReadsAfter = 64 * KB;
     reader = await startDownload(MB);
 
     const outcome = await drain(reader, 5000);
     reader = null;
 
-    await waitFor(() => openFds.size === 0, 3000);
+    await waitFor(() => files.openFds.size === 0, 3000);
     expect(outcome).toBeInstanceOf(Error);
     // The server's error does not cross the socket: the client sees the connection cut short. The
     // EIO itself is checked in the log below
     expect((outcome as Error).message).toBe('terminated');
-    expect({ stillOpen: openFds.size, uncaught: uncaught.map(String) }).toEqual({ stillOpen: 0, uncaught: [] });
+    expect({ stillOpen: files.openFds.size, uncaught: uncaught.map(String) }).toEqual({ stillOpen: 0, uncaught: [] });
     const errors = logged.filter((entry) => entry.level === 'error');
     expect(errors).toHaveLength(1);
     expect(errors[0].metadata).toMatchObject({ requestId: 'req-1', error: expect.stringContaining('EIO') });
@@ -314,7 +260,7 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
       await sleep(100);
       expect(response.status).toBe(500);
       expect(await response.json()).toEqual({ error: 'DownloadError', message: 'Failed to serve file' });
-      expect({ streams: created.length, stillOpen: openFds.size }).toEqual({ streams: 0, stillOpen: 0 });
+      expect({ streams: created.length, stillOpen: files.openFds.size }).toEqual({ streams: 0, stillOpen: 0 });
     });
 
     // The case above is refused by Headers inside prepareDownload; this one reaches the route's own
@@ -335,7 +281,7 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
       await sleep(100);
       expect(response.status).toBe(500);
       expect(await response.json()).toEqual({ error: 'DownloadError', message: 'Failed to serve file' });
-      expect({ streams: created.length, stillOpen: openFds.size }).toEqual({ streams: 0, stillOpen: 0 });
+      expect({ streams: created.length, stillOpen: files.openFds.size }).toEqual({ streams: 0, stillOpen: 0 });
     });
 
     it.each([
@@ -349,7 +295,7 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
       const head = await callRoute('HEAD');
 
       await sleep(100);
-      expect({ streams: created.length, stillOpen: openFds.size }).toEqual({ streams: 0, stillOpen: 0 });
+      expect({ streams: created.length, stillOpen: files.openFds.size }).toEqual({ streams: 0, stillOpen: 0 });
       expect(head.status).toBe(200);
       expect(head.body).toBeNull();
 

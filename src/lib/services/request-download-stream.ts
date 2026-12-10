@@ -77,14 +77,20 @@ export function streamZip(requestId: string, filePaths: string[]): Readable {
 }
 
 /**
- * Sends one file as the client reads the response. A cancel closes the file; a read error is
- * logged and ends the stream with an error.
+ * Sends one file as the client reads the response, never past `size` (the Content-Length, from
+ * the same stat; at least 1): a file that grew since then sends no extra byte. A cancel closes the
+ * file. A read error after the open is logged and ends the stream with an error; a failed open is
+ * not logged here, since the caller answers it with a 500 and logs it there.
  */
-export function streamFile(requestId: string, filePath: string): Readable {
-  const fileStream = fs.createReadStream(filePath);
+export function streamFile(requestId: string, filePath: string, size: number): Readable {
+  const fileStream = fs.createReadStream(filePath, { start: 0, end: size - 1 });
+  let opened = false;
+  fileStream.once('open', () => {
+    opened = true;
+  });
   // A cancel destroys the stream without an error, so only a real read error is logged
   fileStream.on('error', err => {
-    logger.error('File stream error', { requestId, error: err.message });
+    if (opened) logger.error('File stream error', { requestId, error: err.message });
   });
   return fileStream;
 }

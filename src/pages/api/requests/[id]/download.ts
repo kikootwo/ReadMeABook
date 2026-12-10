@@ -20,7 +20,7 @@ export const config = {
   api: {
     // No request body is read
     bodyParser: false,
-    // Security setting: with a limit, Next logs "API response for <req.url> exceeds 4 MB" for a
+    // Security setting: with a limit, Next logs "API response for <req.url> exceeds 4MB" for a
     // large download, and req.url holds the download token. Do not remove.
     responseLimit: false,
   },
@@ -47,6 +47,55 @@ function sendJson(res: NextApiResponse, status: number, body: { error: string; m
 
 const firstValue = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 
+/** True once the client has left: nothing more is opened or written for it */
+const clientGone = (req: NextApiRequest, res: NextApiResponse) => req.destroyed || res.destroyed;
+
+/** Resolves true once the file is open, false if the stream closed first; rejects on an open error */
+function whenOpen(source: Readable): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    const settle = (finish: () => void) => () => {
+      source.off('ready', onReady).off('error', onError).off('close', onClose);
+      finish();
+    };
+    const onReady = settle(() => resolve(true));
+    const onClose = settle(() => resolve(false));
+    const onError = (error: Error) => settle(() => reject(error))();
+    source.once('ready', onReady).once('error', onError).once('close', onClose);
+  });
+}
+
+/**
+ * Sends one open file and ends the response only when exactly `size` bytes went out. The read
+ * stops at `size`, so a file that grew sends no extra byte; one that shrank destroys the response,
+ * so the client sees a broken transfer. The response is never ended by pipe: with
+ * strictContentLength, a mismatched end() or write() throws, and from pipe's listener that would
+ * be an uncaught exception.
+ */
+function sendFile(source: Readable, size: number, headers: Record<string, string>, res: NextApiResponse, requestId: string) {
+  let sent = 0;
+  // Added before pipe's own listener, so it runs first for each chunk: a chunk past `size` (not
+  // expected, the read is bounded) destroys the response before pipe writes it, and a write to a
+  // destroyed response is dropped without a throw
+  source.on('data', (chunk: Buffer) => {
+    sent += chunk.length;
+    if (sent <= size || res.destroyed) return;
+    logger.error('File read past its announced size', { requestId, sent, size });
+    res.destroy();
+    source.destroy();
+  });
+  // Without a listener a stream error would crash the process; the stream already logged it
+  source.on('error', () => res.destroy());
+  source.on('end', () => {
+    if (res.destroyed) return;
+    if (sent === size) return void res.end();
+    logger.error('File ended before its announced size', { requestId, sent, size });
+    res.destroy();
+  });
+  res.strictContentLength = true;
+  res.writeHead(200, headers);
+  source.pipe(res, { end: false });
+}
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const method = req.method ?? '';
   if (method !== 'GET' && method !== 'HEAD') return answerOtherMethod(method, res);
@@ -66,23 +115,39 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       http.validateHeaderValue(name, value);
     }
 
-    if (method === 'HEAD') {
+    // HEAD, or an empty file: the head is the whole answer, no file is opened
+    if (method === 'HEAD' || prepared.size === 0) {
       res.writeHead(200, prepared.headers);
       res.end();
       return;
     }
 
+    // The client left during the checks: open nothing
+    if (clientGone(req, res)) return;
+
     // Opened inside the try: a zip whose file is gone throws here and gets the 500 below
     const source = prepared.openBody();
     body = source;
-    // Without a listener a stream error would crash the process; the stream already logged it
-    source.on('error', () => res.destroy());
     // A cancel destroys the source without an error, so it is not logged as one
     res.once('close', () => {
       if (!res.writableFinished) source.destroy();
     });
-    res.writeHead(200, prepared.headers);
-    source.pipe(res);
+
+    if (prepared.size === null) {
+      // A zip: the head goes out at once. The stream already logged any error
+      source.on('error', () => res.destroy());
+      res.writeHead(200, prepared.headers);
+      source.pipe(res);
+      return;
+    }
+
+    // One file: the head goes out once the file is open, so a file that cannot be opened gets
+    // the 500 below. The client may leave while it opens
+    if (!(await whenOpen(source)) || clientGone(req, res)) {
+      source.destroy();
+      return;
+    }
+    sendFile(source, prepared.size, prepared.headers, res, id);
   } catch (error) {
     body?.destroy();
     // Mid-response: the stream already logged its failure, so only cut the connection
