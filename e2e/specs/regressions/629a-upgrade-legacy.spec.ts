@@ -157,7 +157,10 @@ test('629a upgrade-seed: imports queued on audiobook-jobs by the release (active
   expect(out.statuses, 'all three requests processing').toEqual({ l1: 'processing', l2: 'processing', l3: 'processing' });
   expect(cases.l1.oldBullId, 'L1 row holds a numeric Bull id').toMatch(/^\d+$/);
   const row = (k: Key) => (out.rows || []).find((r) => r.id === cases[k].rowId);
-  expect(row('l1')?.status, 'L1 import running (held)').toBe('active');
+  // 1.3.0 writes the Bull id after the add: a job that turns active first leaves its row `pending`
+  // (the add-then-write race); the job's own state below is what shows L1 running
+  expect(['active', 'pending'], 'L1 row active, or pending through 1.3.0 add-then-write race').toContain(row('l1')?.status);
+  expect(out.l1HeldPid, 'L1 merge held').toBeTruthy();
   expect(row('l2')?.bullJobId, 'L2 row holds its Bull id').toBe(cases.l2.oldBullId);
   expect(row('l3')?.bullJobId, 'L3 row holds no Bull id').toBe('');
   const job = (k: Key) => (out.mainQueue || []).find((j) => j.id === cases[k].oldBullId);
