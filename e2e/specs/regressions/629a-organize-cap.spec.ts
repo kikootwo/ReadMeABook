@@ -22,8 +22,7 @@
  * Fails on main: all six merges are held at once, `bull:audiobook-organize:*` stays empty, and the
  * rows hold numeric Bull ids.
  *
- * Left as test.fixme for the second commit (findQueuedImport, priority 9): the duplicate-import
- * cases, the refused manual and bulk imports, and the priority proof (bottom of this file).
+ * The duplicate-import refusals and the priority proof are in 629a-duplicate-import.spec.ts.
  */
 
 import { test, expect } from '@playwright/test';
@@ -274,48 +273,4 @@ test('#629a imports run two at a time on audiobook-organize; other job types are
   expect.soft(out.mainQueueOrganize, 'no organize_files job left on audiobook-jobs').toEqual([]);
   expect.soft(out.organizeRepeat, 'no repeatable job on audiobook-organize').toBe('0');
   expect.soft(out.mergeErrors, 'no merge failed').toEqual([]);
-});
-
-/*
- * Second commit (findQueuedImport, the two call sites, priority 9, the manual/bulk refusals).
- * Each runs inside a hold window like the one above: holdAllMerges, bulk-import enough generated
- * books to fill both slots (sampleUntil heldConcat === 2), do the steps, then releaseAllHeld and
- * wait for the queue to drain. Seeded fake ASINs, generated audio, fake clients only.
- */
-
-test.fixme('#629a duplicate imports: retry_failed_imports and the Retry API do not queue a second import', async () => {
-  // 1. Seed request X (fake ASIN B0E2E629AX, seedBook) at `awaiting_import`, with a selected
-  //    download_history row whose download_path is a generated MP3 folder under ROOT (genMp3, short).
-  // 2. With both slots held: rmab.triggerScheduledJob('retry_failed_imports') -> wait for that job's
-  //    row `completed`; X has exactly one organize_files row, its job waiting on audiobook-organize
-  //    (bullJobs(ORGANIZE_QUEUE, ['waiting']) holds organizeBullId(row)).
-  // 3. Trigger it again -> its job_events hold `Import for request <X> is already queued or running,
-  //    not queueing another`; still one organize row for X.
-  // 4. PATCH /api/requests/<X> { action: 'retry' } -> 409, body.error 'ImportQueued'; still one row.
-  // 5. releaseAllHeld; wait X delivered; snapshot shas('/media/audiobooks') (242-helpers).
-  // 6. Add one more organize_files job for X straight onto audiobook-organize (organizeRow + addBullJob
-  //    with jobId organizeBullId(row)) -> its row ends `completed`, the log has one line starting
-  //    `Request <X> is already imported` (match by its start: the code ends it with `(<status>), not
-  //    importing again; post-import steps not repeated`), the library sha snapshot is unchanged, X has
-  //    one library folder with one m4b.
-});
-
-test.fixme('#629a manual and bulk import of a request whose import is queued are refused', async () => {
-  // 1. Seed request Y (fake ASIN) at `failed` (failedRequest from 434-helpers) and, with both slots
-  //    held, queue its import (manual import of a generated folder) so it waits on audiobook-organize.
-  // 2. POST /api/admin/manual-import { audiobookId: Y's book, folderPath, cleanupSource: false } -> 409,
-  //    message 'An import for this request is already queued or running'; one organize row for Y.
-  // 3. POST /api/admin/bulk-import/execute { imports: [{ folderPath, asin: Y's ASIN }] } -> 200 with
-  //    results[0] { success: false, error: 'An import for this book is already queued or running' };
-  //    still one organize row for Y.
-  // 4. releaseAllHeld; Y delivered once (one library folder, one m4b).
-});
-
-test.fixme('#629a priority: a user import queued after a bulk batch runs before the batch waiting', async () => {
-  // 1. Both slots held by bulk imports, four more bulk imports waiting (priority 9: bullJobs shows it).
-  // 2. A user import for request U (fake ASIN, `processing` request + organizeRow) added straight onto
-  //    audiobook-organize at priority 8 with jobId organizeBullId(row) (addBullJob).
-  // 3. Release the first hold (release(heldPids()[0])) -> the next merge held is U's: U's row reads
-  //    `active` before any of the four waiting bulk rows; bull:audiobook-organize:wait still 4.
-  // 4. releaseAllHeld; all delivered, one copy each.
 });
