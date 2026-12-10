@@ -12,7 +12,7 @@
  * - W2 HEAD: content-length = size, the W1 header map (less date and keep-alive), no body.
  * - W3 Range bytes=0-99: 200 and the full file, no accept-ranges or content-range. Resume does not
  *   exist; this only pins today's answer.
- * - W4 OPTIONS, POST, TRACE, PROPFIND with the token: 204 + allow / 405 / 500 (Next refuses TRACE before the route) / 400; only the 500 has a body.
+ * - W4 OPTIONS, POST, TRACE, PROPFIND with the token: 204 + allow / 405 / 400 / 400, no body.
  * - W5 the app log after W1 holds neither the download token nor Next's "exceeds 4 MB" warning.
  * - W6 no token, a garbage token, the token on another request id: 401 JSON with today's bodies.
  * - W7 an unknown page and an unknown API path: 404 HTML.
@@ -110,13 +110,12 @@ async function runCases(base: string, requestId: string, downloadUrl: string, to
   expect.soft(w3.body.length, 'W3 bytes received').toBe(SIZE);
   expect.soft(w3.sha256, 'W3 sha256').toBe(fileSha);
 
-  // W4: methods other than GET and HEAD run no check. All but TRACE send no body. On main, TRACE
-  // never reaches the route: Next builds a fetch Request, which refuses TRACE ("'TRACE' HTTP method
-  // is unsupported"), so the answer is Next's plain-text 500 "Internal Server Error" (21 bytes).
+  // W4: methods other than GET and HEAD run no check and send no body.
   const methods: [string, number, string | undefined, number][] = [
     ['OPTIONS', 204, 'GET, HEAD, OPTIONS', 0],
     ['POST', 405, undefined, 0],
-    ['TRACE', 500, undefined, 'Internal Server Error'.length],
+    // Main answered TRACE with Next's 500 "Internal Server Error" before the move (Next refused it before the route).
+    ['TRACE', 400, undefined, 0],
     ['PROPFIND', 400, undefined, 0],
   ];
   for (const [method, status, allow, bodyBytes] of methods) {
