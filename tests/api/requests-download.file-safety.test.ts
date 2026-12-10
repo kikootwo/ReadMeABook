@@ -154,17 +154,21 @@ describe('GET /api/requests/[id]/download (files kept safe)', () => {
       return record();
     });
     const created = recordStreams();
+    const consoleSpies = (['warn', 'error', 'log'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
 
     await leaveAfter(50);
     await waitFor(() => checked, 3000);
     await sleep(300);
 
+    const consoleLines = consoleSpies.flatMap((spy) => spy.mock.calls.map((args) => args.map(String).join(' ')));
     expect({
       stillOpen: files.openFds.size,
       notDestroyed: created.filter((stream) => !stream.destroyed).length,
       errors: errors(),
       uncaught: uncaught.map(String),
-    }).toEqual({ stillOpen: 0, notDestroyed: 0, errors: [], uncaught: [] });
+      // Next warns, outside production, about a handler that sent nothing, with the URL and its token
+      consoleWithToken: consoleLines.filter((line) => line.includes('token=')),
+    }).toEqual({ stillOpen: 0, notDestroyed: 0, errors: [], uncaught: [], consoleWithToken: [] });
   });
 
   it('sends exactly Content-Length bytes of a file that grew after the checks, and the connection carries the next answer', async () => {

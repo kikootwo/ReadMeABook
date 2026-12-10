@@ -50,6 +50,16 @@ const firstValue = (value: string | string[] | undefined) => (Array.isArray(valu
 /** True once the client has left: nothing more is opened or written for it */
 const clientGone = (req: NextApiRequest, res: NextApiResponse) => req.destroyed || res.destroyed;
 
+/**
+ * Closes the response of a client that left. end() after destroy() sends nothing; it marks the
+ * response finished, since outside production Next warns about a handler that sent nothing, with
+ * req.url, which holds the token
+ */
+function endForGoneClient(res: NextApiResponse) {
+  res.destroy();
+  res.end();
+}
+
 /** Resolves true once the file is open, false if the stream closed first; rejects on an open error */
 function whenOpen(source: Readable): Promise<boolean> {
   return new Promise((resolve, reject) => {
@@ -123,7 +133,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     // The client left during the checks: open nothing
-    if (clientGone(req, res)) return;
+    if (clientGone(req, res)) return endForGoneClient(res);
 
     // Opened inside the try: a zip whose file is gone throws here and gets the 500 below
     const source = prepared.openBody();
@@ -145,7 +155,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // the 500 below. The client may leave while it opens
     if (!(await whenOpen(source)) || clientGone(req, res)) {
       source.destroy();
-      return;
+      return endForGoneClient(res);
     }
     sendFile(source, prepared.size, prepared.headers, res, id);
   } catch (error) {
