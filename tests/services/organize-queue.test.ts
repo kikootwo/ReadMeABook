@@ -285,6 +285,34 @@ describe('import queue (#629)', () => {
       }
     });
 
+    it("a refused job from another folder logs a warning naming both folders and that its own was not imported; the same folder logs today's info line; the result is the same", async () => {
+      await startService();
+      const handler = organizeProcessors(organizeQueueMock)[0][1];
+      const first = holdImport();
+      const a = handler(importJob('organize-a'));
+      await flush();
+      const refused = { success: true, message: 'Import already running, not started again', requestId: 'req-1' };
+
+      try {
+        const other = importJob('organize-b');
+        await expect(handler({ ...other, data: { ...other.data, downloadPath: '/downloads/manual pick' } })).resolves.toEqual(refused);
+        expect(log.warn).toHaveBeenCalledWith(
+          "Import for request req-1 is already running from /downloads/book, not starting another; this job's folder /downloads/manual pick was not imported"
+        );
+        expect(log.info).not.toHaveBeenCalledWith('Import for request req-1 is already running, not starting another');
+
+        log.warn.mockClear();
+        await expect(handler(importJob('organize-c'))).resolves.toEqual(refused);
+        expect(log.info).toHaveBeenCalledWith('Import for request req-1 is already running, not starting another');
+        expect(log.warn).not.toHaveBeenCalled();
+        expect(processOrganizeFiles).toHaveBeenCalledTimes(1);
+      } finally {
+        // End the running import even when a check fails, so the request is not left claimed for the next case
+        first().resolve({ success: true });
+        await a;
+      }
+    });
+
     it('a stall replay of the same Bull job is not refused, and the request stays claimed until both copies end', async () => {
       await startService();
       const handler = organizeProcessors(organizeQueueMock)[0][1];

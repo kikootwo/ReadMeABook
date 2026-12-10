@@ -182,16 +182,20 @@ export async function findQueuedImport(requestId: string, main: Queue.Queue, org
 /**
  * Request id -> the Bull job importing it in this process. `copies` counts runs of that same job
  * (a stall replay while the first copy still runs keeps today's handling and is not refused).
+ * `downloadPath` is the running job's folder, named when a job from another folder is refused.
  */
-const runningImports = new Map<string, { bullJobId: string; copies: number }>();
+const runningImports = new Map<string, { bullJobId: string; downloadPath?: string; copies: number }>();
 
-/** Claim the request for this job: false while a different job imports it here. Synchronous, so check and claim are one step */
-function claimImportRun(requestId: string, bullJobId: string): boolean {
+/**
+ * Claim the request for this job: null when claimed, else the running entry of the different job
+ * importing it here. Synchronous, so check and claim are one step
+ */
+function claimImportRun(requestId: string, bullJobId: string, downloadPath?: string): { downloadPath?: string } | null {
   const current = runningImports.get(requestId);
-  if (current && current.bullJobId !== bullJobId) return false;
+  if (current && current.bullJobId !== bullJobId) return current;
   if (current) current.copies++;
-  else runningImports.set(requestId, { bullJobId, copies: 1 });
-  return true;
+  else runningImports.set(requestId, { bullJobId, downloadPath, copies: 1 });
+  return null;
 }
 
 function releaseImportRun(requestId: string, bullJobId: string): void {
@@ -209,8 +213,15 @@ function releaseImportRun(requestId: string, bullJobId: string): void {
 export async function runImportJob(job: BullJob<OrganizeFilesPayload>): Promise<unknown> {
   const requestId = job.data?.requestId;
   const bullJobId = String(job.id);
-  if (requestId && !claimImportRun(requestId, bullJobId)) {
-    RMABLogger.forJob(job.data.jobId, 'OrganizeFiles').info(`Import for request ${requestId} is already running, not starting another`);
+  const running = requestId ? claimImportRun(requestId, bullJobId, job.data.downloadPath) : null;
+  if (running) {
+    const jobLog = RMABLogger.forJob(job.data.jobId, 'OrganizeFiles');
+    // A different folder (a manual import racing a retry) is dropped: say so where an admin will see it
+    if (job.data.downloadPath !== running.downloadPath) {
+      jobLog.warn(`Import for request ${requestId} is already running from ${running.downloadPath}, not starting another; this job's folder ${job.data.downloadPath} was not imported`);
+    } else {
+      jobLog.info(`Import for request ${requestId} is already running, not starting another`);
+    }
     return { success: true, message: 'Import already running, not started again', requestId };
   }
   try {
