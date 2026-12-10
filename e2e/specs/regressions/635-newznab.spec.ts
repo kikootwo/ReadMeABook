@@ -14,7 +14,8 @@
  * of a link on another host is refused; a t=get that redirects to the tracker carries no key there.
  * Cleanup restores fake Prowlarr and bootstrap's indexers through the API save (never psql).
  * #661: after a save the server could not confirm, Download Client shows no unsaved change and
- * Indexers keeps Save on (that save is answered in the browser, so nothing is stored).
+ * Indexers keeps Save on (that save is answered in the browser, so nothing is stored). #664: its
+ * message, still shown on Download Client, names the Indexers tab.
  * `describe('wizard')`: the setup wizard's Prowlarr step (staged like #581) against both servers.
  */
 
@@ -148,7 +149,7 @@ test('settings: a Prowlarr install shows the one hint and keeps the Prowlarr lab
   await darkShot(browser, 'settings-indexers-prowlarr-375-dark');
 });
 
-const UNCONFIRMED = 'Settings saved, but the server did not answer, so its type was not checked. Test the connection, then save again.';
+const UNCONFIRMED = 'Settings saved, but the server did not answer, so its type was not checked. On the Indexers tab, test the connection, then save again.';
 const SAVE_PUTS = new Set(['/api/admin/settings/prowlarr', '/api/admin/settings/prowlarr/indexers']);
 
 test('settings: after an unconfirmed save, Download Client has no unsaved change and Indexers keeps Save on (#661)', async ({ browser }) => {
@@ -175,6 +176,7 @@ test('settings: after an unconfirmed save, Download Client has no unsaved change
 
       await page.getByRole('button', { name: /Download Client/ }).click();
       await expect(page.getByRole('heading', { name: 'Download Clients' })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(UNCONFIRMED)).toBeVisible();
       await page.waitForTimeout(800);
       await fullShot(page, `unconfirmed-save-download-tab-${view.tag}`);
       await expect(page.getByText('Please test the connection before saving')).toHaveCount(0);
