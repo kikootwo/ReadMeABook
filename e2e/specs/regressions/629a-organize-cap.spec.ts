@@ -280,9 +280,10 @@ test.fixme('#629a duplicate imports: retry_failed_imports and the Retry API do n
   // 4. PATCH /api/requests/<X> { action: 'retry' } -> 409, body.error 'ImportQueued'; still one row.
   // 5. releaseAllHeld; wait X delivered; snapshot shas('/media/audiobooks') (242-helpers).
   // 6. Add one more organize_files job for X straight onto audiobook-organize (organizeRow + addBullJob
-  //    with jobId organizeBullId(row)) -> its row ends `completed`, the log has `Request <X> is already
-  //    imported (<status>), not importing again`, the library sha snapshot is unchanged, X has one
-  //    library folder with one m4b.
+  //    with jobId organizeBullId(row)) -> its row ends `completed`, the log has one line starting
+  //    `Request <X> is already imported` (match by its start: the code ends it with `(<status>), not
+  //    importing again; post-import steps not repeated`), the library sha snapshot is unchanged, X has
+  //    one library folder with one m4b.
 });
 
 test.fixme('#629a manual and bulk import of a request whose import is queued are refused', async () => {
