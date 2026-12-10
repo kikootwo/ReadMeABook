@@ -15,9 +15,11 @@ export interface JobRowRef {
 }
 
 /**
- * Rows a lifecycle write for `job` updates: every row holding its Bull id (a duplicate add with a
- * fixed id keeps both rows in step), and its own row while that row has no Bull id yet. A row
- * pointed at another Bull id (an import forwarded to the import queue) is not touched.
+ * Rows a lifecycle write for `job` updates: every row holding its Bull id, and its own row while
+ * that row has no Bull id yet. A duplicate add with a fixed id while the first job is still queued
+ * or running gets that job's events on both rows; a duplicate add after it finished stays `pending`
+ * (Bull keeps the finished job and ignores the add; so before #669 too). A row pointed at another
+ * Bull id (an import forwarded to the import queue) is not touched.
  * `active` and `stuck` never move a row back from `completed`.
  */
 export function jobRowWhere(job: JobRowRef, status: string): Record<string, unknown> {

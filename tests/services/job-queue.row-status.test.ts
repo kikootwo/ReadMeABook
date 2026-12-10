@@ -148,6 +148,28 @@ describe('job row status (#669)', () => {
       expect((service as unknown as { rowWrites: { tails: Map<string, unknown> } }).rowWrites.tails.size).toBe(0);
     });
 
+    it('an active write still in flight when the last attempt fails: the row ends failed', async () => {
+      const { service, handlers } = await startService();
+      queueMock.add.mockResolvedValue({ id: '13' });
+      const rowId = await notify(service);
+      const job = { id: '13', name: 'send_notification', data: { jobId: rowId } };
+
+      let releaseActive: (() => void) | undefined;
+      prismaMock.job.updateMany.mockImplementationOnce(async (args: { where: Where; data: Record<string, unknown> }) => {
+        await new Promise<void>((resolve) => { releaseActive = resolve; });
+        return applyUpdateMany(args);
+      });
+      const active = handlers.active(job, Promise.resolve());
+      await vi.waitFor(() => expect(releaseActive).toBeDefined());
+      // The "not completed" condition does not stop this active write; only the write order does
+      const failed = handlers.failed(job, new Error('webhook refused'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      releaseActive?.();
+      await Promise.all([active, failed]);
+
+      expect(rowById(rowId)).toMatchObject({ status: 'failed', errorMessage: 'webhook refused' });
+    });
+
     it('an active or stuck write that comes after completed leaves the row completed', async () => {
       const { service, handlers } = await startService();
       queueMock.add.mockResolvedValue({ id: '11' });
