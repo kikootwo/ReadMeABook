@@ -7,13 +7,15 @@
 
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { RequestActionsDropdown } from '@/app/admin/components/RequestActionsDropdown';
 
+// Real refs (attached by the component), so the click-outside handler sees the button and the menu
 vi.mock('@/hooks/useSmartDropdownPosition', () => ({
   useSmartDropdownPosition: () => ({
-    containerRef: { current: null },
-    dropdownRef: { current: null },
+    containerRef: React.useRef<HTMLDivElement>(null),
+    dropdownRef: React.useRef<HTMLDivElement>(null),
     positionAbove: false,
     style: { position: 'fixed', top: 0, left: 0, minWidth: 120 },
   }),
@@ -134,5 +136,67 @@ describe('RequestActionsDropdown', () => {
 
     fireEvent.click(screen.getByText('Grab Ebook'));
     await waitFor(() => expect(onFetchEbook).toHaveBeenCalledWith('req-2'));
+  });
+});
+
+describe('RequestActionsDropdown open and close (#666)', () => {
+  const renderMenu = (onManualSearch = vi.fn().mockResolvedValue(undefined)) => {
+    render(
+      <div>
+        <p>Outside the menu</p>
+        <RequestActionsDropdown
+          request={{ requestId: 'req-666', title: 'Menu Book', author: 'Author', status: 'pending' }}
+          onManualSearch={onManualSearch}
+          onCancel={vi.fn().mockResolvedValue(undefined)}
+          onDelete={vi.fn()}
+        />
+      </div>
+    );
+    return { button: screen.getByTitle('Actions'), onManualSearch };
+  };
+
+  it('closes when the Actions button is clicked a second time', async () => {
+    const user = userEvent.setup();
+    const { button } = renderMenu();
+
+    await user.click(button);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+
+    await user.click(button);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('closes on Escape and returns focus to the Actions button', async () => {
+    const user = userEvent.setup();
+    const { button } = renderMenu();
+
+    await user.click(button);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    screen.getByRole('menuitem', { name: /Manual Search/ }).focus();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(button).toHaveFocus();
+  });
+
+  it('still closes on a click outside the menu', async () => {
+    const user = userEvent.setup();
+    const { button } = renderMenu();
+
+    await user.click(button);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+
+    await user.click(screen.getByText('Outside the menu'));
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('still closes after an item is chosen', async () => {
+    const user = userEvent.setup();
+    const { button, onManualSearch } = renderMenu();
+
+    await user.click(button);
+    await user.click(screen.getByRole('menuitem', { name: /Manual Search/ }));
+    expect(screen.queryByRole('menu')).toBeNull();
+    await waitFor(() => expect(onManualSearch).toHaveBeenCalledWith('req-666'));
   });
 });

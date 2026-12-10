@@ -86,7 +86,7 @@ describe('PUT /api/admin/settings/prowlarr: server type', () => {
     expect(status).toBe(200);
     expect(written()).toEqual({ prowlarr_url: 'http://elsewhere.test:5076', prowlarr_api_key: 'enc:key-456', prowlarr_server_type_unconfirmed: 'true' });
     expect(payload).toMatchObject({ serverType: 'newznab', indexersCleared: false, serverTypeConfirmed: false });
-    expect(payload.message).toBe('Settings saved, but the server did not answer, so its type was not checked. Test the connection, then save again.');
+    expect(payload.message).toBe('Settings saved, but the server did not answer, so its type was not checked. On the Indexers tab, test the connection, then save again.');
   });
 
   it('says the type could not be confirmed when the server answered but did not confirm it (for example a refused key)', async () => {
@@ -95,7 +95,7 @@ describe('PUT /api/admin/settings/prowlarr: server type', () => {
     expect(status).toBe(200);
     expect(written()).toMatchObject({ prowlarr_server_type_unconfirmed: 'true' });
     expect(payload).toMatchObject({ success: true, serverTypeConfirmed: false });
-    expect(payload.message).toBe("Settings saved, but the server's type could not be confirmed. Test the connection, then save again.");
+    expect(payload.message).toBe("Settings saved, but the server's type could not be confirmed. On the Indexers tab, test the connection, then save again.");
   });
 
   it('keeps the saved indexers when the type stays the same, and writes no type row for Prowlarr', async () => {

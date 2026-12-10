@@ -8,6 +8,15 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import type { Page } from '@playwright/test';
 
+/**
+ * Waits until every animation that ends (CSS transitions, finite CSS animations) has stopped.
+ * Endless ones (the header's pulsing update-available dot, spinners, skeleton pulses) never stop,
+ * so they are skipped: the update dot shows only when the browser's GitHub version check answers
+ * in time, and a wait on it would hang or pass on that timing.
+ */
+export const settleAnimations = (page: Page) =>
+  page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity));
+
 /** True when run.mjs started the exec bridge (untainted runs only). */
 export const execBridgeAvailable = () => Boolean(process.env.E2E_EXEC_BRIDGE_URL && process.env.E2E_EXEC_TOKEN);
 export const EXEC_BRIDGE_SKIP = 'needs the exec bridge (docker exec into the stack), which run.mjs only provides for untainted runs';

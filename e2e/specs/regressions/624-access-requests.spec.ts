@@ -16,12 +16,14 @@
  * Test 2, tagging on:
  *  2. carol (approval) presses Request on the card → toast "Access requested", "Access Requested";
  *     Access request pill on the dashboard approval card (own row under the title at 1280, 1024 and 375; the title keeps the row),
- *     the requests table and carol's My Requests; the row menu and the approval card's details window
- *     offer nothing that starts work. erin (approval) and frank (approval) ask through the API. Web
+ *     the requests table and carol's My Requests; the approval card's details window offers nothing
+ *     that starts work, the row menu offers Delete Request. erin (approval) and frank (approval) ask through the API. Web
  *     approve (carol), token approve (frank) → available, req:<user> on K's item. After each approval
  *     the spec waits up to 90 s for the job queue to go quiet (recorded, not asserted).
  *  3. dave (auto) presses Request → toast "Access granted", back to "In Your Library"; the admin's POST
- *     → 201 available.
+ *     → 201 available. With the Explicit mark setting on (adds Mark explicit to an ordinary request), the
+ *     row menu of dave's granted access request offers nothing that starts work or marks it, while
+ *     alice's ordinary available request of K in the same table offers Mark explicit (shots).
  *  4. erin denied → "Access Denied" (card, modal); a second POST → 409 DuplicateRequest.
  *  5. hank (approval) waits; a full library scan and a recently-added check leave it waiting, unmarked,
  *     untagged.
@@ -49,7 +51,7 @@ import { madeUpBook, requestStatus, runJob, setTagging } from './232-tag-helpers
 import { createToken, inDays, setApprovalSetting } from './558-token-helpers';
 import {
   accessRow, adminViewer, ask, cardAndModal, deliverK, expectNoAccessLook, footprint, historyRows, hoverCard, issueBadge, jobRows, lastSeq, pageFor, parseRow,
-  popularEntry, reqTags, rowMenu, settleQueue, shot, user, type User,
+  grantedRowMenus, popularEntry, reqTags, rowMenu, settleQueue, shot, user, type User,
 } from './624-helpers';
 
 test.skip(!execBridgeAvailable(), EXEC_BRIDGE_SKIP);
@@ -164,6 +166,7 @@ test('#624 tagging on: access requests grant a tag and never search or download'
   if (adminPost.body?.request?.id) accessIds.push(adminPost.body.request.id);
   ev.settle3 = await settleQueue();
   ev.granted = { dave: rowOf(dave), daveCard: await cardAndModal(browser, dave, K, DIR, 'on-granted'), tags: await reqTags(abs, k.itemId) };
+  ev.grantedMenus = await grantedRowMenus(browser, admin, K, { granted: dave.name, ordinary: alice.name }, DIR);
 
   // 4. erin denied → Access Denied; a second POST → 409 DuplicateRequest
   const erinId = rowOf(erin).id;
@@ -248,10 +251,14 @@ test('#624 tagging on: access requests grant a tag and never search or download'
     approvalPillOwnRow375: true, approvalTitleFullRow375: true,
   });
   const offered = ev.offered as { menu1280: string[]; details: { manualImport: number; interactiveSearch: number } };
+  expect.soft(offered.menu1280, 'row menu of a waiting access request: Delete Request').toContain('Delete Request');
+  const menus = ev.grantedMenus as { flag: unknown; granted: string[]; ordinary: string[] };
+  expect.soft(menus.flag, 'precondition: the page knows the Explicit mark setting is on').toBe(true);
+  expect.soft(menus.ordinary, 'ordinary available request of K, same table: Mark explicit').toContain('Mark explicit');
   for (const item of ['Add Torrent', 'Manual Search', 'Interactive Search', 'Adjust Search Terms', 'Mark explicit', 'Retry Download', 'Grab Ebook']) {
-    expect.soft(offered.menu1280, `row menu of an access request: no ${item}`).not.toContain(item);
+    expect.soft(menus.granted, `row menu of a granted access request: no ${item}`).not.toContain(item);
   }
-  expect.soft(offered.menu1280, 'row menu: Delete Request').toContain('Delete Request');
+  expect.soft(menus.granted, 'row menu of a granted access request: Delete Request').toContain('Delete Request');
   expect.soft(offered.details, 'approval card details window: no Manual Import, no Interactive Search').toEqual({ manualImport: 0, interactiveSearch: 0 });
   expect.soft((ev.webApprove as { status: number; body: { accessGranted?: boolean } }).status).toBe(200);
   expect.soft((ev.webApprove as { body: { accessGranted?: boolean } }).body?.accessGranted, 'web approve: accessGranted').toBe(true);

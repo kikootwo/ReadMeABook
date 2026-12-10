@@ -5,7 +5,7 @@
 
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useLayoutEffect, useRef } from 'react';
 import { fetchWithAuth } from '@/lib/utils/api';
 import { CLIENT_PROTOCOL_MAP, type DownloadClientType } from '@/lib/interfaces/download-client.interface';
 import type { IndexerServerType } from '@/lib/utils/indexer-server-type';
@@ -34,7 +34,16 @@ interface UseIndexersSettingsProps {
   onClearIndexers: () => void;
   /** The saved settings object: a test message is shown only until the next save replaces it */
   savedSnapshot?: unknown;
+  /** A save of this tab is running: a result that arrives meanwhile outlives that save */
+  saving?: boolean;
 }
+
+/** Tag of a result that arrived while a save ran: it belongs to the snapshot that save leaves */
+const DURING_SAVE = Symbol('during save');
+
+/** The URL or key differs from the saved one (a masked key, starting with dots, is untouched) */
+const connectionChanged = (url: string, apiKey: string, savedUrl: string, savedApiKey: string): boolean =>
+  url.trim() !== savedUrl.trim() || (!apiKey.startsWith('••••') && apiKey !== savedApiKey);
 
 const otherType = (type: IndexerServerType): IndexerServerType => (type === 'newznab' ? 'prowlarr' : 'newznab');
 
@@ -76,24 +85,36 @@ export function useIndexersSettings({
   onRefreshIndexers,
   onClearIndexers,
   savedSnapshot,
+  saving = false,
 }: UseIndexersSettingsProps) {
   const [testing, setTesting] = useState(false);
   const [tested, setTested] = useState<{ result: TestResult; snapshot: unknown } | null>(null);
+  // What is on screen now: a test request reads it when its answer arrives, not what it started with
+  const shown = { prowlarrUrl, prowlarrApiKey, originalProwlarrUrl, originalProwlarrApiKey, configuredIndexersCount, indexersLoaded, savedServerType, redetect, savedSnapshot, saving };
+  const latest = useRef(shown);
+  useLayoutEffect(() => {
+    latest.current = shown;
+  });
+  // The save that was running when a result arrived has ended: the result belongs to what it left
+  const [wasSaving, setWasSaving] = useState(saving);
+  if (wasSaving !== saving) {
+    setWasSaving(saving);
+    if (!saving && tested?.snapshot === DURING_SAVE) setTested({ ...tested, snapshot: savedSnapshot });
+  }
   // A save replaces the saved snapshot: the earlier test message no longer describes what is on screen
-  const testResult = tested && tested.snapshot === savedSnapshot ? tested.result : null;
-  const setTestResult = (result: TestResult | null) => setTested(result && { result, snapshot: savedSnapshot });
+  const testResult = tested && (tested.snapshot === savedSnapshot || tested.snapshot === DURING_SAVE) ? tested.result : null;
+  const setTestResult = (result: TestResult | null) =>
+    setTested(result && { result, snapshot: latest.current.saving ? DURING_SAVE : latest.current.savedSnapshot });
   const [showConnectionChangeConfirm, setShowConnectionChangeConfirm] = useState(false);
 
   /**
    * Detect if the Prowlarr URL or API key has changed from the saved values.
    * A masked API key (starting with dots) means the user hasn't touched it.
    */
-  const hasConnectionChanged = useCallback((): boolean => {
-    const urlChanged = prowlarrUrl.trim() !== originalProwlarrUrl.trim();
-    const apiKeyChanged = !prowlarrApiKey.startsWith('••••') &&
-      prowlarrApiKey !== originalProwlarrApiKey;
-    return urlChanged || apiKeyChanged;
-  }, [prowlarrUrl, prowlarrApiKey, originalProwlarrUrl, originalProwlarrApiKey]);
+  const hasConnectionChanged = useCallback(
+    (): boolean => connectionChanged(prowlarrUrl, prowlarrApiKey, originalProwlarrUrl, originalProwlarrApiKey),
+    [prowlarrUrl, prowlarrApiKey, originalProwlarrUrl, originalProwlarrApiKey]
+  );
 
   /**
    * A test (or an indexer fetch) found `serverType`. Indexer IDs mean nothing across types, so a
@@ -102,11 +123,13 @@ export function useIndexersSettings({
    * server decides by its own probe. Returns true when the list was cleared.
    */
   const applyServerType = useCallback((serverType: IndexerServerType): boolean => {
-    const clear = serverType !== listServerType(savedServerType, redetect) && (configuredIndexersCount > 0 || !indexersLoaded);
+    // Read when the answer arrives: the list may have changed while the request ran
+    const now = latest.current;
+    const clear = serverType !== listServerType(now.savedServerType, now.redetect) && (now.configuredIndexersCount > 0 || !now.indexersLoaded);
     if (clear) onClearIndexers();
-    onRedetectChange?.(serverType !== savedServerType);
+    onRedetectChange?.(serverType !== now.savedServerType);
     return clear;
-  }, [redetect, savedServerType, configuredIndexersCount, indexersLoaded, onClearIndexers, onRedetectChange]);
+  }, [onClearIndexers, onRedetectChange]);
 
   /**
    * Execute the actual Prowlarr connection test
@@ -114,27 +137,30 @@ export function useIndexersSettings({
   const executeTest = async (shouldClearIndexers: boolean) => {
     setTesting(true);
     setTestResult(null);
+    // The answer counts only for the address and key it tested: an edit made meanwhile voids it
+    const sent = { url: prowlarrUrl, apiKey: prowlarrApiKey };
+    const stillShown = () => latest.current.prowlarrUrl === sent.url && latest.current.prowlarrApiKey === sent.apiKey;
 
     try {
       const response = await fetchWithAuth('/api/admin/settings/test-prowlarr', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          url: prowlarrUrl,
-          apiKey: prowlarrApiKey,
-        }),
+        body: JSON.stringify(sent),
       });
 
       const data = await response.json();
+      const serverType: IndexerServerType = data.serverType === 'newznab' ? 'newznab' : 'prowlarr';
+      const connected = !data.success
+        ? ''
+        : serverType === 'newznab'
+          ? await newznabConnectedText(data.serverName || data.indexers?.[0]?.name || 'unnamed')
+          : `Connected to Prowlarr. Found ${data.indexers?.length || 0} indexers`;
+      if (!stillShown()) return;
 
       if (data.success) {
         onValidationChange(true);
 
-        const serverType: IndexerServerType = data.serverType === 'newznab' ? 'newznab' : 'prowlarr';
         const typeCleared = applyServerType(serverType);
-        const connected = serverType === 'newznab'
-          ? await newznabConnectedText(data.serverName || data.indexers?.[0]?.name || 'unnamed')
-          : `Connected to Prowlarr. Found ${data.indexers?.length || 0} indexers`;
 
         if (typeCleared) {
           setTestResult({ success: true, message: `${connected}. ${SERVER_TYPE_CHANGED_TEXT}` });
@@ -147,15 +173,16 @@ export function useIndexersSettings({
         } else {
           // The saved list is read through the SAVED connection: with an unsaved new URL or key,
           // reloading would only hit the old address (and report a load failure)
-          const connectionUnsaved = hasConnectionChanged();
+          const now = latest.current;
+          const connectionUnsaved = connectionChanged(now.prowlarrUrl, now.prowlarrApiKey, now.originalProwlarrUrl, now.originalProwlarrApiKey);
           setTestResult({
             success: true,
             message: connected
-              + (connectionUnsaved && !indexersLoaded ? '. Save to load your saved indexers from the new address.' : ''),
+              + (connectionUnsaved && !now.indexersLoaded ? '. Save to load your saved indexers from the new address.' : ''),
           });
 
           // Nor while the found type is not the saved one: the saved list is read as the saved type
-          if (onRefreshIndexers && !connectionUnsaved && serverType === savedServerType) {
+          if (onRefreshIndexers && !connectionUnsaved && serverType === now.savedServerType) {
             await onRefreshIndexers();
           }
         }
@@ -167,6 +194,7 @@ export function useIndexersSettings({
         });
       }
     } catch (error) {
+      if (!stillShown()) return;
       onValidationChange(false);
       const errorMsg = error instanceof Error ? error.message : 'Failed to test connection';
       setTestResult({
