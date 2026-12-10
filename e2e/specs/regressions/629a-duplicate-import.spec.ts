@@ -61,12 +61,13 @@ test.afterAll(() => {
 /** What a refusal must leave as it was: the request's rows and status, every job on the import queue. */
 interface Snapshot {
   requestRows: number;
+  /** Every job on audiobook-organize as `<bull id> <request id>`, sorted. */
   organizeJobs: string[];
   status: string;
 }
 const snapshot = (requestId: string): Snapshot => ({
   requestRows: Number(psql(`select count(*) from jobs where request_id = ${sqlStr(requestId)}`)),
-  organizeJobs: bullJobs(ORGANIZE_QUEUE).map((j) => j.id).sort(),
+  organizeJobs: bullJobs(ORGANIZE_QUEUE).map((j) => `${j.id} ${String(j.data.requestId)}`).sort(),
   status: requestStatus(requestId),
 });
 /** The request's jobs waiting/active/delayed on audiobook-organize: id and state. */
@@ -221,9 +222,13 @@ test('#629a duplicate imports: the retry job, Retry, manual import and bulk impo
     writeEvidence('629a/duplicate-import.json', { ...out, samples });
   }
 
-  const noChange = (r: { before: Snapshot; after: Snapshot } | undefined, what: string) => {
+  // `allowedFor`: a request whose new import the call was meant to queue (the other book of the bulk call)
+  const noChange = (r: { before: Snapshot; after: Snapshot } | undefined, what: string, allowedFor?: string) => {
     expect.soft(r?.after.requestRows, `${what}: no new jobs row for the request`).toBe(r?.before.requestRows);
-    expect.soft(r?.after.organizeJobs, `${what}: no new job on audiobook-organize`).toEqual(r?.before.organizeJobs);
+    const added = (r?.after.organizeJobs || []).filter((j) => !(r?.before.organizeJobs || []).includes(j));
+    expect.soft(added.filter((j) => !allowedFor || !j.endsWith(` ${allowedFor}`)), `${what}: no new job on audiobook-organize`).toEqual([]);
+    expect.soft((r?.before.organizeJobs || []).filter((j) => !(r?.after.organizeJobs || []).includes(j)), `${what}: no job left audiobook-organize`).toEqual([]);
+    if (allowedFor) expect.soft(added.length, `${what}: exactly one new job, the other book's`).toBe(1);
     expect.soft(r?.after.status, `${what}: request status unchanged`).toBe(r?.before.status);
   };
 
@@ -259,7 +264,7 @@ test('#629a duplicate imports: the retry job, Retry, manual import and bulk impo
   const zResult = out.y?.bulk?.results.find((r) => r.asin === Z.asin);
   expect.soft(yResult, 'bulk import: Y refused').toMatchObject({ success: false, error: 'An import for this book is already queued or running' });
   expect.soft(zResult?.success, 'bulk import: goes on with the other book').toBe(true);
-  noChange(out.y?.bulk, 'bulk import');
+  noChange(out.y?.bulk, 'bulk import', zResult?.requestId);
 
   // Every queued import finished once
   for (const [asin, id] of Object.entries(allIds)) {
