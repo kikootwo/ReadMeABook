@@ -12,7 +12,7 @@
  *     is still active on `audiobook-jobs` when run.mjs stops the container. L2 a `processing`
  *     request + a pending organize_files row + its job added to `audiobook-jobs` with
  *     `delay: 3600000` (Bull's own numeric id written back to the row, as addJob does). L3 as L2, but
- *     the row's `bull_job_id` stays NULL (addJob's post-add id write failed).
+ *     the row's `bull_job_id` stays NULL (addJob's post-add id write failed). L4 as L2.
  *   verify (branch): L2 and L3 promoted (`job.promote()`); L1 comes back by the main queue's stall
  *     check. Each is forwarded exactly once (one `Forwarded legacy organize_files job <old> to
  *     audiobook-organize as organize-<row id>` log line), then delivered with one library folder and
@@ -20,6 +20,10 @@
  *     re-pointed, plan change 3 on real Postgres). No organize_files job is left on `audiobook-jobs`.
  *     No requests, audiobooks or download_history rows are added (run.mjs compares the counts; the
  *     spec records its own too). Values are read first, then checked with expect.soft.
+ *     L4 (a legacy job and a new one for one request): a new-style import (its own row and
+ *     `organize-<row id>`) is added to audiobook-organize, then L4's legacy job is promoted and
+ *     forwarded. Both reach the import queue; one imports, the other ends `completed` refused (already
+ *     running, or already imported): one `Organizing:` line, one library folder.
  * Fails on main as the branch: no forward line, rows keep numeric ids, L3's row stays `pending`.
  */
 
@@ -28,9 +32,10 @@ import { execBridgeAvailable, EXEC_BRIDGE_SKIP, writeEvidence, Rmab } from '../.
 import { heldPid, holdNextMerge } from './216-merge-hold';
 import { setConfig } from './library-delete-helpers';
 import { psql, seedBook, sqlStr } from './434-helpers';
+import { stackLogsSync } from '../../lib/harness';
 import {
-  DELIVERED, MAIN_QUEUE, ORGANIZE_QUEUE, addBullJob, bullJobs, genMp3, libraryCopies, logLines, organizeBullId, organizeRow, organizeRows,
-  processingRequest, promoteJobs, redis, requestStatus, waitDelivered, type BullJobInfo, type LibraryCopy, type OrganizeRow,
+  APP_JOB_OPTS, DELIVERED, MAIN_QUEUE, ORGANIZE_QUEUE, addBullJob, bullJobDetails, bullJobs, genMp3, libraryCopies, logLines, organizeBullId, organizeRow, organizeRows,
+  processingRequest, promoteJobs, redis, requestStatus, waitDelivered, type BullJobDetail, type BullJobInfo, type LibraryCopy, type OrganizeRow,
 } from './629a-helpers';
 
 const phase = process.env.E2E_PHASE ?? '';
@@ -43,6 +48,8 @@ const CASES = {
   l2: { asin: 'B0E2E629L2', title: 'E2E Legacy Import 629a Two' },
   l3: { asin: 'B0E2E629L3', title: 'E2E Legacy Import 629a Three' },
 } as const;
+/** A legacy job and a new-style job for one request (kept out of CASES: it ends with two import rows). */
+const L4 = { asin: 'B0E2E629L4', title: 'E2E Legacy Import 629a Four' } as const;
 type Key = keyof typeof CASES;
 const KEYS = Object.keys(CASES) as Key[];
 /** The app queue's default job options on 1.3.0 (job-queue.service.ts), so a seeded job is what addJob makes. */
@@ -61,6 +68,7 @@ interface Seeded {
 }
 interface State {
   cases: Record<Key, Seeded>;
+  l4: Seeded;
   /** Setting values before the seed (null: no row). */
   settings: Record<string, string | null>;
 }
@@ -100,6 +108,7 @@ interface VerifyOut {
   forwardLines?: string[];
   perCase?: Record<Key, CaseOut>;
   organizeQueue?: Pick<BullJobInfo, 'id' | 'name' | 'state' | 'priority' | 'attemptsMade'>[];
+  l4?: { newRow: string; promoted: string[]; status?: string; bull?: BullJobDetail[]; forwardLines?: string[]; organizing?: number; library?: LibraryCopy[] };
 }
 
 const counts = () => Object.fromEntries(['requests', 'audiobooks', 'download_history'].map((t) => [t, Number(psql(`select count(*) from ${t}`))]));
@@ -141,7 +150,18 @@ test('629a upgrade-seed: imports queued on audiobook-jobs by the release (active
       cases[key] = { audiobookId, requestId, rowId, oldBullId, folder };
     }
 
-    const state: State = { cases, settings };
+    // L4: as L2 (verify adds a new-style import for the same request next to it)
+    const l4Folder = `${ROOT}/l4/${L4.title}`;
+    genMp3(l4Folder, [4, 5, 6], 6294);
+    const l4Book = seedBook(L4.asin, L4.title);
+    const l4Request = processingRequest(l4Book);
+    const l4Payload = { requestId: l4Request, audiobookId: l4Book, downloadPath: l4Folder, cleanupSource: false };
+    const l4Row = organizeRow(l4Request, l4Payload);
+    const l4Old = addBullJob(MAIN_QUEUE, 'organize_files', { ...l4Payload, jobId: l4Row }, { ...LEGACY_OPTS, delay: 3_600_000 });
+    psql(`update jobs set bull_job_id = ${sqlStr(l4Old)} where id = ${sqlStr(l4Row)}`);
+    const l4: Seeded = { audiobookId: l4Book, requestId: l4Request, rowId: l4Row, oldBullId: l4Old, folder: l4Folder };
+
+    const state: State = { cases, l4, settings };
     setConfig(STATE_KEY, JSON.stringify(state));
     out.state = state;
     out.rows = organizeRows(`id in (${KEYS.map((k) => sqlStr(cases[k].rowId)).join(',')})`);
@@ -167,6 +187,7 @@ test('629a upgrade-seed: imports queued on audiobook-jobs by the release (active
   expect(job('l1')?.state, 'L1 active on audiobook-jobs').toBe('active');
   expect(job('l2')?.state, 'L2 delayed on audiobook-jobs').toBe('delayed');
   expect(job('l3')?.state, 'L3 delayed on audiobook-jobs').toBe('delayed');
+  expect((out.mainQueue || []).find((j) => j.id === (out.state as State).l4.oldBullId)?.state, 'L4 delayed on audiobook-jobs').toBe('delayed');
 });
 
 test('629a upgrade-verify: each legacy import is forwarded once to audiobook-organize and delivered', async () => {
@@ -181,10 +202,18 @@ test('629a upgrade-verify: each legacy import is forwarded once to audiobook-org
     out.countsBefore = counts();
     out.mainQueueAtStart = bullJobs(MAIN_QUEUE, ['waiting', 'active', 'delayed', 'paused']).filter((j) => j.name === 'organize_files');
 
+    // L4: a new-style import for the request first, then its legacy job comes due and is forwarded
+    const { l4 } = state;
+    const l4Payload = { requestId: l4.requestId, audiobookId: l4.audiobookId, downloadPath: l4.folder, cleanupSource: false };
+    const l4New = organizeRow(l4.requestId, l4Payload);
+    psql(`update jobs set bull_job_id = ${sqlStr(organizeBullId(l4New))} where id = ${sqlStr(l4New)}`);
+    addBullJob(ORGANIZE_QUEUE, 'organize_files', { ...l4Payload, jobId: l4New }, { ...APP_JOB_OPTS, priority: 8, jobId: organizeBullId(l4New) });
+    out.l4 = { newRow: l4New, promoted: promoteJobs(MAIN_QUEUE, [l4.oldBullId]) };
+
     // L2 and L3 come due now (L1 comes back through the main queue's stall check)
     out.promoted = promoteLegacy(cases);
     const requestIds = KEYS.map((k) => cases[k].requestId);
-    out.delivered = await waitDelivered(requestIds, 10 * 60_000);
+    out.delivered = await waitDelivered([...requestIds, l4.requestId], 10 * 60_000);
     // The organize queue's completed event writes the row after the request moved on
     await waitRowsFinished(KEYS.map((k) => cases[k].rowId));
 
@@ -207,6 +236,15 @@ test('629a upgrade-verify: each legacy import is forwarded once to audiobook-org
     ) as Record<Key, CaseOut>;
     out.mainQueueAtEnd = bullJobs(MAIN_QUEUE, ['waiting', 'active', 'delayed', 'paused']).filter((j) => j.name === 'organize_files');
     out.organizeQueue = bullJobs(ORGANIZE_QUEUE).map((j) => ({ id: j.id, name: j.name, state: j.state, priority: j.priority, attemptsMade: j.attemptsMade }));
+    const l4Bull = [organizeBullId(l4.rowId), organizeBullId(l4New)];
+    for (let i = 0; i < 30 && !bullJobDetails(ORGANIZE_QUEUE, l4Bull).every((d) => d.state === 'completed' || d.state === 'failed'); i++) await new Promise((r) => setTimeout(r, 2_000));
+    Object.assign(out.l4, {
+      status: requestStatus(l4.requestId),
+      bull: bullJobDetails(ORGANIZE_QUEUE, l4Bull),
+      forwardLines: forwardLines.filter((l) => l.includes(` as ${organizeBullId(l4.rowId)}`)),
+      organizing: stackLogsSync('rmab').split('\n').filter((l) => l.includes(`Organizing: ${L4.title} by`)).length,
+      library: libraryCopies(L4.asin),
+    });
     out.countsAfter = counts();
   } finally {
     if (state) for (const [k, v] of Object.entries(state.settings)) if (v !== null) setConfig(k, v); // no delete: verify must not shrink a table
@@ -236,6 +274,19 @@ test('629a upgrade-verify: each legacy import is forwarded once to audiobook-org
     expect.soft(job?.state, `${k}: completed on audiobook-organize`).toBe('completed');
   }
   expect.soft(out.countsAfter, 'verify added no requests, audiobooks or download_history rows').toEqual(out.countsBefore);
+
+  // L4: the legacy job and the new one do not both import
+  const l4 = out.l4!;
+  const refusedMsgs = ['Import already running, not started again', 'Request already imported, not imported again'];
+  const msg = (d: BullJobDetail) => (d.returnvalue as { message?: string } | null)?.message ?? '';
+  expect.soft(l4.promoted, 'L4 legacy job promoted').toEqual([state!.l4.oldBullId]);
+  expect.soft(DELIVERED, 'L4 delivered').toContain(l4.status);
+  expect.soft(l4.forwardLines?.length, 'L4 legacy job forwarded once').toBe(1);
+  expect.soft(l4.bull?.map((d) => d.state), 'L4: both jobs completed on audiobook-organize').toEqual(['completed', 'completed']);
+  expect.soft(l4.bull?.filter((d) => refusedMsgs.includes(msg(d))).length, 'L4: exactly one job refused').toBe(1);
+  expect.soft(l4.organizing, 'L4 imported once').toBe(1);
+  expect.soft(l4.library?.length, 'L4: one library folder').toBe(1);
+  expect.soft(l4.library?.[0]?.m4b?.length, 'L4: one merged m4b').toBe(1);
 });
 
 /** Promote L2 and L3 (delayed an hour by the seed) on audiobook-jobs; the ids promoted, [] on error. */
