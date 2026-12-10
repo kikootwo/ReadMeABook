@@ -158,7 +158,18 @@ export async function PATCH(
         let updated;
 
         if (requestRecord.status === 'warn' || requestRecord.status === 'awaiting_import') {
-          // Retry import
+          // Retry import, unless one is already queued or running (#629); a failed check queues nothing
+          let queued: boolean;
+          try {
+            queued = await jobQueue.hasQueuedImport(id);
+          } catch (checkError) {
+            logger.error('Could not check for a queued import', { requestId: id, error: checkError instanceof Error ? checkError.message : String(checkError) });
+            return NextResponse.json({ error: 'ImportCheckFailed', message: 'Could not check whether an import for this request is already queued; try again' }, { status: 503 });
+          }
+          if (queued) {
+            return NextResponse.json({ error: 'ImportQueued', message: 'An import for this request is already queued or running' }, { status: 409 });
+          }
+
           const requestWithData = await prisma.request.findFirst({
             where: {
               id,
