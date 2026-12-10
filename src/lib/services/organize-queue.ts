@@ -140,7 +140,8 @@ const DONE_STATES = ['completed', 'failed'];
  * The Bull id of an import of this request that is waiting, delayed, active or paused, or null.
  * Reads the newest import rows whatever their row status (a row reads `failed` while Bull still
  * retries its job) and asks Bull about each: `organize-<row id>` on the import queue, and a
- * numeric 1.3.0 id still on the main queue (not forwarded yet). Fails closed: an error from the
+ * numeric 1.3.0 id still on the main queue (not forwarded yet). A job found there counts only when it
+ * is an organize_files job for this request. Fails closed: an error from the
  * database, Redis or Bull reaches the caller and is never read as "not queued".
  */
 export async function findQueuedImport(requestId: string, main: Queue.Queue, organize: Queue.Queue): Promise<string | null> {
@@ -155,7 +156,9 @@ export async function findQueuedImport(requestId: string, main: Queue.Queue, org
     if (row.bullJobId && !isOrganizeBullJobId(row.bullJobId)) lookups.push([main, row.bullJobId]);
     for (const [queue, bullJobId] of lookups) {
       const job = await queue.getJob(bullJobId);
-      if (job && !DONE_STATES.includes(await job.getState())) return bullJobId;
+      // After a Redis reset Bull's numeric ids start again: another job at that id is not this import
+      if (!job || job.name !== 'organize_files' || job.data?.requestId !== requestId) continue;
+      if (!DONE_STATES.includes(await job.getState())) return bullJobId;
     }
   }
   return null;

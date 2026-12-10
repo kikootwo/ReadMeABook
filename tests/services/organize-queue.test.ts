@@ -277,7 +277,7 @@ describe('import queue (#629)', () => {
   });
 
   describe('findQueuedImport (hasQueuedImport)', () => {
-    const bullJob = (state: string) => ({ getState: vi.fn().mockResolvedValue(state) });
+    const bullJob = (state: string, name = 'organize_files', requestId = 'req-1') => ({ name, data: { requestId }, getState: vi.fn().mockResolvedValue(state) });
     /** Bull jobs by id on each queue; an id not listed is gone (getJob gives null) */
     function bullHolds(organize: Record<string, string>, main: Record<string, string> = {}) {
       organizeQueueMock.getJob.mockImplementation(async (id: string) => (organize[id] ? bullJob(organize[id]) : null));
@@ -326,6 +326,28 @@ describe('import queue (#629)', () => {
       await expect(service.hasQueuedImport('req-1')).resolves.toBe(false);
     });
 
+    it('a job at a stored id that is not an organize_files job for this request is not its import (Bull ids restart after a Redis reset); the other rows are still read', async () => {
+      const service = await startService();
+      prismaMock.job.findMany.mockResolvedValue([{ id: 'row-3', bullJobId: '57' }, { id: 'row-2', bullJobId: 'organize-row-2' }]);
+
+      // A paced search waiting at the old numeric id, another request's import on either queue: not queued
+      queueMock.getJob.mockImplementation(async () => bullJob('waiting', 'search_indexers'));
+      organizeQueueMock.getJob.mockImplementation(async () => null);
+      await expect(service.hasQueuedImport('req-1')).resolves.toBe(false);
+      queueMock.getJob.mockImplementation(async () => bullJob('waiting', 'organize_files', 'req-other'));
+      await expect(service.hasQueuedImport('req-1')).resolves.toBe(false);
+      queueMock.getJob.mockImplementation(async () => null);
+      organizeQueueMock.getJob.mockImplementation(async () => bullJob('active', 'organize_files', 'req-other'));
+      await expect(service.hasQueuedImport('req-1')).resolves.toBe(false);
+      organizeQueueMock.getJob.mockImplementation(async () => bullJob('active', 'download_torrent'));
+      await expect(service.hasQueuedImport('req-1')).resolves.toBe(false);
+
+      // Past the unrelated job at '57', the next row's real import is found
+      queueMock.getJob.mockImplementation(async () => bullJob('waiting', 'search_indexers'));
+      organizeQueueMock.getJob.mockImplementation(async (id: string) => (id === 'organize-row-2' ? bullJob('delayed') : null));
+      await expect(service.hasQueuedImport('req-1')).resolves.toBe(true);
+    });
+
     it('fails closed: an error from the database, Redis or Bull reaches the caller and is never read as "not queued"', async () => {
       const service = await startService();
       prismaMock.job.findMany.mockRejectedValueOnce(new Error('database down'));
@@ -335,7 +357,7 @@ describe('import queue (#629)', () => {
       organizeQueueMock.getJob.mockRejectedValueOnce(new Error('Redis connection lost'));
       await expect(service.hasQueuedImport('req-1')).rejects.toThrow('Redis connection lost');
 
-      organizeQueueMock.getJob.mockResolvedValueOnce({ getState: vi.fn().mockRejectedValue(new Error('Redis timeout')) });
+      organizeQueueMock.getJob.mockResolvedValueOnce({ name: 'organize_files', data: { requestId: 'req-1' }, getState: vi.fn().mockRejectedValue(new Error('Redis timeout')) });
       await expect(service.hasQueuedImport('req-1')).rejects.toThrow('Redis timeout');
     });
   });
