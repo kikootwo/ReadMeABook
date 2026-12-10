@@ -11,8 +11,11 @@
  *           The holds are not released: the harness stops the container with both imports running.
  *   stop-1  stop/stop-1 reading (E2E_STOP_RESULTS): the app's own part (SIGTERM kill event → `[App]
  *           node exited`) ≤ 6 s with jobs running, the whole container exits inside the stop time
- *           with exit 0 (no SIGKILL: no 137, no wrapper watchdog), `[Shutdown] Done … (finished 0, left
- *           2 for retry)`, healthy again. After the start, sampled every 1 s until all four are
+ *           with exit 0 (no SIGKILL: no 137, no wrapper watchdog), both running imports named in a
+ *           `organize_files … left for retry on next start` line and counted in `[Shutdown] Done …`
+ *           (a scheduled job of another type that is running at the stop is left for retry too, and
+ *           is not counted against the imports), healthy again. After the start, sampled every 1 s
+ *           until all four are
  *           delivered: never more than 2 imports at once (LLEN :active, running concat ffmpegs, active
  *           rows); the two cut imports rerun once (one `Job organize-<row> stalled` line each), the two
  *           waiting ones never stalled; every request delivered with one `completed successfully`
@@ -188,6 +191,9 @@ test('#629a stop with imports running and waiting', async () => {
       reading, discarded,
       done: tail.split('\n').filter((l) => l.includes('[Shutdown] Done in')).map((l) => l.trim().slice(0, 300)),
       leftForRetry: tail.split('left for retry on next start').length - 1,
+      // The imports alone: a scheduled job of another type can be running at the stop as well
+      importsLeftForRetry: tail.split(/\r?\n/)
+        .filter((l) => / organize_files \(request [0-9a-f-]{36}\) still running; left for retry on next start/.test(l)).length,
       watchdog: tail.includes('[App] node did not stop within'),
       status137: tail.includes('node exited (status 137)'),
     };
@@ -224,7 +230,7 @@ test('#629a stop with imports running and waiting', async () => {
   }
 
   // The stop reading: never asserted when spoiled by a clock step
-  const stop = out.stop as { done: string[]; leftForRetry: number; watchdog: boolean; status137: boolean };
+  const stop = out.stop as { done: string[]; leftForRetry: number; importsLeftForRetry: number; watchdog: boolean; status137: boolean };
   if (!reading) {
     expect.soft(discarded.length, `stop 1: no valid reading in ${discarded.length} tries (Docker VM clock step)`).toBe(0);
   } else {
@@ -237,8 +243,9 @@ test('#629a stop with imports running and waiting', async () => {
     expect.soft(reading.health.at(-1), 'healthy again after start').toBe('healthy');
     expect.soft(stop.watchdog, 'node stopped on its own (no wrapper watchdog)').toBe(false);
     expect.soft(stop.status137, 'node not SIGKILLed').toBe(false);
-    expect.soft(stop.done.at(-1) ?? '', 'both running imports left for retry').toContain('finished 0, left 2 for retry');
-    expect.soft(stop.leftForRetry, 'two jobs left for retry').toBe(2);
+    const counted = /\(finished \d+, left (\d+) for retry\)/.exec(stop.done.at(-1) ?? '');
+    expect.soft(stop.importsLeftForRetry, 'both running imports left for retry').toBe(2);
+    expect.soft(Number(counted?.[1] ?? -1), "the shutdown's own count matches its per-job lines").toBe(stop.leftForRetry);
   }
 
   const max = out.max as { active: number; runningConcat: number; activeRows: number };
