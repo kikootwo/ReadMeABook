@@ -196,20 +196,10 @@ export async function processOrganizeFiles(payload: OrganizeFilesPayload) {
 
 ## Event Handling
 
-```typescript
-queue.on('completed', async (job, result) => {
-  await updateJobStatus(job.id, 'completed', result);
-});
-
-queue.on('failed', async (job, error) => {
-  await updateJobStatus(job.id, 'failed', null, error.message);
-});
-
-queue.on('stalled', async (job) => {
-  await updateJobStatus(job.id, 'stalled');
-});
-```
-
+- **Events → row status** (`updateJobInDatabase`, `job-queue.service.ts`): `active` → `active` (+`startedAt`); `completed` → `completed` (+`result`, `completedAt`); `failed` → `failed` (+`errorMessage`, `stackTrace`, `completedAt`); `stalled` → `stuck`
+- **Row match** (`jobRowWhere`, `src/lib/services/job-row-writes.ts`): `updateMany` where `bullJobId = job.id`, OR `id = job.data.jobId AND bullJobId IS NULL` (the row before `addJob` has written its Bull id, #669). No `jobId` in the data (timer jobs) → Bull id only. A row holding another Bull id (forwarded import) is not touched
+- **Order** (`OrderedJobRowWrites`, keyed by Bull id): one job's writes are applied one after another in event order; a rejected write does not stop the next; the key is dropped once its last write settles. A hung write holds back that job's later writes
+- **Guard:** `active`/`stuck` writes add `status != 'completed'`, so they never overwrite `completed`; `failed` → `active` (Bull retry) still allowed
 - Every jobs-table write from these handlers goes through `JobActivityTracker.trackWrite` so the shutdown can flush them
 - `active` (local event) also gets the handler's promise: `JobActivityTracker.trackActive` counts the job as running in this process until it settles (`src/lib/services/job-activity-tracker.ts`)
 - A `failed` event with a null job (removed before the stall check read it) is ignored
@@ -247,6 +237,7 @@ queue.on('stalled', async (job) => {
 - ✅ Scheduled jobs triggered by timer not updating lastRun timestamp → ensureJobRecord() now updates lastRun for timer-triggered jobs
 - ✅ Container stop cut running jobs at once and a job cut twice left its request `processing`/`downloading` forever (#540) → shutdown drain + stall-limit failure handler (see [Shutdown and Cut Jobs](#shutdown-and-cut-jobs))
 - ✅ A batch of imports took every worker of the main queue, so searches, notifications and other jobs waited behind hours of merges (#629a) → imports on `audiobook-organize`, two at a time; no second import of a request while one is queued or running; the audiobook claim refuses an already-imported request (see [Import Queue](#import-queue-629))
+- ✅ A job that finished before `addJob` wrote its Bull id to its row left that row `pending` for ever (#669) → lifecycle writes match `bullJobId` or, while the row has no Bull id yet, its own id from the job data (`jobId`); one job's writes run in event order and `active`/`stuck` never move a row back from `completed` (`src/lib/services/job-row-writes.ts`)
 
 ## API Endpoints
 

@@ -32,9 +32,9 @@ import { heldPids, holdAllMerges, release, releaseAllHeld } from './216-merge-ho
 import { cleanup, eventsSince, markJobs, psql, q, seedBook, sh, sqlStr, withSettings } from './434-helpers';
 import type { JobMark } from './242-helpers';
 import {
-  APP_JOB_OPTS, DELIVERED, ORGANIZE_QUEUE, addBullJob, addBullJobsTogether, bullJobDetails, bullJobs, copyBook, genMp3, libraryCopies,
-  organizeBullId, organizeRow, organizeRows, processingRequest, requestStatus, rootFor, sampleQueue, sampleUntil, seededRequest, waitDelivered,
-  type BullJobDetail, type QueueSample,
+  APP_JOB_OPTS, DELIVERED, ORGANIZE_QUEUE, addBullJob, addBullJobsTogether, bullEnded as ended, bullJobDetails, bullJobs, copyBook, genMp3,
+  importRows, libraryCopies, organizeBullId, organizeRows, processingRequest, requestStatus, rootFor, sampleQueue, sampleUntil, seededRequest,
+  waitBull as waitBullOn, waitDelivered, type BullJobDetail, type QueueSample,
 } from './629a-helpers';
 
 test.skip(!execBridgeAvailable(), EXEC_BRIDGE_SKIP);
@@ -76,23 +76,7 @@ const requestFields = (id: string) =>
   psql(`select json_build_object('status', status, 'progress', progress, 'errorMessage', error_message, 'importAttempts', import_attempts, 'completed', completed_at is not null)::text from requests where id = ${sqlStr(id)}`);
 const errorNotifications = (id: string) =>
   Number(psql(`select count(*) from jobs where type = 'send_notification' and request_id = ${sqlStr(id)} and payload->>'event' = 'request_error'`));
-/** Two (or more) import rows for one request, each pointing at its own `organize-<row id>`. */
-function importRows(requestId: string, payload: Record<string, unknown>, n: number): string[] {
-  return Array.from({ length: n }, () => {
-    const row = organizeRow(requestId, payload);
-    psql(`update jobs set bull_job_id = ${sqlStr(organizeBullId(row))} where id = ${sqlStr(row)}`);
-    return row;
-  });
-}
-async function waitBull(ids: string[], done: (d: BullJobDetail[]) => boolean, timeoutMs: number): Promise<BullJobDetail[]> {
-  const end = Date.now() + timeoutMs;
-  for (;;) {
-    const d = bullJobDetails(ORGANIZE_QUEUE, ids);
-    if (done(d) || Date.now() > end) return d;
-    await sleep(1_000);
-  }
-}
-const ended = (d: BullJobDetail) => d.state === 'completed' || d.state === 'failed';
+const waitBull = (ids: string[], done: (d: BullJobDetail[]) => boolean, timeoutMs: number) => waitBullOn(ORGANIZE_QUEUE, ids, done, timeoutMs);
 
 test('#629a two imports of one request started together: one imports, the other is refused', async () => {
   test.setTimeout(15 * 60_000);

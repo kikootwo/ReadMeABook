@@ -15,6 +15,7 @@ import { markRequestFailedUnlessStopped } from '../utils/request-stop-guard';
 import { markJobQueued } from '../utils/job-queued-error';
 import { createQueueShutdownTarget, JOB_QUEUE_SINGLETON_KEY, JobActivityTracker, QueueShutdownTarget } from './job-activity-tracker';
 import { handleStallLimitFailure } from './job-stall-failure';
+import { jobRowWhere, JobRowRef, OrderedJobRowWrites } from './job-row-writes';
 import { addImportJob, createOrganizeQueue, DEFAULT_IMPORT_PRIORITY, findQueuedImport, isOrganizeBullJobId, JOB_DEFAULT_OPTIONS, MAIN_QUEUE_NAME, OrganizeFilesPayload, startOrganizeProcessors } from './organize-queue';
 import type { NotificationEvent } from '@/lib/constants/notification-events';
 
@@ -229,6 +230,8 @@ export class JobQueueService {
   private missingScheduleWarned = new Set<string>();
   /** Jobs running in this process and pending jobs-table writes (read at shutdown) */
   private readonly activity = new JobActivityTracker();
+  /** Lifecycle writes per Bull job, applied in event order (#669) */
+  private readonly rowWrites = new OrderedJobRowWrites();
 
   constructor() {
     const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
@@ -265,13 +268,13 @@ export class JobQueueService {
   private setupEventHandlers(queue: Queue.Queue): void {
     queue.on('completed', async (job: BullJob, result: any) => {
       logger.info(`Job ${job.id} completed`, { result });
-      await this.activity.trackWrite(this.updateJobInDatabase(job.id as string, 'completed', result));
+      await this.activity.trackWrite(this.updateJobInDatabase(job, 'completed', result));
     });
 
     queue.on('failed', async (job: BullJob | null, error: Error) => {
       if (!job) return; // stall-limit failure for a job already removed from Redis
       logger.error(`Job ${job.id} failed`, { error: error.message });
-      await this.activity.trackWrite(this.updateJobInDatabase(job.id as string, 'failed', null, error.message, error.stack));
+      await this.activity.trackWrite(this.updateJobInDatabase(job, 'failed', null, error.message, error.stack));
       await this.activity.trackWrite(handleStallLimitFailure(job, error, this.activity));
 
       // Handle permanent failures for specific job types after all retries exhausted
@@ -329,13 +332,13 @@ export class JobQueueService {
 
     queue.on('stalled', async (job: BullJob) => {
       logger.warn(`Job ${job.id} stalled`);
-      await this.activity.trackWrite(this.updateJobInDatabase(job.id as string, 'stuck'));
+      await this.activity.trackWrite(this.updateJobInDatabase(job, 'stuck'));
     });
 
     // Local event: `running` is the handler's promise
     queue.on('active', async (job: BullJob, running?: Promise<unknown>) => {
       this.activity.trackActive(job, running);
-      await this.activity.trackWrite(this.updateJobInDatabase(job.id as string, 'active'));
+      await this.activity.trackWrite(this.updateJobInDatabase(job, 'active'));
     });
 
     queue.on('error', (error: Error) => {
@@ -536,11 +539,13 @@ export class JobQueueService {
     }
   }
 
-  /**
-   * Update job status in database
-   */
-  private async updateJobInDatabase(
-    bullJobId: string,
+  /** Write a lifecycle status to the job's rows (jobRowWhere), after this job's earlier writes */
+  private updateJobInDatabase(job: JobRowRef, status: string, result?: unknown, errorMessage?: string, stackTrace?: string): Promise<void> {
+    return this.rowWrites.run(String(job.id), () => this.writeJobRow(job, status, result, errorMessage, stackTrace));
+  }
+
+  private async writeJobRow(
+    job: JobRowRef,
     status: string,
     result?: any,
     errorMessage?: string,
@@ -573,7 +578,7 @@ export class JobQueueService {
       }
 
       await prisma.job.updateMany({
-        where: { bullJobId },
+        where: jobRowWhere(job, status),
         data: updateData,
       });
     } catch (error) {

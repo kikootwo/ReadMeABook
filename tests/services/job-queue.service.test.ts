@@ -611,13 +611,14 @@ describe('JobQueueService', () => {
 
     const handlers = Object.fromEntries(queueMock.on.mock.calls.map(([event, handler]) => [event, handler]));
 
-    await handlers.active({ id: 'bull-10' });
-    await handlers.completed({ id: 'bull-10' }, { ok: true });
-    await handlers.stalled({ id: 'bull-10' });
+    const job = { id: 'bull-10' };
+    await handlers.active(job);
+    await handlers.completed(job, { ok: true });
+    await handlers.stalled(job);
 
-    expect(updateSpy).toHaveBeenCalledWith('bull-10', 'active');
-    expect(updateSpy).toHaveBeenCalledWith('bull-10', 'completed', { ok: true });
-    expect(updateSpy).toHaveBeenCalledWith('bull-10', 'stuck');
+    expect(updateSpy).toHaveBeenCalledWith(job, 'active');
+    expect(updateSpy).toHaveBeenCalledWith(job, 'completed', { ok: true });
+    expect(updateSpy).toHaveBeenCalledWith(job, 'stuck');
   });
 
   describe('permanent-failure handlers', () => {
@@ -721,7 +722,7 @@ describe('JobQueueService', () => {
 
     const { JobQueueService } = await import('@/lib/services/job-queue.service');
     const service = new JobQueueService();
-    await (service as any).updateJobInDatabase('bull-12', 'completed', { result: true }, 'err', 'stack');
+    await (service as any).updateJobInDatabase({ id: 'bull-12' }, 'completed', { result: true }, 'err', 'stack');
 
     expect(prismaMock.job.updateMany).toHaveBeenCalledWith({
       where: { bullJobId: 'bull-12' },
@@ -739,10 +740,10 @@ describe('JobQueueService', () => {
 
     const { JobQueueService } = await import('@/lib/services/job-queue.service');
     const service = new JobQueueService();
-    await (service as any).updateJobInDatabase('bull-13', 'active');
+    await (service as any).updateJobInDatabase({ id: 'bull-13' }, 'active');
 
     expect(prismaMock.job.updateMany).toHaveBeenCalledWith({
-      where: { bullJobId: 'bull-13' },
+      where: { bullJobId: 'bull-13', status: { not: 'completed' } },
       data: expect.objectContaining({
         status: 'active',
         startedAt: expect.any(Date),
@@ -756,7 +757,7 @@ describe('JobQueueService', () => {
     const { JobQueueService } = await import('@/lib/services/job-queue.service');
     const service = new JobQueueService();
 
-    await expect((service as any).updateJobInDatabase('bull-14', 'completed')).resolves.toBeUndefined();
+    await expect((service as any).updateJobInDatabase({ id: 'bull-14' }, 'completed')).resolves.toBeUndefined();
   });
 
   it('registers processors for supported job types', async () => {
