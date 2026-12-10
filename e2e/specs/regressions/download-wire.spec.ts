@@ -13,7 +13,7 @@
  * - W3 Range bytes=0-99: 200 and the full file, no accept-ranges or content-range. Resume does not
  *   exist; this only pins today's answer.
  * - W4 OPTIONS, POST, TRACE, PROPFIND with the token: 204 + allow / 405 / 400 / 400, no body.
- * - W5 the app log after W1 holds neither the download token nor Next's "exceeds 4 MB" warning.
+ * - W5 the app log after W1 holds neither the download token nor Next's "exceeds 4MB" size warning.
  * - W6 no token, a garbage token, the token on another request id: 401 JSON with today's bodies.
  * - W7 an unknown page and an unknown API path: 404 HTML.
  * Every header assertion is soft, so a failing image reports each difference. Evidence:
@@ -129,13 +129,13 @@ async function runCases(base: string, requestId: string, downloadUrl: string, to
   // W5: the log after a 40 MiB download holds neither the token nor Next's size warning
   const log = stackLogsSync('rmab').split(/\r?\n/);
   const tokenLines = log.filter((l) => l.includes(tokenTail) || l.includes('/download?token='));
-  const sizeWarnings = log.filter((l) => l.includes('exceeds 4 MB'));
+  const sizeWarnings = log.filter((l) => /exceeds \d+ ?MB/.test(l));
   const anyTokenParam = log.filter((l) => l.includes('token='));
   // Lines with any token= are kept as evidence with every value cut out
   const redactLine = (l: string) => l.split(tokenTail).join('<token-tail>').replace(/token=[^&\s"'\\]*/g, 'token=<redacted>').slice(0, 300);
   timing.W5 = { logLines: log.length, tokenLines: tokenLines.length, sizeWarnings: sizeWarnings.length, anyTokenParam: anyTokenParam.map(redactLine) };
   expect.soft(tokenLines.length, 'W5 log lines holding the download token').toBe(0);
-  expect.soft(sizeWarnings.length, 'W5 log lines with "exceeds 4 MB"').toBe(0);
+  expect.soft(sizeWarnings.length, 'W5 log lines with Next\'s size warning (exceeds <n>MB)').toBe(0);
 
   // W6: refusals keep today's status, body and content-type
   const refusals: [string, string, string][] = [
