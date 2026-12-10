@@ -12,6 +12,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import crypto from 'crypto';
 import fs from 'fs';
+import http from 'http';
 import os from 'os';
 import path from 'path';
 import { Readable } from 'stream';
@@ -306,6 +307,27 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
       for (const name of names) fs.writeFileSync(path.join(bookDir, name), crypto.randomBytes(64 * KB));
       useTitle(cyrillicTitle);
       brokenDisposition.value = `attachment; filename="${cyrillicTitle}.m4b"`;
+      const created = recordStreams();
+
+      const response = await callRoute('GET');
+
+      await sleep(100);
+      expect(response.status).toBe(500);
+      expect(await response.json()).toEqual({ error: 'DownloadError', message: 'Failed to serve file' });
+      expect({ streams: created.length, stillOpen: openFds.size }).toEqual({ streams: 0, stillOpen: 0 });
+    });
+
+    // The case above is refused by Headers inside prepareDownload; this one reaches the route's own
+    // header check, which must run before any file is opened
+    it.each([
+      ['a single file', ['book.m4b']],
+      ['a zip', ['01.mp3', '02.mp3']],
+    ])('answers 500 and opens no file for %s when Node refuses a header that Headers accepted', async (_label, names) => {
+      for (const name of names) fs.writeFileSync(path.join(bookDir, name), crypto.randomBytes(64 * KB));
+      useTitle('My Book');
+      vi.spyOn(http, 'validateHeaderValue').mockImplementation(() => {
+        throw new TypeError('Invalid character in header content');
+      });
       const created = recordStreams();
 
       const response = await callRoute('GET');

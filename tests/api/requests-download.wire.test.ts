@@ -54,7 +54,7 @@ let bigDir: string;
 const linkFor = (requestId = 'req-1', userId = 'user-1') => generateDownloadToken(userId, requestId);
 const urlFor = (token: string, requestId = 'req-1') => `/api/requests/${requestId}/download?token=${token}`;
 
-function useRequest(filePath: string | null, overrides: Record<string, unknown> = {}) {
+function givenRequest(filePath: string | null, overrides: Record<string, unknown> = {}) {
   prismaMock.request.findFirst.mockResolvedValue({
     id: 'req-1', userId: 'user-1', status: 'downloaded', type: 'audiobook',
     audiobook: { title: TITLE, filePath }, ...overrides,
@@ -85,7 +85,7 @@ describe('GET /api/requests/[id]/download (on the wire)', () => {
     vi.clearAllMocks();
     vi.restoreAllMocks();
     logged.length = 0;
-    useRequest(singleDir);
+    givenRequest(singleDir);
     prismaMock.configuration.findUnique.mockResolvedValue(null);
     prismaMock.user.findUnique.mockResolvedValue({
       role: 'user', downloadAccess: null, deletedAt: null, registrationStatus: 'approved', sessionsInvalidatedAt: null,
@@ -93,7 +93,7 @@ describe('GET /api/requests/[id]/download (on the wire)', () => {
   });
 
   it('sends Content-Length equal to the file size to a client that accepts gzip, with no Transfer-Encoding or Content-Encoding', async () => {
-    useRequest(bigDir);
+    givenRequest(bigDir);
 
     const response = await api.rawRequest('GET', urlFor(linkFor()), { 'Accept-Encoding': 'gzip, deflate, br' });
 
@@ -109,7 +109,7 @@ describe('GET /api/requests/[id]/download (on the wire)', () => {
     ['a single file', () => singleDir, 'application/octet-stream'],
     ['a zip', () => zipDir, 'application/zip'],
   ])('answers HEAD with the GET headers and an empty body for %s', async (_label, dirOf, contentType) => {
-    useRequest(dirOf());
+    givenRequest(dirOf());
     const streamSpy = vi.spyOn(fs, 'createReadStream');
 
     const head = await api.rawRequest('HEAD', urlFor(linkFor()));
@@ -126,7 +126,7 @@ describe('GET /api/requests/[id]/download (on the wire)', () => {
     ['a single file', () => singleDir, '.mp3'],
     ['a zip', () => zipDir, '.zip'],
   ])('writes the Content-Disposition bytes for The Keeper’s Тайна on %s', async (_label, dirOf, ext) => {
-    useRequest(dirOf());
+    givenRequest(dirOf());
 
     const response = await api.rawRequest('GET', urlFor(linkFor()));
 
@@ -207,13 +207,13 @@ describe('GET /api/requests/[id]/download (on the wire)', () => {
     }), 403, 'Forbidden', 'You do not have download access'],
     ['a missing request', () => urlFor(linkFor()), () => prismaMock.request.findFirst.mockResolvedValue(null),
       404, 'NotFound', 'Request not found'],
-    ['a request that is not completed', () => urlFor(linkFor()), () => useRequest(singleDir, { status: 'downloading' }),
+    ['a request that is not completed', () => urlFor(linkFor()), () => givenRequest(singleDir, { status: 'downloading' }),
       400, 'BadRequest', 'Request is not yet completed'],
-    ['a request with no file path', () => urlFor(linkFor()), () => useRequest(null),
+    ['a request with no file path', () => urlFor(linkFor()), () => givenRequest(null),
       404, 'NotFound', 'No file path available for this request'],
-    ['a folder that is gone', () => urlFor(linkFor()), () => useRequest(path.join(os.tmpdir(), 'rmab-download-wire-gone')),
+    ['a folder that is gone', () => urlFor(linkFor()), () => givenRequest(path.join(os.tmpdir(), 'rmab-download-wire-gone')),
       404, 'NotFound', 'File directory not found on disk'],
-    ['a folder with no file of the request type', () => urlFor(linkFor()), () => useRequest(singleDir, { type: 'ebook' }),
+    ['a folder with no file of the request type', () => urlFor(linkFor()), () => givenRequest(singleDir, { type: 'ebook' }),
       404, 'NotFound', 'No matching files found in directory'],
   ];
 
@@ -235,7 +235,7 @@ describe('GET /api/requests/[id]/download (on the wire)', () => {
 
   describe("Next's response size warning", () => {
     async function downloadBig(server: typeof api) {
-      useRequest(bigDir);
+      givenRequest(bigDir);
       const token = linkFor();
       const spies = (['warn', 'error', 'log'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
       const response = await server.rawRequest('GET', urlFor(token));
