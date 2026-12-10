@@ -247,6 +247,7 @@ describe('ProwlarrService', () => {
         indexerIds: [1, 2],
       }),
       timeout: 180000,
+      maxRedirects: 0,
     });
   });
 
@@ -482,7 +483,7 @@ describe('ProwlarrService', () => {
     // The shared client keeps the 60 s download-client timeout (/indexer, /health, /indexerstats)
     expect(axiosMock.create).toHaveBeenCalledWith(expect.objectContaining({ timeout: 60000 }));
     expect(clientMock.get).toHaveBeenCalledWith('/search', expect.objectContaining({ timeout: 180000 }));
-    expect(clientMock.get).toHaveBeenCalledWith('/indexer');
+    expect(clientMock.get).toHaveBeenCalledWith('/indexer', { maxRedirects: 0 });
     expect(axiosMock.get).toHaveBeenCalledWith('http://prowlarr/1/api', expect.objectContaining({ timeout: 60000 }));
   });
 });
