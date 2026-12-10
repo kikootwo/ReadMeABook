@@ -7,12 +7,12 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { createPrismaMock } from '../helpers/prisma';
+import { servePagesApi } from '../helpers/pages-api';
 
 const prismaMock = createPrismaMock();
 const { logged } = vi.hoisted(() => ({
@@ -82,14 +82,12 @@ function instrumentFs(dir: string) {
   };
 }
 
+const api = servePagesApi('/api/requests/[id]/download', () => import('@/pages/api/requests/[id]/download'));
+
 async function startZip(): Promise<ReadableStreamDefaultReader<Uint8Array>> {
   const { generateDownloadToken } = await import('@/lib/utils/jwt');
-  const { GET } = await import('@/app/api/requests/[id]/download/route');
   const token = generateDownloadToken('user-1', 'req-1');
-  const response = await GET(
-    new NextRequest(`http://localhost/api/requests/req-1/download?token=${token}`),
-    { params: Promise.resolve({ id: 'req-1' }) }
-  );
+  const response = await api.callRoute('GET', `/api/requests/req-1/download?token=${token}`);
   expect(response.status).toBe(200);
   expect(response.headers.get('content-type')).toBe('application/zip');
   return response.body!.getReader() as ReadableStreamDefaultReader<Uint8Array>;

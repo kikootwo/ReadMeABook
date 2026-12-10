@@ -4,11 +4,11 @@
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { createPrismaMock } from '../helpers/prisma';
+import { servePagesApi } from '../helpers/pages-api';
 
 const prismaMock = createPrismaMock();
 
@@ -41,14 +41,11 @@ async function linkFor(userId = 'user-1', requestId = 'req-1'): Promise<string> 
   return generateDownloadToken(userId, requestId);
 }
 
-/** A bare GET with only the link's query string: no cookie, no Authorization header. */
-function linkRequest(token: string, requestId = 'req-1'): NextRequest {
-  return new NextRequest(`http://localhost/api/requests/${requestId}/download?token=${token}`);
-}
+const api = servePagesApi('/api/requests/[id]/download', () => import('@/pages/api/requests/[id]/download'));
 
+/** A bare GET with only the link's query string: no cookie, no Authorization header. */
 async function callDownload(token: string, requestId = 'req-1') {
-  const { GET } = await import('@/app/api/requests/[id]/download/route');
-  return GET(linkRequest(token, requestId), { params: Promise.resolve({ id: requestId }) });
+  return api.callRoute('GET', `/api/requests/${requestId}/download?token=${token}`);
 }
 
 describe('GET /api/requests/[id]/download', () => {

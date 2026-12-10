@@ -3,19 +3,20 @@
  * no file opened before the headers are built, or for HEAD)
  * Documentation: documentation/backend/services/auth.md
  *
- * Runs the real route. The slow-reader test counts the chunks a synchronous source makes; the
- * other tests use a real temp file and count file handles and bytes read by wrapping fs.open,
- * fs.read and fs.close, which every fs.ReadStream calls.
+ * Runs the real route through Next's apiResolver over a real socket. The slow-reader test counts the
+ * chunks a synchronous source makes; the other tests use a real temp file and count file handles and
+ * bytes read by wrapping fs.open, fs.read and fs.close, which every fs.ReadStream calls. Sockets
+ * buffer more than web streams, so the slow-reader bounds are "under 16 MiB of 64 MiB".
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { Readable } from 'stream';
 import { createPrismaMock } from '../helpers/prisma';
+import { servePagesApi } from '../helpers/pages-api';
 
 const prismaMock = createPrismaMock();
 const { logged } = vi.hoisted(() => ({
@@ -57,9 +58,9 @@ const KB = 1024;
 const MB = 1024 * KB;
 const openFds = new Set<number>();
 let bytesRead = 0;
-let failReads = false;
+let failReadsAfter: number | null = null;
 
-/** Tracks every file the route opens under `dir`; with `failReads`, its reads fail with EIO */
+/** Tracks every file the route opens under `dir`; once `failReadsAfter` bytes are read, its reads fail with EIO */
 function instrumentFs(dir: string) {
   mutableFs.open = function (this: unknown, file: unknown, ...rest: unknown[]) {
     const cb = rest[rest.length - 1];
@@ -74,7 +75,7 @@ function instrumentFs(dir: string) {
   mutableFs.read = function (this: unknown, fd: unknown, ...rest: unknown[]) {
     const cb = rest[rest.length - 1];
     if (typeof fd === 'number' && openFds.has(fd) && typeof cb === 'function') {
-      if (failReads) {
+      if (failReadsAfter !== null && bytesRead >= failReadsAfter) {
         const err = Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO', errno: -5, syscall: 'read' });
         process.nextTick(cb as Callback, err);
         return undefined;
@@ -103,14 +104,12 @@ function recordStreams(): fs.ReadStream[] {
   return created;
 }
 
+const api = servePagesApi('/api/requests/[id]/download', () => import('@/pages/api/requests/[id]/download'));
+
 async function callRoute(method: 'GET' | 'HEAD'): Promise<Response> {
   const { generateDownloadToken } = await import('@/lib/utils/jwt');
-  const route = await import('@/app/api/requests/[id]/download/route');
   const token = generateDownloadToken('user-1', 'req-1');
-  return route[method](
-    new NextRequest(`http://localhost/api/requests/req-1/download?token=${token}`, { method }),
-    { params: Promise.resolve({ id: 'req-1' }) }
-  );
+  return api.callRoute(method, `/api/requests/req-1/download?token=${token}`);
 }
 
 async function startDownload(expectedLength: number): Promise<ReadableStreamDefaultReader<Uint8Array>> {
@@ -123,7 +122,6 @@ async function startDownload(expectedLength: number): Promise<ReadableStreamDefa
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const yieldToIo = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 async function waitFor(condition: () => boolean, ms: number): Promise<boolean> {
   const end = Date.now() + ms;
@@ -159,7 +157,7 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
     uncaught.length = 0;
     openFds.clear();
     bytesRead = 0;
-    failReads = false;
+    failReadsAfter = null;
     brokenDisposition.value = null;
     reader = null;
     bookDir = path.resolve(fs.mkdtempSync(path.join(os.tmpdir(), 'rmab-download-file-stream-')));
@@ -198,7 +196,7 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
 
   it('makes no more of the file than the client takes while it is paused, then carries on', async () => {
     const chunkSize = 64 * KB;
-    const chunkCount = 64;
+    const chunkCount = 1024; // 64 MiB
     fs.writeFileSync(filePath, Buffer.alloc(chunkSize * chunkCount));
     // A source that makes each chunk the moment it is asked: with no backpressure, a flowing
     // stream drains all of it in one tick
@@ -215,10 +213,12 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
     reader = await startDownload(chunkSize * chunkCount);
     const first = await reader.read();
     expect(first.done).toBe(false);
-    expect(first.value!.byteLength).toBe(chunkSize);
-    for (let i = 0; i < 10; i++) await yieldToIo(); // the client stops reading
+    expect(first.value!.byteLength).toBeGreaterThan(0); // socket reads do not keep the source's chunk size
+    await sleep(500); // the client stops reading
+    const madeWhilePaused = made;
+    console.log(`[file-stream] made while the client paused: ${((madeWhilePaused * chunkSize) / MB).toFixed(1)} MiB of 64 MiB`);
 
-    expect(made).toBeLessThanOrEqual(4);
+    expect(madeWhilePaused * chunkSize).toBeLessThan(16 * MB);
 
     // The client reads on: every chunk arrives, in order
     const parts: Buffer[] = [Buffer.from(first.value!)];
@@ -235,14 +235,15 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
   });
 
   it('reads a real file only as fast as the client reads it', async () => {
-    fs.writeFileSync(filePath, crypto.randomBytes(32 * MB));
-    reader = await startDownload(32 * MB);
+    fs.writeFileSync(filePath, crypto.randomBytes(64 * MB));
+    reader = await startDownload(64 * MB);
 
     await reader.read();
     await sleep(500); // the client stops reading
     const readWhilePaused = bytesRead;
+    console.log(`[file-stream] read from disk while the client paused: ${(readWhilePaused / MB).toFixed(1)} MiB of 64 MiB`);
 
-    expect(readWhilePaused).toBeLessThan(MB);
+    expect(readWhilePaused).toBeLessThan(16 * MB);
 
     let received = 0;
     while (received < 2 * MB) received += (await reader.read()).value?.byteLength ?? 0;
@@ -272,7 +273,9 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
 
   it('ends the response with the read error, logs it once and closes the file', async () => {
     fs.writeFileSync(filePath, crypto.randomBytes(MB));
-    failReads = true;
+    // The first chunk goes out with the head; a read that fails before any byte is written ends the
+    // connection before the head, so the client would see no response at all
+    failReadsAfter = 64 * KB;
     reader = await startDownload(MB);
 
     const outcome = await drain(reader, 5000);
@@ -280,7 +283,9 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
 
     await waitFor(() => openFds.size === 0, 3000);
     expect(outcome).toBeInstanceOf(Error);
-    expect((outcome as Error).message).toContain('EIO');
+    // The server's error does not cross the socket: the client sees the connection cut short. The
+    // EIO itself is checked in the log below
+    expect((outcome as Error).message).toBe('terminated');
     expect({ stillOpen: openFds.size, uncaught: uncaught.map(String) }).toEqual({ stillOpen: 0, uncaught: [] });
     const errors = logged.filter((entry) => entry.level === 'error');
     expect(errors).toHaveLength(1);
@@ -329,7 +334,10 @@ describe('GET /api/requests/[id]/download (single file stream)', () => {
       const get = await callRoute('GET');
       reader = get.body!.getReader() as ReadableStreamDefaultReader<Uint8Array>;
       expect(head.headers.get('content-type')).toBe(contentType);
-      expect([...head.headers.entries()]).toEqual([...get.headers.entries()]);
+      // A zip GET is sent chunked; a HEAD sends no body, so no framing header
+      const withoutConnection = (response: Response) =>
+        [...response.headers.entries()].filter(([name]) => !['date', 'connection', 'keep-alive', 'transfer-encoding'].includes(name));
+      expect(withoutConnection(head)).toEqual(withoutConnection(get));
     });
   });
 });
