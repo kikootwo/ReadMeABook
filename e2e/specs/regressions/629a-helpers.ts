@@ -127,6 +127,31 @@ export function addBullJob(queue: string, name: string, data: Record<string, unk
   );
 }
 
+/** Add several jobs in one script, all adds started together (Promise.all); returns their ids. */
+export function addBullJobsTogether(queue: string, jobs: { name: string; data: Record<string, unknown>; opts: Record<string, unknown> }[]): string[] {
+  return bullScript<string[]>(
+    `const q=new Q(${JSON.stringify(queue)},url);const js=await Promise.all(${JSON.stringify(jobs)}.map(j=>q.add(j.name,j.data,j.opts)));await q.close();return js.map(j=>String(j.id));`
+  );
+}
+
+export interface BullJobDetail {
+  id: string;
+  state: string | null;
+  priority: number | null;
+  attemptsMade: number;
+  processedOn: number | null;
+  finishedOn: number | null;
+  returnvalue: unknown;
+  failedReason: string | null;
+}
+
+/** Bull's own record of these jobs (state, when taken and finished, result); a missing job reads state null. */
+export function bullJobDetails(queue: string, ids: string[]): BullJobDetail[] {
+  return bullScript<BullJobDetail[]>(
+    `const q=new Q(${JSON.stringify(queue)},url);const out=[];for(const id of ${JSON.stringify(ids)}){const j=await q.getJob(id);out.push(j?{id,state:await j.getState(),priority:j.opts&&j.opts.priority!=null?j.opts.priority:null,attemptsMade:j.attemptsMade||0,processedOn:j.processedOn||null,finishedOn:j.finishedOn||null,returnvalue:j.returnvalue===undefined?null:j.returnvalue,failedReason:j.failedReason||null}:{id,state:null,priority:null,attemptsMade:0,processedOn:null,finishedOn:null,returnvalue:null,failedReason:null});}await q.close();return out;`
+  );
+}
+
 /** `redis-cli <args>` in the rmab container, trimmed. */
 export const redis = (...args: string[]) => sh(`redis-cli ${args.map(q).join(' ')}`).trim();
 
