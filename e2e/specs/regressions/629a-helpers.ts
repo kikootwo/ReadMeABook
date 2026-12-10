@@ -182,7 +182,7 @@ export function seededRequests(audiobookId: string, status: string, n: number): 
     `insert into requests (id, user_id, audiobook_id, type, status, progress, created_at, updated_at)
      select gen_random_uuid(), ${sqlStr(adminUserId())}, ${sqlStr(audiobookId)}, 'audiobook', ${sqlStr(status)}, 0, now(), now()
      from generate_series(1, ${Math.trunc(n)}) returning id`
-  ).split('\n').filter(Boolean);
+  ).split('\n').filter((line) => /^[0-9a-f-]{36}$/.test(line)); // psql -At still prints the "INSERT 0 n" tag
 }
 
 /** A request for a seeded book, written as manual import writes it before queueing (`processing`, 100). */
