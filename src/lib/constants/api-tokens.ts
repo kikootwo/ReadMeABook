@@ -83,6 +83,7 @@ export const API_TOKEN_ALLOWED_ENDPOINTS: readonly AllowedEndpoint[] = [
   { method: 'GET', path: '/api/admin/downloads/active' },
   { method: 'GET', path: '/api/admin/requests/recent' },
   { method: 'POST', path: '/api/admin/requests/:id/approve', permission: 'approve_requests' },
+  { method: 'PUT', path: '/api/admin/requests/:id/external-progress' },
 ] as const;
 
 /**
@@ -173,6 +174,15 @@ export const API_TOKEN_ENDPOINT_DOCS: readonly EndpointDoc[] = [
     requiresAdmin: true,
     isWrite: true,
     permission: 'approve_requests',
+  },
+  {
+    method: 'PUT',
+    path: '/api/admin/requests/:id/external-progress',
+    title: 'Report external progress',
+    description:
+      'For another app that fills requests itself instead of letting RMAB search: reports what it is doing so the requester can follow it on their request card. Body: `{ "source": "SoulSync", "state": "queued" | "searching" | "downloading" | "importing" | "imported" | "failed" | null, "message?": string }` (source at most 40 characters, message at most 200; `state: null` clears it). Only a note: the request\'s status, jobs and downloads are not changed, and RMAB\'s library scan still marks it available. Shown while the request is not available, cancelled or denied, and returned as `externalProgress` by `GET /api/requests` and `GET /api/requests/:id`.',
+    requiresAdmin: true,
+    isWrite: true,
   },
 ] as const;
 

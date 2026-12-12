@@ -29,6 +29,7 @@ Static `rmab_`-prefixed tokens act with the owner's full user-level permissions 
 | GET | `/api/admin/downloads/active` | Active downloads | | ✓ |
 | GET | `/api/admin/requests/recent` | Recent requests | | ✓ |
 | POST | `/api/admin/requests/:id/approve` | Approve request (opt-in `approve_requests`, approve only) | ✓ | ✓ |
+| PUT | `/api/admin/requests/:id/external-progress` | Report external progress (note only) | ✓ | ✓ |
 
 Source of truth: `src/lib/constants/api-tokens.ts` (`API_TOKEN_ALLOWED_ENDPOINTS`, `API_TOKEN_ENDPOINT_DOCS`).
 
@@ -102,6 +103,16 @@ Source of truth: `src/lib/constants/api-tokens.ts` (`API_TOKEN_ALLOWED_ENDPOINTS
 - Stops RMAB's own partial download; a finished one may stay to seed; never deletes library files.
 - `PATCH`/`DELETE /api/requests/:id` are NOT on the allowlist. The raw `DELETE /api/requests/:id` handler was removed (405); admin delete is `DELETE /api/admin/requests/:id` (JWT only).
 
+## PUT `/api/admin/requests/:id/external-progress` (Write, Admin)
+- **For:** another app that fills requests itself instead of letting RMAB search (it reads `GET /api/requests`, downloads and imports on its own). It reports what it is doing so the requester can follow it in RMAB.
+- Route: `src/app/api/admin/requests/[id]/external-progress/route.ts`; `requireAuth` + `requireAdmin` (admin session or admin token; a user token 403 before any read). No opt-in: an admin token can already cancel any request, and this writes only a note.
+- Body (zod, strict): `{ source: string (1-40, trimmed), state: 'queued' | 'searching' | 'downloading' | 'importing' | 'imported' | 'failed' | null, message?: string (at most 200) }`. Unknown keys 400. `state: null` clears it. `400 ValidationError` with `details`; 404 missing or soft-deleted.
+- **Only a note:** writes `Request.externalProgress = { source, state, message, updatedAt }` and nothing else. `status`, `progress`, jobs, downloads and `updatedAt` (written back as it was; RMAB's checks read it) never change. RMAB's library scan still marks the request available.
+- `200 { success, externalProgress }`. One info log line per write (request id, source, state, admin id, `viaToken`).
+- **Read:** `externalProgress` comes back on `GET /api/requests` and `GET /api/requests/:id` (owner select included), for the requester and admins.
+- **Card:** `ExternalProgressNote` (`src/components/requests/ExternalProgressNote.tsx`) shows `<source>: <label>` (and the message) in the card's note line while the request is not `available`, `cancelled` or `denied`. A stored value of another shape is ignored (`readExternalProgress`).
+- Constants: `src/lib/constants/external-progress.ts` (states, labels, caps, hidden statuses).
+
 ## GET `/api/audiobooks/search`
 - Query: `q` (keywords), `title`, `author`, `narrator` (all trimmed; at least one non-blank, 400 otherwise; each filter at most 200 characters, 400 over it), `page`. Token docs description: "Search Audible for audiobooks by keywords, with optional title, author and narrator filters." See [audible.md](../../integrations/audible.md#search-filters-title--author--narrator).
 - Auth is optional (route never calls `requireAuth`). An API token counts only on allowlisted endpoints (this one is listed); elsewhere `getOptionalAuthUser` treats it as no caller.
@@ -143,6 +154,8 @@ Source of truth: `src/lib/constants/api-tokens.ts` (`API_TOKEN_ALLOWED_ENDPOINTS
 - `tests/api/requests-cancel.route.test.ts` — cancel route: owner 200 minimal body, cross-user 403, admin any, 404, 400.
 - `tests/api/requests-id.bigint.route.test.ts` — owner/admin GET 200 with BigInt sizes as numbers (#261).
 - `tests/utils/json-safe.test.ts` — `toJsonSafe()` BigInt conversion, Date/Decimal passthrough.
+- `tests/api/requests-external-progress.route.test.ts`: note saved with `updatedAt` kept and nothing else written, clear, user 403 before any read, bad bodies 400, 404.
+- `tests/components/requests/ExternalProgressNote.test.tsx`: shown while open, hidden when finished, bad shapes ignored, the card's words.
 
 ## Related
 - [backend/services/auth.md](auth.md) — JWT sessions, role-based access control
