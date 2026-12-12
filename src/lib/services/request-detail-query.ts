@@ -65,6 +65,7 @@ export const OWNER_REQUEST_DETAIL_SELECT = {
   parentRequestId: true,
   deletedAt: true,
   explicit: true, // #542
+  externalProgress: true, // what an outside fulfiller reported (api-tokens.md)
   // Same fields as the admin view minus the library file path (GET /api/requests strips it too)
   audiobook: {
     select: {

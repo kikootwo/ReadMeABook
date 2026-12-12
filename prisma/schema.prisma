@@ -278,6 +278,10 @@ model Request {
   // Access request (#624): a manual request for a book already in the library while ABS requester tags are on.
   // Never searched or downloaded; approval makes it available and tags the requester. Left out of reads by default (db.ts).
   accessRequest    Boolean   @default(false) @map("access_request")
+  // Progress reported by an outside fulfiller through an admin API token (another app filling the request itself):
+  // { source, state, message, updatedAt }. Shown on the request card while the request is open. RMAB's own pipeline
+  // never reads it: writing it changes no status, job, download or updatedAt. NULL = nothing reported.
+  externalProgress Json?     @map("external_progress")
 
   // Soft delete support
   deletedAt DateTime? @map("deleted_at")

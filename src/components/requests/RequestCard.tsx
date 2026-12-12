@@ -21,6 +21,7 @@ import { cancelConfirmText } from '@/lib/utils/cancel-confirm-text';
 import { useAuth } from '@/contexts/AuthContext';
 import { useExplicitMarkEnabled } from '@/lib/hooks/useExplicitMark';
 import { RequestExplicitControl } from './ExplicitCheckbox';
+import { ExternalProgressNote, shownExternalProgress } from './ExternalProgressNote';
 
 interface RequestCardProps {
   request: {
@@ -38,6 +39,7 @@ interface RequestCardProps {
     releaseDate?: string | Date | null;
     explicit?: boolean; // #542
     accessRequest?: boolean; // the book is already in the library: approval adds access, no download
+    externalProgress?: unknown; // what another app filling the request reported (api-tokens.md)
     audiobook: {
       id: string;
       audibleAsin?: string;
@@ -85,6 +87,7 @@ export function RequestCard({ request, showActions = true, onChanged }: RequestC
   const barPercent = phase ? phase.percent : isActive && request.progress > 0 ? request.progress : null;
   // Active with no progress yet (no bar): "Setting up..."; once the bar shows, it says enough
   const isSettingUp = !phase && isActive && request.progress === 0;
+  const external = shownExternalProgress(request.status, request.externalProgress);
   const coverSizes = squareCovers ? '144px' : '96px';
 
   const releaseDateLabel = React.useMemo(() => {
@@ -191,8 +194,9 @@ export function RequestCard({ request, showActions = true, onChanged }: RequestC
                 </>
               }
               note={
-                releaseDateLabel || phase || isSettingUp ? (
+                releaseDateLabel || phase || isSettingUp || external ? (
                   <>
+                    {external && <ExternalProgressNote progress={external} />}
                     {releaseDateLabel && (
                       <span className="text-xs text-gray-500 dark:text-gray-400">
                         Releases {releaseDateLabel}
