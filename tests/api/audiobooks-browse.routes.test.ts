@@ -76,6 +76,29 @@ describe('Audiobooks browse routes', () => {
     expect(payload.error).toBe('ValidationError');
   });
 
+  it.each([
+    ['popular', '@/app/api/audiobooks/popular/route', '?page=abc'],
+    ['popular', '@/app/api/audiobooks/popular/route', '?limit=x'],
+    ['new-releases', '@/app/api/audiobooks/new-releases/route', '?page=abc'],
+  ])('returns 400 (not 500) for non-numeric %s pagination %s', async (_name, modulePath, query) => {
+    const { GET } = await import(/* @vite-ignore */ modulePath);
+
+    const response = await GET({ nextUrl: new URL(`http://app/api/audiobooks/x${query}`) } as any);
+
+    expect(response.status).toBe(400);
+  });
+
+  it('returns 400 (not 500) for non-numeric category pagination', async () => {
+    const { GET } = await import('@/app/api/audiobooks/category/[categoryId]/route');
+
+    const response = await GET(
+      { nextUrl: new URL('http://app/api/audiobooks/category/c1?page=abc') } as any,
+      { params: Promise.resolve({ categoryId: 'c1' }) } as any
+    );
+
+    expect(response.status).toBe(400);
+  });
+
   it('returns popular audiobooks with cached cover URLs', async () => {
     // Mock AudibleCacheCategory query (popular route now queries category table)
     prismaMock.audibleCacheCategory.findMany.mockResolvedValueOnce([
@@ -204,6 +227,15 @@ describe('Audiobooks browse routes', () => {
 
     expect(response.status).toBe(400);
     expect(payload.error).toBe('ValidationError');
+  });
+
+  it('returns 400 for a 10-character ASIN with characters outside A-Z/0-9', async () => {
+    const { GET } = await import('@/app/api/audiobooks/[asin]/route');
+
+    const response = await GET({} as any, { params: Promise.resolve({ asin: '../../x?y=' }) });
+
+    expect(response.status).toBe(400);
+    expect(audibleServiceMock.getAudiobookDetails).not.toHaveBeenCalled();
   });
 
   it('returns 404 when audiobook is not found', async () => {

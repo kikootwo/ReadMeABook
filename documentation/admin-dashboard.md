@@ -26,7 +26,7 @@ Comprehensive overview of system metrics, active requests, download monitoring, 
 - Request ID, title, progress %, speed, ETA, user
 
 **GET /api/admin/requests** (Paginated)
-- Query params: `page`, `pageSize` (10|25|50|100), `search`, `status`, `type` (`audiobook`|`ebook`), `userId`, `sortBy`, `sortOrder`
+- Query params: `page`, `pageSize` (10|25|50|100), `search`, `status`, `type` (`audiobook`|`ebook`), `userId`, `sortBy`, `sortOrder`; a non-numeric `page` is page 1
 - Returns: `requests[]`, `total`, `page`, `pageSize`, `totalPages`
 - Sorting: createdAt (default), completedAt, title, user, status
 - Filtering: by status, by type, by user, text search (title/author: the requested ones, or in Audiobookshelf mode the linked library item's for a followed `available` audiobook request, #325a)

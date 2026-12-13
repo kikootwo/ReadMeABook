@@ -29,7 +29,8 @@ export async function GET(
     const limit = parseInt(searchParams.get('limit') || '20', 10);
     const hideAvailable = searchParams.get('hideAvailable') === 'true';
 
-    if (page < 1 || limit < 1 || limit > 100) {
+    // Non-numeric values parse to NaN, which passes the range checks and fails in Prisma (500)
+    if (!Number.isInteger(page) || !Number.isInteger(limit) || page < 1 || limit < 1 || limit > 100) {
       return NextResponse.json(
         { error: 'ValidationError', message: 'Invalid pagination parameters.' },
         { status: 400 }
