@@ -345,18 +345,15 @@ describe('processSearchEbook', () => {
         downloadStatus: 'queued',
         selected: true,
         qualityScore: 100, // ASIN match = 100
-      }),
-    });
-
-    // Check that all URLs are stored
-    expect(prismaMock.downloadHistory.update).toHaveBeenCalledWith({
-      where: { id: 'dh-8' },
-      data: {
+        // All URLs are stored on the row before the download job (which reads them) is queued
         torrentUrl: JSON.stringify([
           'https://link1.example.com',
           'https://link2.example.com',
         ]),
-      },
+      }),
     });
+    expect(prismaMock.downloadHistory.update).not.toHaveBeenCalled();
+    expect(prismaMock.downloadHistory.create.mock.invocationCallOrder[0])
+      .toBeLessThan(jobQueueMock.addStartDirectDownloadJob.mock.invocationCallOrder[0]);
   });
 });

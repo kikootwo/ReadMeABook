@@ -27,7 +27,7 @@ async function downloadedName(title: string, author: string, format = 'epub'): P
     if (url.includes('/md5/abc123')) return { data: '<li><a href="/slow_download/abc123/0/5">Slow</a> (no waitlist)</li>' };
     if (url.includes('/slow_download/')) return { data: `<pre>${fileUrl}</pre>` };
     if (url === fileUrl && config?.responseType === 'stream') {
-      return { data: { pipe: (dest: EventEmitter) => { queueMicrotask(() => dest.emit('finish')); return dest; } } };
+      return { data: { on: () => undefined, pipe: (dest: EventEmitter) => { queueMicrotask(() => dest.emit('finish')); return dest; } } };
     }
     throw new Error(`Unexpected URL: ${url}`);
   });
