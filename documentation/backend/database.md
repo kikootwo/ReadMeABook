@@ -25,14 +25,14 @@ PostgreSQL database storing users, audiobooks, requests, downloads, configuratio
   - `bookdate_onboarding_complete` (bool, default false) - Whether user has completed BookDate onboarding
 - **Discord identity link (#231, groundwork: no bot yet):**
   - `discord_user_id` (string, nullable, unique) - Discord user ID (snowflake); null = not linked. Set only by an admin (`PUT /api/admin/users/[id]/discord`), cleared by the user delete. Resolved to an account only through `resolveDiscordActor` ([auth.md](services/auth.md#discord-identity-link)); listed (admin only) by `GET /api/admin/users`. Added by `prisma db push` (no migration file); a downgrade drops it (no link = no Discord access)
-- Indexes: `plex_id`, `role`, unique `discord_user_id`
+- Indexes: unique `plex_id`, `role`, `deleted_at`, `login_token_hash`, unique `discord_user_id`
 
 ### Audible_Cache
 - `id` (UUID PK), `asin` (unique, Audible ID), `title`, `author`, `narrator`, `description`
 - `cover_art_url`, `cached_cover_path` (local thumbnail path), `duration_minutes`, `release_date`, `rating`, `genres` (JSONB)
 - **Discovery:** `is_popular` (bool), `is_new_release` (bool), `popular_rank`, `new_release_rank`
 - `last_synced_at`, `created_at`, `updated_at`
-- Indexes: `asin`, `title`, `author`, `is_popular`, `is_new_release`, `popular_rank`, `new_release_rank`
+- Indexes: unique `asin`, `title`, `author`, `is_popular`, `is_new_release`, `popular_rank`, `new_release_rank`
 - **Purpose:** Cached Audible metadata (popular/new releases), thumbnails stored locally in `/app/cache/thumbnails`
 
 ### Plex_Library (Library Cache)
@@ -41,7 +41,7 @@ PostgreSQL database storing users, audiobooks, requests, downloads, configuratio
 - **Universal identifiers:** `asin` (Audible ASIN), `isbn` (ISBN-10 or ISBN-13)
 - `file_path` (ABS: the item's folder as ABS sees it, `item.path`, written by both scan jobs, read by the delivered-request link #284; Plex: null), `thumb_url`, `cached_library_cover_path` (local cached cover path), `plex_library_id`, `added_at`
 - `last_scanned_at`, `created_at`, `updated_at`
-- Indexes: `plex_guid`, `title`, `author`, `plex_library_id`, `asin`, `isbn`
+- Indexes: unique `plex_guid`, `title`, `author`, `plex_library_id`, `asin`, `isbn`
 - **Purpose:** Universal library cache for both Plex and Audiobookshelf backends
 - **ASIN/ISBN fields:** Enable accurate matching across backends
   - **Plex:** ASIN extracted from Plex GUID (e.g., `com.plexapp.agents.audible://B00ABC123`) + stored in dedicated field
@@ -98,7 +98,7 @@ PostgreSQL database storing users, audiobooks, requests, downloads, configuratio
 ### Configuration
 - `id` (UUID PK), `key` (unique), `value`, `encrypted` (bool), `category`, `description`
 - `created_at`, `updated_at`
-- Indexes: `key`, `category`
+- Indexes: unique `key`, `category`
 - Example keys: `plex.server_url`, `plex.auth_token`, `indexer.prowlarr_url`, `download_client.qbittorrent_password`, `paths.downloads`, `setup.completed`, `auto_approve_requests`
 - **Request approval:**
   - `auto_approve_requests` (value: 'true'|'false') - Global setting for auto-approving requests
@@ -112,7 +112,7 @@ PostgreSQL database storing users, audiobooks, requests, downloads, configuratio
 - `priority`, `attempts`, `max_attempts` (default 3)
 - `payload` (JSONB), `result` (JSONB), `error_message`, `stack_trace`
 - `started_at`, `completed_at`, `created_at`, `updated_at`
-- Indexes: `request_id`, `type`, `status`, `created_at DESC`
+- Indexes: `request_id`, `type`, `status`, `created_at DESC`, `bull_job_id` (Bull lifecycle events look jobs up by it)
 
 ### Job_Events
 - `id` (UUID PK), `job_id` (FK → Jobs, CASCADE delete)
@@ -121,7 +121,7 @@ PostgreSQL database storing users, audiobooks, requests, downloads, configuratio
 - `message` (event description)
 - `metadata` (JSONB, optional structured data)
 - `created_at` (timestamp)
-- Indexes: `job_id`, `created_at`
+- Indexes: (`job_id`, `created_at`), `created_at`
 - **Purpose:** Store detailed event logs for job operations (shown in admin logs UI)
 
 ### Blocked_Releases
@@ -147,6 +147,9 @@ PostgreSQL database storing users, audiobooks, requests, downloads, configuratio
 - `id` (UUID PK), `user_id` (FK → Users, CASCADE), `series_asin`/`author_asin`, `series_title`/`author_name`, `cover_art_url` (nullable), `last_checked_at` (nullable), `created_at`, `updated_at`
 - `new_releases_since` (DateTime, nullable) - null = request the entire catalog; set = request only books released from this day on (#302)
 - Unique: `(user_id, series_asin)` / `(user_id, author_asin)`. See [features/watched-lists.md](../features/watched-lists.md)
+
+## Index Rules
+- Never add `@@index` on a column that already has `@unique`/`@@unique` (or leads a `@@unique`): Postgres indexes unique constraints itself. 15 such duplicates were dropped (`prisma/migrations/20261213000000_dedupe_and_add_indexes`).
 
 ## Relationships
 

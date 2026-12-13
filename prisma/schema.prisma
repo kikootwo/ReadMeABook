@@ -87,9 +87,9 @@ model User {
   homeSections            UserHomeSection[]
   ignoredAudiobooks       IgnoredAudiobook[]
 
-  @@index([plexId])
   @@index([role])
   @@index([deletedAt])
+  @@index([loginTokenHash]) // token login looks the user up by this hash
   @@map("users")
 }
 
@@ -116,7 +116,6 @@ model AudibleCache {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
-  @@index([asin])
   @@index([title])
   @@index([author])
   @@map("audible_cache")
@@ -158,7 +157,6 @@ model PlexLibrary {
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
-  @@index([plexGuid])
   @@index([title])
   @@index([author])
   @@index([plexLibraryId])
@@ -331,7 +329,6 @@ model BlockedRelease {
   request Request @relation(fields: [requestId], references: [id], onDelete: Cascade)
 
   @@unique([requestId, releaseKey]) // idempotency: one row per (request, normalized name)
-  @@index([requestId])
   @@index([releaseKey])
   @@index([releaseHash])
   @@index([createdAt(sort: Desc)])
@@ -388,7 +385,6 @@ model Configuration {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
-  @@index([key])
   @@index([category])
   @@map("configuration")
 }
@@ -422,6 +418,7 @@ model Job {
   @@index([type])
   @@index([status])
   @@index([createdAt(sort: Desc)])
+  @@index([bullJobId]) // looked up on every Bull lifecycle event (active/completed/failed/stalled)
   @@map("jobs")
 }
 
@@ -437,7 +434,7 @@ model JobEvent {
   // Relations
   job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
 
-  @@index([jobId])
+  @@index([jobId, createdAt]) // a job's events, oldest first (also serves jobId-only lookups)
   @@index([createdAt])
   @@map("job_events")
 }
@@ -597,7 +594,6 @@ model ApiToken {
   createdBy User @relation("CreatedApiTokens", fields: [createdById], references: [id], onDelete: Cascade)
   tokenUser User @relation("UserApiTokens", fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([tokenHash])
   @@index([createdById])
   @@index([userId])
   @@map("api_tokens")
@@ -619,7 +615,6 @@ model GoodreadsShelf {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, rssUrl])
-  @@index([userId])
   @@map("goodreads_shelves")
 }
 
@@ -643,7 +638,6 @@ model BookMapping {
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
   @@unique([provider, externalBookId])
-  @@index([provider, externalBookId])
   @@index([audibleAsin])
   @@map("book_mappings")
 }
@@ -670,7 +664,6 @@ model HardcoverShelf {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, listId])
-  @@index([userId])
   @@map("hardcover_shelves")
 }
 
@@ -710,7 +703,6 @@ model WorkAsin {
   work Work @relation(fields: [workId], references: [id], onDelete: Cascade)
 
   @@index([workId])
-  @@index([asin])
   @@map("work_asins")
 }
 
@@ -735,7 +727,6 @@ model WatchedSeries {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, seriesAsin])
-  @@index([userId])
   @@index([seriesAsin])
   @@map("watched_series")
 }
@@ -755,7 +746,6 @@ model WatchedAuthor {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, authorAsin])
-  @@index([userId])
   @@index([authorAsin])
   @@map("watched_authors")
 }
@@ -781,7 +771,6 @@ model IgnoredAudiobook {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, asin])
-  @@index([userId])
   @@index([asin])
   @@map("ignored_audiobooks")
 }
@@ -806,7 +795,6 @@ model UserHomeSection {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, sectionType, categoryId])
-  @@index([userId])
   @@index([sortOrder])
   @@map("user_home_sections")
 }
@@ -827,7 +815,6 @@ model AudibleCacheCategory {
 
   @@unique([asin, categoryId])
   @@index([categoryId])
-  @@index([asin])
   @@index([categoryId, rank])
   @@map("audible_cache_categories")
 }
