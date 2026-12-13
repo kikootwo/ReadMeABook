@@ -5,8 +5,12 @@
 
 import React from 'react';
 import { afterAll, afterEach, beforeAll, vi } from 'vitest';
-import '@testing-library/jest-dom';
-import { cleanup } from '@testing-library/react';
+
+// DOM helpers only where there is a DOM (jsdom files): most test files run in node, and loading
+// Testing Library + jest-dom there costs setup time in every one of them
+const hasDom = typeof document !== 'undefined';
+const testingLibrary = hasDom ? await import('@testing-library/react') : null;
+if (hasDom) await import('@testing-library/jest-dom');
 
 // Deployments always provide JWT signing secrets (entrypoint-generated or derived from
 // CONFIG_ENCRYPTION_KEY); tests that sign real tokens need them too.
@@ -90,7 +94,5 @@ afterAll(() => {
 });
 
 afterEach(() => {
-  if (typeof document !== 'undefined') {
-    cleanup();
-  }
+  testingLibrary?.cleanup();
 });
