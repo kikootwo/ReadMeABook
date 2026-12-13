@@ -262,6 +262,7 @@ interface UnifiedPaginationProps {
 
 ## Fixed Issues
 
+- **Page scrolled behind an open dialog:** every AudiobookCard/RequestCard mounts a closed AudiobookDetailsModal, whose effect set `body.style.overflow = 'unset'` when closed and on unmount; InteractiveTorrentSearchModal and admin ConfirmDialog cleared it to `''` on close even over the details modal. Each now locks only while open and restores the value it found. Details and search modals are `role=dialog aria-modal` with a label; toasts are `role=alert` (error) / `status`; the mobile menu toggle has `aria-expanded`/`aria-controls`; search, authors and series clear buttons are labelled "Clear search"
 - **#671 Header user menu stayed open** (`src/components/layout/Header.tsx`): it closed only from its own items and the avatar button. Now, while open, a `mousedown` outside both the portaled menu (`dropdownRef`) and the avatar button's wrapper (`containerRef`, counted as inside so the button still toggles it shut) closes it; Escape closes it and focuses the avatar button. Listeners exist only while open. A theme pick inside the menu keeps it open. Tests: `tests/components/layout/Header.user-menu.test.tsx`; e2e `e2e/specs/regressions/671-header-user-menu.spec.ts`
 
 ## Responsive Breakpoints

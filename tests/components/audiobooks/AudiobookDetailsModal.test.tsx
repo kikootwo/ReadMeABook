@@ -116,6 +116,28 @@ describe('AudiobookDetailsModal', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('leaves the page scroll lock alone while closed and restores the previous lock on close', async () => {
+    const { AudiobookDetailsModal } = await import('@/components/audiobooks/AudiobookDetailsModal');
+    document.body.style.overflow = 'hidden'; // another dialog is open
+
+    // A card's closed copy mounting and unmounting must not unlock the page
+    const closed = render(<AudiobookDetailsModal asin="ASIN123" isOpen={false} onClose={vi.fn()} />);
+    closed.unmount();
+    expect(document.body.style.overflow).toBe('hidden');
+
+    // Opened over the other dialog, then closed: the other dialog's lock stays
+    const { rerender } = render(<AudiobookDetailsModal asin="ASIN123" isOpen={true} onClose={vi.fn()} />);
+    await act(async () => {});
+    rerender(<AudiobookDetailsModal asin="ASIN123" isOpen={false} onClose={vi.fn()} />);
+    expect(document.body.style.overflow).toBe('hidden');
+
+    document.body.style.overflow = '';
+    rerender(<AudiobookDetailsModal asin="ASIN123" isOpen={true} onClose={vi.fn()} />);
+    expect(document.body.style.overflow).toBe('hidden');
+    rerender(<AudiobookDetailsModal asin="ASIN123" isOpen={false} onClose={vi.fn()} />);
+    expect(document.body.style.overflow).toBe('');
+  });
+
   it('renders the trimmed summary in its own scroll box', async () => {
     useAudiobookDetailsMock.mockReturnValue({
       audiobook: { ...audiobookDetails, description: '  First paragraph.\n\nSecond paragraph.  ' },

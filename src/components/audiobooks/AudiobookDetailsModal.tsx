@@ -198,14 +198,14 @@ export function AudiobookDetailsModal({
     setMounted(true);
   }, []);
 
+  // Lock page scroll only while open, and give back the lock that was there before: every card
+  // mounts a closed copy of this modal, so touching the lock when closed unlocked other dialogs
   useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = 'unset';
-    }
+    if (!isOpen) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     return () => {
-      document.body.style.overflow = 'unset';
+      document.body.style.overflow = previous;
     };
   }, [isOpen]);
 
