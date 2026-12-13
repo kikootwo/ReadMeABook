@@ -3,7 +3,7 @@
  * Documentation: documentation/backend/services/notifications.md
  */
 
-import { INotificationProvider, NotificationPayload, ProviderMetadata } from '../INotificationProvider';
+import { INotificationProvider, NotificationPayload, ProviderMetadata, NOTIFICATION_SEND_TIMEOUT_MS } from '../INotificationProvider';
 import { getEventMeta, getEventTitle, type NotificationPriority } from '@/lib/constants/notification-events';
 
 export interface PushoverConfig {
@@ -63,6 +63,7 @@ export class PushoverProvider implements INotificationProvider {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
+      signal: AbortSignal.timeout(NOTIFICATION_SEND_TIMEOUT_MS),
     });
 
     if (!response.ok) {

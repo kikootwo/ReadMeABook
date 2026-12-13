@@ -33,9 +33,15 @@ export class ABSApiError extends Error {
 interface ABSRequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: any;
-  /** Abort the request after this many ms (default: Node fetch's own 300 s headers timeout) */
+  /** Abort the request (headers and body) after this many ms (default ABS_DEFAULT_TIMEOUT_MS) */
   timeoutMs?: number;
 }
+
+/**
+ * Default cap for a whole ABS call. Same length as Node fetch's headers timeout, which was the
+ * only limit before: a server that sent headers and then stalled the body hung the caller.
+ */
+export const ABS_DEFAULT_TIMEOUT_MS = 300_000;
 
 /**
  * Make a request to the Audiobookshelf API
@@ -58,7 +64,7 @@ export async function absRequest<T>(endpoint: string, options: ABSRequestOptions
       'Content-Type': 'application/json',
     },
     body: options.body ? JSON.stringify(options.body) : undefined,
-    ...(options.timeoutMs ? { signal: AbortSignal.timeout(options.timeoutMs) } : {}),
+    signal: AbortSignal.timeout(options.timeoutMs ?? ABS_DEFAULT_TIMEOUT_MS),
   });
 
   if (!response.ok) {

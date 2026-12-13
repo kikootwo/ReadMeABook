@@ -239,6 +239,7 @@ export class QBittorrentService implements IDownloadClient {
             'Origin': this.baseUrl,
           },
           httpsAgent: this.httpsAgent,
+          timeout: DOWNLOAD_CLIENT_TIMEOUT,
           // Support nginx/Apache reverse proxy with HTTP Basic Auth
           auth: {
             username: this.username,

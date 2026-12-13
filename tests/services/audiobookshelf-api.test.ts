@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ABS_MATCH_TIMEOUT_MS,
+  ABS_DEFAULT_TIMEOUT_MS,
   absRequest,
   deleteABSItem,
   getABSLibraries,
@@ -340,12 +341,16 @@ describe('Audiobookshelf API client', () => {
       await expect(triggerABSItemMatch('item-1')).resolves.toMatchObject({ status: 'error' });
     });
 
-    it('sends no abort signal on other ABS calls', async () => {
+    it('bounds other ABS calls (headers and body) by ABS_DEFAULT_TIMEOUT_MS', async () => {
+      const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
       fetchMock.mockResolvedValue({ ok: true, json: async () => ({ version: '2.37.1' }) });
 
       await getABSServerInfo();
 
-      expect(fetchMock.mock.calls[0][1]).not.toHaveProperty('signal');
+      expect(ABS_DEFAULT_TIMEOUT_MS).toBe(300_000);
+      expect(timeoutSpy).toHaveBeenCalledWith(300_000);
+      expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+      timeoutSpy.mockRestore();
     });
   });
 

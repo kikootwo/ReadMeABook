@@ -229,6 +229,7 @@ type TorrentState =
 - Known limit: the seeding cleanup keys `deletedHashes` by the raw stored ID, so sibling rows of one hybrid (v1 and v2 ID) take the probe → missing path (one extra full list; the soft-deleted request is hard-deleted one run later).
 
 ## Fixed Issues ✅
+- **Login timeout:** the `/api/v2/auth/login` POST had no timeout (every other call uses `DOWNLOAD_CLIENT_TIMEOUT`, 60 s); a hung client held the job worker. Now 60 s too.
 
 **1. Naive torrent identification** - Fixed with deterministic hash extraction
 **2. Docker networking issues** - Fixed by downloading .torrent ourselves
