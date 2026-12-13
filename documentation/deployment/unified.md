@@ -60,7 +60,7 @@ All-in-one Docker image for simple deployment. PostgreSQL + Redis + App in singl
 |---|---|---|---|
 | `ffmpeg` | `mwader/static-ffmpeg@sha256:…` | pinned ffmpeg/ffprobe | copied |
 | `base` | `node:24-bookworm` | apt (postgres, redis, supervisor, gosu, locales), ffmpeg + guard, purge imagemagick | yes (OS layer) |
-| `builder` | `node:24-bookworm` | `npm ci` (all deps) → `COPY . .` → `prisma generate` → `next build` (standalone) | no |
+| `builder` | `node:24-bookworm` | `COPY package*.json` → `npm ci` (all deps; layer survives schema/source changes) → `COPY . .` → `prisma generate` → `next build` (standalone) | no |
 | `prisma-cli` | `node:24-bookworm` | Prisma CLI closure from `package-lock.json` → `/opt/prisma-cli` | no |
 | `runtime` | `base` | app artifacts below + guard | yes |
 - Requires BuildKit (`RUN --network=none`, `RUN --mount=type=bind`): the legacy builder (`DOCKER_BUILDKIT=0`, the default before Docker 23, e.g. on 20.10) can't build it; use Docker 23+ or `docker buildx build`
@@ -101,7 +101,7 @@ All-in-one Docker image for simple deployment. PostgreSQL + Redis + App in singl
 - Next >= 16.4 requires externals through hashed aliases (`require("bcrypt-a3fecf8c027c10c9")`) backed by relative symlinks in `.next/node_modules/` (`-> ../../node_modules/bcrypt`); an alias counts as its package and must resolve inside `/app/node_modules/<pkg>/`
 - Each resolved app external (not `next/…`) is also `require`d once, so a missing transitive dependency fails the build
 - bull: `lib/scripts/index.js` exports ≥20 commands, each with Lua `content` (bull 4 loads the precompiled `lib/scripts/<name>-<keys>.js`, not the `.lua` files). When `lib/commands/*.lua` is shipped (it arrives only via a broad route trace), each must have its `lib/scripts` entry; when absent the cross-check is skipped
-- Recovery also requires every `/app/scripts/lib/*.js`; `terminal-prompt.js` and `password-users.js` must exist
+- Recovery also requires every `/app/scripts/lib/*.js`; `terminal-prompt.js`, `password-users.js` and `recovery-process.js` (required by `recover-credentials.js`) must exist
 - Layout: required runtime paths exist; none of the non-runtime paths (`src/{app,pages,components,contexts,hooks,lib}`, `tests`, `e2e`, `screenshots`, `documentation`, `docker`, `dockerfile.unified`, `package-lock.json`, `tsconfig.json`) is in `/app`
 - Note: Next 16 `next build` uses Turbopack even with `TURBOPACK=0` (chunk names `[turbopack]_runtime.js`)
 - System users (uid:gid) are exactly `postgres=102:106`, `redis=101:105`, `node=1000:1000` (as shipped by 1.2.7 and later; the PUID/LXC sections below and host-side ownership rely on them). `base` creates postgres and redis with these IDs before `apt-get install` (#626: postgresql-common 297+ creates postgres through systemd-sysusers, which picks 997, and redis then shifts); node comes from the node image. `base` installs `systemd-standalone-sysusers` (apt adds `systemd-standalone-tmpfiles`) so that dependency is met without full systemd and dbus (#638: no extra system accounts, no build-time `/etc/machine-id`)

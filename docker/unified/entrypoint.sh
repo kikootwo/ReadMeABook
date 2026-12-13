@@ -463,12 +463,6 @@ echo "🎉 ReadMeABook is starting!"
 echo "============================================"
 echo "📍 Access your application at: http://localhost:3030"
 echo ""
-if [ "$POSTGRES_PASSWORD" = "$(generate_secret)" ]; then
-    echo "🔐 Auto-generated secrets (first run):"
-    echo "   - Database password: $POSTGRES_PASSWORD"
-    echo "   - Store these securely if you need to access the database directly"
-fi
-echo ""
 echo "📊 Services starting:"
 if [ "$USE_EXTERNAL_POSTGRES" = "false" ]; then
     echo "   - PostgreSQL (internal, 127.0.0.1:5432)"
