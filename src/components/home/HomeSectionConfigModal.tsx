@@ -51,9 +51,21 @@ export function HomeSectionConfigModal({ isOpen, onClose, sections, onSave }: Pr
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
 
-  // Sync from prop when modal opens
+  // Sync from prop when the modal opens, and on later prop changes (the list loading, the
+  // refetch after a save) only until the user edits: a refetch must not undo newer edits
+  const editedRef = useRef(false);
+  const editSeq = useRef(0);
+  const markEdited = () => {
+    editedRef.current = true;
+    editSeq.current++;
+    setDirty(true);
+  };
   useEffect(() => {
-    if (isOpen) {
+    if (!isOpen) {
+      editedRef.current = false;
+      return;
+    }
+    if (!editedRef.current) {
       setLocalSections(
         sections.map((s) => ({
           sectionType: s.sectionType,
@@ -72,6 +84,7 @@ export function HomeSectionConfigModal({ isOpen, onClose, sections, onSave }: Pr
     if (!dirty) return;
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(async () => {
+      const savedSeq = editSeq.current;
       setSaving(true);
       try {
         await onSave(localSections.map((s, i) => ({ ...s, sortOrder: i })));
@@ -79,7 +92,8 @@ export function HomeSectionConfigModal({ isOpen, onClose, sections, onSave }: Pr
         // Silently fail — user will see stale state
       }
       setSaving(false);
-      setDirty(false);
+      // An edit made during the save stays dirty, so its own save still runs
+      if (editSeq.current === savedSeq) setDirty(false);
     }, 800);
 
     return () => {
@@ -119,7 +133,7 @@ export function HomeSectionConfigModal({ isOpen, onClose, sections, onSave }: Pr
           sortOrder: prev.length,
         },
       ]);
-      setDirty(true);
+      markEdited();
       setShowCategoryPicker(false);
     },
     [localSections]
@@ -134,14 +148,14 @@ export function HomeSectionConfigModal({ isOpen, onClose, sections, onSave }: Pr
         ...prev,
         { sectionType: type, categoryId: null, categoryName: null, sortOrder: prev.length },
       ]);
-      setDirty(true);
+      markEdited();
     },
     [localSections]
   );
 
   const removeSection = useCallback((index: number) => {
     setLocalSections((prev) => prev.filter((_, i) => i !== index));
-    setDirty(true);
+    markEdited();
   }, []);
 
   const moveSection = useCallback((from: number, to: number) => {
@@ -151,7 +165,7 @@ export function HomeSectionConfigModal({ isOpen, onClose, sections, onSave }: Pr
       next.splice(to, 0, item);
       return next;
     });
-    setDirty(true);
+    markEdited();
   }, []);
 
   // Drag handlers
