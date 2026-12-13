@@ -53,7 +53,9 @@ export async function GET(request: NextRequest) {
         const { searchParams } = new URL(request.url);
 
         // Parse query parameters
-        const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
+        // A non-numeric page parses to NaN, which Math.max keeps; fall back to page 1
+        const pageParam = parseInt(searchParams.get('page') || '1', 10);
+        const page = Number.isInteger(pageParam) ? Math.max(1, pageParam) : 1;
         const pageSizeParam = parseInt(searchParams.get('pageSize') || '25', 10);
         const pageSize = VALID_PAGE_SIZES.includes(pageSizeParam as (typeof VALID_PAGE_SIZES)[number])
           ? pageSizeParam
@@ -130,11 +132,8 @@ export async function GET(request: NextRequest) {
             break;
         }
 
-        // Get total count for pagination
-        const total = await prisma.request.count({ where });
-
-        // Get paginated requests
-        const requests = await prisma.request.findMany({
+        // Total count for pagination and the page itself, in parallel
+        const [total, requests] = await Promise.all([prisma.request.count({ where }), prisma.request.findMany({
           where,
           include: {
             audiobook: {
@@ -177,7 +176,7 @@ export async function GET(request: NextRequest) {
           orderBy,
           skip: (page - 1) * pageSize,
           take: pageSize,
-        });
+        })]);
 
         // Format response. `title`/`author`/`asin` stay the requested ones (every row action and
         // View details use them); `displayTitle`/`displayAuthor` follow the library (#325a) and

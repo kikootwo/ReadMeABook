@@ -285,6 +285,19 @@ describe('Admin requests routes', () => {
     );
   });
 
+  it('falls back to page 1 for a non-numeric page instead of a NaN skip', async () => {
+    prismaMock.request.count.mockResolvedValueOnce(0);
+    prismaMock.request.findMany.mockResolvedValueOnce([]);
+
+    const { GET } = await import('@/app/api/admin/requests/route');
+    const response = await GET(listRequest('?page=abc'));
+    const payload = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(payload.page).toBe(1);
+    expect(prismaMock.request.findMany).toHaveBeenCalledWith(expect.objectContaining({ skip: 0 }));
+  });
+
   it('sorts requests by different fields', async () => {
     prismaMock.request.count.mockResolvedValueOnce(1);
     prismaMock.request.findMany.mockResolvedValueOnce([]);

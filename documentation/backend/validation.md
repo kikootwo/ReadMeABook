@@ -42,6 +42,8 @@ const { name } = bodyResult.data;
 - **Logging:** `logger.error(msg, { error: errorForLog(error) })` — ZodError → `Validation failed: <n> issue(s) at <path>, <path>, <path>, ...` (paths truncated to 100 chars); other errors → `error.message`. Never log a ZodError's `message`.
 - **Short message field:** `message: details[0]?.message` (from `zodIssueDetails`, so capped) where a route surfaces one line (Goodreads shelves).
 
+- **Pagination params:** `parseInt` of a non-numeric value is `NaN`, which passes `< 1` checks and makes Prisma throw (500). Browse routes (`/api/audiobooks/popular`, `new-releases`, `category/[categoryId]`) require `Number.isInteger(page/limit)` (else 400); `/api/admin/requests` falls back to page 1. `GET /api/audiobooks/[asin]` requires `/^[A-Z0-9]{10}$/i`.
+
 ## zod 4 Schema Behaviour (request schemas)
 | Check | Behaviour |
 |---|---|

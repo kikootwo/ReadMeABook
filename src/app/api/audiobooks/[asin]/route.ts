@@ -20,7 +20,7 @@ export async function GET(
   try {
     const { asin } = await params;
 
-    if (!asin || asin.length !== 10) {
+    if (!asin || !/^[A-Z0-9]{10}$/i.test(asin)) {
       return NextResponse.json(
         {
           error: 'ValidationError',
