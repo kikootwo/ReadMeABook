@@ -12,7 +12,7 @@
 
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { fetchWithAuth } from '@/lib/utils/api';
 import { FolderArrowDownIcon, XMarkIcon } from '@heroicons/react/24/outline';
@@ -75,6 +75,10 @@ export function ManualImportBrowser({
   // Hover state for folder icon swap
   const [hoveredFolder, setHoveredFolder] = useState<string | null>(null);
 
+  // Only the latest listing may update the view: a slow answer for a folder the user already
+  // left would otherwise replace the folder they are in (and its path)
+  const browseSeq = useRef(0);
+
   // Fetch roots on open
   useEffect(() => {
     if (!isOpen) return;
@@ -86,6 +90,7 @@ export function ManualImportBrowser({
   }, [isOpen]);
 
   const fetchRoots = async () => {
+    const seq = ++browseSeq.current;
     setIsLoading(true);
     setError(null);
     try {
@@ -95,15 +100,18 @@ export function ManualImportBrowser({
         throw new Error(data.error || 'Failed to load directories');
       }
       const data = await res.json();
+      if (seq !== browseSeq.current) return;
       setRoots(data.roots || []);
     } catch (err) {
+      if (seq !== browseSeq.current) return;
       setError(err instanceof Error ? err.message : 'Failed to load directories');
     } finally {
-      setIsLoading(false);
+      if (seq === browseSeq.current) setIsLoading(false);
     }
   };
 
   const fetchDirectory = useCallback(async (dirPath: string) => {
+    const seq = ++browseSeq.current;
     setIsLoading(true);
     setError(null);
     setCheckedFiles(new Set());
@@ -116,14 +124,16 @@ export function ManualImportBrowser({
         throw new Error(data.error || 'Failed to browse directory');
       }
       const data = await res.json();
+      if (seq !== browseSeq.current) return;
       const audioFiles: AudioFileEntry[] = (isEbook ? data.ebookFiles : data.audioFiles) || [];
       setEntries(data.entries || []);
       setCurrentAudioFiles(audioFiles);
       setCurrentPath(data.path || dirPath);
     } catch (err) {
+      if (seq !== browseSeq.current) return;
       setError(err instanceof Error ? err.message : 'Failed to browse directory');
     } finally {
-      setIsLoading(false);
+      if (seq === browseSeq.current) setIsLoading(false);
     }
   }, [isEbook]);
 
@@ -144,12 +154,16 @@ export function ManualImportBrowser({
       setPathHistory((prev) => prev.slice(0, -1));
       fetchDirectory(prevPath);
     } else {
+      browseSeq.current++; // drop a listing still loading
+      setIsLoading(false);
       setCurrentPath(null);
       setEntries([]);
     }
   };
 
   const navigateToRoot = () => {
+    browseSeq.current++; // drop a listing still loading
+    setIsLoading(false);
     setSlideDirection('left');
     setSelectedPath(null);
     setCurrentPath(null);

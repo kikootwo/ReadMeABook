@@ -9,7 +9,7 @@
 
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   FolderIcon,
   FolderOpenIcon,
@@ -50,11 +50,15 @@ export function ScanFolderStep({ onFolderSelected }: ScanFolderStepProps) {
   const [error, setError] = useState<string | null>(null);
   const [hoveredFolder, setHoveredFolder] = useState<string | null>(null);
 
+  // Only the latest listing may update the view (a slow answer for a folder already left is dropped)
+  const browseSeq = useRef(0);
+
   useEffect(() => {
     fetchRoots();
   }, []);
 
   const fetchRoots = async () => {
+    const seq = ++browseSeq.current;
     setIsLoading(true);
     setError(null);
     try {
@@ -64,15 +68,18 @@ export function ScanFolderStep({ onFolderSelected }: ScanFolderStepProps) {
         throw new Error(data.error || 'Failed to load directories');
       }
       const data = await res.json();
+      if (seq !== browseSeq.current) return;
       setRoots(data.roots || []);
     } catch (err) {
+      if (seq !== browseSeq.current) return;
       setError(err instanceof Error ? err.message : 'Failed to load directories');
     } finally {
-      setIsLoading(false);
+      if (seq === browseSeq.current) setIsLoading(false);
     }
   };
 
   const fetchDirectory = useCallback(async (dirPath: string) => {
+    const seq = ++browseSeq.current;
     setIsLoading(true);
     setError(null);
     try {
@@ -84,12 +91,14 @@ export function ScanFolderStep({ onFolderSelected }: ScanFolderStepProps) {
         throw new Error(data.error || 'Failed to browse directory');
       }
       const data = await res.json();
+      if (seq !== browseSeq.current) return;
       setEntries(data.entries || []);
       setCurrentPath(data.path || dirPath);
     } catch (err) {
+      if (seq !== browseSeq.current) return;
       setError(err instanceof Error ? err.message : 'Failed to browse directory');
     } finally {
-      setIsLoading(false);
+      if (seq === browseSeq.current) setIsLoading(false);
     }
   }, []);
 
@@ -106,12 +115,16 @@ export function ScanFolderStep({ onFolderSelected }: ScanFolderStepProps) {
       setPathHistory((prev) => prev.slice(0, -1));
       fetchDirectory(prevPath);
     } else {
+      browseSeq.current++; // drop a listing still loading
+      setIsLoading(false);
       setCurrentPath(null);
       setEntries([]);
     }
   };
 
   const navigateToRoot = () => {
+    browseSeq.current++; // drop a listing still loading
+    setIsLoading(false);
     setCurrentPath(null);
     setEntries([]);
     setPathHistory([]);

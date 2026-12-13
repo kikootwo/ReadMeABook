@@ -98,7 +98,9 @@ export function BrowsePhase({
       {currentPath && (
         <div className="flex items-center gap-1 px-5 py-2.5 bg-gray-50 dark:bg-gray-800/50 border-b border-gray-100 dark:border-gray-800 text-sm overflow-x-auto">
           <button
+            type="button"
             onClick={onNavigateToRoot}
+            aria-label="All folders"
             className="flex-shrink-0 p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
           >
             <HomeIcon className="w-4 h-4 text-gray-500 dark:text-gray-400" />
