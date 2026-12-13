@@ -48,6 +48,21 @@ const nextConfig: NextConfig = {
     return config;
   },
 
+  // Baseline security headers. No X-Frame-Options / frame-ancestors: self-hosted dashboards
+  // (Organizr, Homarr, Heimdall) commonly embed the app in an iframe.
+  async headers() {
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=()' },
+        ],
+      },
+    ];
+  },
+
   // Image optimization - DISABLED because we handle our own thumbnail caching
   // in /app/cache/thumbnails/ via the Audible refresh job
   images: {
