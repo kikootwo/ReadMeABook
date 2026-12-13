@@ -259,12 +259,20 @@ export function InteractiveTorrentSearchModal({
       }
     };
     document.addEventListener('keydown', handleEsc);
-    document.body.style.overflow = 'hidden';
     return () => {
       document.removeEventListener('keydown', handleEsc);
-      document.body.style.overflow = '';
     };
   }, [isOpen, handleClose, confirmTorrent]);
+
+  // Lock page scroll while open; on close give back the previous lock (it opens over the details modal)
+  useEffect(() => {
+    if (!isOpen) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [isOpen]);
 
   const performSearch = async () => {
     setResults([]);

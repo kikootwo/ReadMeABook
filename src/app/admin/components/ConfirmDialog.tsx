@@ -86,8 +86,9 @@ export function ConfirmDialog({
   // Prevent body scroll while open
   useEffect(() => {
     if (isOpen) {
+      const previous = document.body.style.overflow; // opened over another dialog: keep its lock on close
       document.body.style.overflow = 'hidden';
-      return () => { document.body.style.overflow = ''; };
+      return () => { document.body.style.overflow = previous; };
     }
   }, [isOpen]);
 
