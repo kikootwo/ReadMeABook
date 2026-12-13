@@ -486,17 +486,18 @@ export class ProwlarrService {
    * Get RSS feeds from all enabled indexers
    */
   async getAllRssFeeds(indexerIds: number[]): Promise<TorrentResult[]> {
+    // All indexers at once (each has its own timeout); results keep indexer order
+    const settled = await Promise.allSettled(indexerIds.map((indexerId) => this.getRssFeed(indexerId)));
     const allResults: TorrentResult[] = [];
-
-    for (const indexerId of indexerIds) {
-      try {
-        const results = await this.getRssFeed(indexerId);
-        allResults.push(...results);
-      } catch (error) {
-        logger.error(`Failed to get RSS feed for indexer ${indexerId}`, { error: error instanceof Error ? error.message : String(error) });
+    settled.forEach((outcome, i) => {
+      if (outcome.status === 'fulfilled') {
+        allResults.push(...outcome.value);
+      } else {
         // Continue with other indexers even if one fails
+        const error = outcome.reason;
+        logger.error(`Failed to get RSS feed for indexer ${indexerIds[i]}`, { error: error instanceof Error ? error.message : String(error) });
       }
-    }
+    });
 
     logger.info(`RSS feeds from ${indexerIds.length} indexers returned ${allResults.length} total results`);
 

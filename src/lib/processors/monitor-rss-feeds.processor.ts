@@ -112,12 +112,8 @@ export async function processMonitorRssFeeds(payload: MonitorRssFeedsPayload): P
     const authorWords = audiobook.author.toLowerCase().split(' ');
     const titleWords = audiobook.title.toLowerCase().split(' ').slice(0, 3);
 
-    // Hoist blocklist lookup outside the per-torrent loop: one query per request.
-    const blocklist = await getBlocklistForRequest(request.id);
-    const blockedKeys = new Set(blocklist.map(b => b.releaseKey));
-    const blockedHashes = new Set(
-      blocklist.filter(b => b.releaseHash).map(b => b.releaseHash as string)
-    );
+    // Blocklist: loaded once per request, and only when a release matches it (most requests match nothing)
+    let blocked: { keys: Set<string>; hashes: Set<string> } | null = null;
 
     for (const torrent of rssResults) {
       const torrentTitle = torrent.title.toLowerCase();
@@ -130,10 +126,17 @@ export async function processMonitorRssFeeds(payload: MonitorRssFeedsPayload): P
         // Blocklist guard: skip RSS-driven auto-grab of a release that was already
         // blocked for this request. Otherwise a previously bad release re-enters
         // the pipeline via RSS and defeats the blocklist's purpose.
+        if (!blocked) {
+          const blocklist = await getBlocklistForRequest(request.id);
+          blocked = {
+            keys: new Set(blocklist.map(b => b.releaseKey)),
+            hashes: new Set(blocklist.filter(b => b.releaseHash).map(b => b.releaseHash as string)),
+          };
+        }
         const torrentInfoHash = (torrent as { infoHash?: string }).infoHash;
         if (
-          blockedKeys.has(normalizeReleaseKey(torrent.title)) ||
-          (torrentInfoHash && blockedHashes.has(torrentInfoHash))
+          blocked.keys.has(normalizeReleaseKey(torrent.title)) ||
+          (torrentInfoHash && blocked.hashes.has(torrentInfoHash))
         ) {
           logger.debug(`Skipped blocklisted RSS match for request ${request.id}: ${torrent.title}`);
           continue;
@@ -186,8 +189,10 @@ export async function processMonitorRssFeeds(payload: MonitorRssFeedsPayload): P
       }
     }
 
-    // Spread DB operations over time to avoid connection pool exhaustion
-    await new Promise(resolve => setTimeout(resolve, 100));
+    // Spread DB operations over time to avoid connection pool exhaustion (a request with no match did none)
+    if (blocked) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
   }
 
   logger.info(`RSS monitoring complete: ${matched} matches found and queued for processing`);

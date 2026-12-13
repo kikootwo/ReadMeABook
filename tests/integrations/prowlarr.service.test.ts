@@ -5,6 +5,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProwlarrService } from '@/lib/integrations/prowlarr.service';
+import type { TorrentResult } from '@/lib/utils/ranking-algorithm';
 
 const clientMock = vi.hoisted(() => ({
   get: vi.fn(),
@@ -294,6 +295,21 @@ describe('ProwlarrService', () => {
 
     expect(rssSpy).toHaveBeenCalledTimes(2);
     expect(results).toHaveLength(1);
+  });
+
+  it('fetches all RSS feeds at once and keeps indexer order', async () => {
+    const service = new ProwlarrService('http://prowlarr', 'key');
+    const pending: Array<() => void> = [];
+    vi.spyOn(service, 'getRssFeed').mockImplementation((indexerId: number) => new Promise((resolve) => {
+      pending.push(() => resolve([{ guid: `g${indexerId}` } as unknown as TorrentResult]));
+    }));
+
+    const all = service.getAllRssFeeds([1, 2, 3]);
+    await Promise.resolve();
+    expect(pending).toHaveLength(3); // all three requested before any answered
+    pending.reverse().forEach((finish) => finish()); // answer last indexer first
+
+    expect((await all).map((r) => r.guid)).toEqual(['g1', 'g2', 'g3']);
   });
 
   it('skips results without download URLs', () => {

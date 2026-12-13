@@ -211,6 +211,48 @@ describe('processMonitorRssFeeds', () => {
     expect(jobQueueMock.addSearchEbookJob).not.toHaveBeenCalled();
   });
 
+  it('reads the blocklist only for requests with a matching release, once each', async () => {
+    configMock.get.mockImplementation(async (key: string) => {
+      if (key === 'prowlarr_indexers') {
+        return JSON.stringify([{ id: 1, name: 'Indexer', rssEnabled: true }]);
+      }
+      return null;
+    });
+    prowlarrMock.getAllRssFeeds.mockResolvedValue([
+      { title: 'Great Book - Author Name' },
+      { title: 'Great Book - Author Name [MP3]' },
+    ]);
+    prismaMock.request.findMany.mockResolvedValue([
+      {
+        id: 'req-nomatch',
+        type: 'audiobook',
+        status: 'awaiting_search',
+        releaseDate: null,
+        audiobook: { id: 'a0', title: 'Other Story', author: 'Someone Else', audibleAsin: 'ASIN0' },
+      },
+      {
+        id: 'req-blocked',
+        type: 'audiobook',
+        status: 'awaiting_search',
+        releaseDate: null,
+        audiobook: { id: 'a1', title: 'Great Book', author: 'Author Name', audibleAsin: 'ASIN1' },
+      },
+    ]);
+    prismaMock.blockedRelease.findMany.mockResolvedValue([
+      { id: 'b1', releaseKey: 'great book - author name', releaseHash: null },
+      { id: 'b2', releaseKey: 'great book - author name [mp3]', releaseHash: null },
+    ]);
+
+    const { processMonitorRssFeeds } = await import('@/lib/processors/monitor-rss-feeds.processor');
+    const result = await processMonitorRssFeeds({ jobId: 'job-rss-lazy' });
+
+    expect(result.matched).toBe(0);
+    expect(prismaMock.blockedRelease.findMany).toHaveBeenCalledTimes(1);
+    expect(prismaMock.blockedRelease.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ requestId: 'req-blocked' }),
+    }));
+  });
+
   it('runs RSS search when matched book is unreleased but setting is OFF', async () => {
     configMock.get.mockImplementation(async (key: string) => {
       if (key === 'prowlarr_indexers') {
