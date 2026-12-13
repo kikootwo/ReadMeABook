@@ -143,37 +143,41 @@ export async function processStartDirectDownload(payload: StartDirectDownloadPay
           failed: false,
         };
         activeDownloads.set(downloadId, downloadEntry);
+        // The entry only lives while this attempt runs (success, failure or throw):
+        // this processor awaits the whole download, nothing reads the entry afterwards
+        try {
+          // Start download with progress tracking
+          const success = await downloadFileWithProgress(
+            extracted.url,
+            targetPath,
+            downloadEntry,
+            logger
+          );
 
-        // Start download with progress tracking
-        const success = await downloadFileWithProgress(
-          extracted.url,
-          targetPath,
-          downloadEntry,
-          logger
-        );
+          if (success) {
+            downloadResult = {
+              success: true,
+              filePath: targetPath,
+              format: extracted.format,
+            };
 
-        if (success) {
-          downloadResult = {
-            success: true,
-            filePath: targetPath,
-            format: extracted.format,
-          };
+            // Get final file size
+            try {
+              const stats = await fs.stat(targetPath);
+              downloadEntry.bytesTotal = stats.size;
+              downloadEntry.bytesDownloaded = stats.size;
+            } catch {
+              // Ignore stat errors
+            }
 
-          // Get final file size
-          try {
-            const stats = await fs.stat(targetPath);
-            downloadEntry.bytesTotal = stats.size;
-            downloadEntry.bytesDownloaded = stats.size;
-          } catch {
-            // Ignore stat errors
+            logger.info(`Download completed: ${sanitizedFilename}`);
+            break;
           }
 
-          logger.info(`Download completed: ${sanitizedFilename}`);
-          break;
+          logger.warn(`Download attempt ${i + 1} failed`);
+        } finally {
+          activeDownloads.delete(downloadId);
         }
-
-        logger.warn(`Download attempt ${i + 1} failed`);
-        activeDownloads.delete(downloadId);
       } catch (error) {
         logger.warn(`Download link ${i + 1} error: ${error instanceof Error ? error.message : 'Unknown'}`);
       }
@@ -345,8 +349,8 @@ async function downloadFileWithProgress(
     // Pipe to file
     response.data.pipe(writer);
 
-    // Wait for completion
-    return new Promise((resolve, reject) => {
+    // Wait for completion; awaited so a stream error reaches the catch below (cleanup + false)
+    return await new Promise<boolean>((resolve, reject) => {
       writer.on('finish', () => {
         tracking.completed = true;
         resolve(true);

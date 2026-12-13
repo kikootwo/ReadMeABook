@@ -289,6 +289,9 @@ Indexer configuration supports separate category arrays for audiobooks and ebook
 Categories are configured per-indexer via the tabbed interface in the Edit Indexer modal.
 
 ## Fixed Issues ✅
+- **MD5 cache poisoning:** a failed Anna's Archive search (timeout, FlareSolverr error, challenge page) cached `null` until restart. Now only answers are cached: a found MD5 for 24 h, "no result" for 1 h, at most 2,000 keys (oldest dropped); failures are retried on the next search.
+- **Direct downloads:** the tracking entry is removed when each attempt ends (it leaked for every finished download; `processMonitorDirectDownload` is never queued, the start job awaits the whole download). Stream errors are awaited, so a dropped connection removes the partial file. `downloadFile` (`ebook-scraper.ts`) handles source stream errors and caps the whole download at 60 s.
+- **Backup links before the job:** `search-ebook` writes all download URLs (`torrentUrl`) in the `downloadHistory` create, before queuing `start_direct_download`, which reads them.
 
 **1. Long non-Latin ebook names failed with ENAMETOOLONG (#474)** - `title (100 chars) - author (100 chars).format` reached ~408 bytes (Cyrillic) / ~608 (CJK); the raw `Title - Author.format` queued by the callers had no byte cap; the direct download 200-char cap could cut off the extension, and so could the organizer's 200-char cap in the library; the 100-unit slice could split an emoji. Fixed: byte cap on grapheme boundaries, title cut first, extension kept in downloads and library (see File Naming)
 

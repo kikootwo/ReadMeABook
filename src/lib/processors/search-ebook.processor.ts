@@ -470,6 +470,8 @@ async function handleAnnasArchiveDownload(
       selected: true,
       downloadClient: 'direct', // Direct HTTP download
       downloadStatus: 'queued',
+      // All download URLs for retry; written before the job is queued, which reads them
+      torrentUrl: JSON.stringify(result.downloadUrls),
     },
   });
 
@@ -482,14 +484,6 @@ async function handleAnnasArchiveDownload(
     buildEbookDownloadName(audiobook.title, audiobook.author, preferredFormat),
     undefined // Size unknown
   );
-
-  // Store all download URLs for retry purposes
-  await prisma.downloadHistory.update({
-    where: { id: downloadHistory.id },
-    data: {
-      torrentUrl: JSON.stringify(result.downloadUrls),
-    },
-  });
 
   return {
     success: true,

@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'events';
 import path from 'path';
-import { AnnasArchiveUnavailableError, clearMd5Cache, downloadEbook, getSlowDownloadLinks, testFlareSolverrConnection } from '@/lib/services/ebook-scraper';
+import { AnnasArchiveUnavailableError, clearMd5Cache, downloadEbook, getSlowDownloadLinks, searchByAsin, testFlareSolverrConnection } from '@/lib/services/ebook-scraper';
 
 const axiosMock = vi.hoisted(() => ({
   get: vi.fn(),
@@ -138,6 +138,44 @@ describe('E-book sidecar', () => {
     expect(result.message).toContain('FlareSolverr returned HTTP 403');
   });
 
+  it('fails the download (and removes the partial file) when the connection drops mid-stream', async () => {
+    vi.useFakeTimers();
+
+    fsMock.access.mockRejectedValue(new Error('missing'));
+    fsMock.unlink.mockResolvedValue(undefined);
+
+    const writer = new EventEmitter() as EventEmitter & { close: () => void; destroy: () => void };
+    writer.close = vi.fn();
+    writer.destroy = vi.fn();
+    fsCoreMock.createWriteStream.mockReturnValue(writer);
+
+    const source = new EventEmitter() as EventEmitter & { pipe: (d: EventEmitter) => EventEmitter; destroy: () => void };
+    source.pipe = (dest) => {
+      queueMicrotask(() => source.emit('error', new Error('socket hang up')));
+      return dest;
+    };
+    source.destroy = vi.fn();
+
+    axiosMock.get.mockImplementation(async (url: string, config?: any) => {
+      if (url.includes('/search?')) return { data: '<a href="/md5/dd0001">Result</a>' };
+      if (url.includes('/md5/dd0001')) return { data: '<li><a href="/slow_download/dd0001/0/5">Slow</a> (no waitlist)</li>' };
+      if (url.includes('/slow_download/')) return { data: '<pre>https://files.example.com/drop.epub</pre>' };
+      if (url === 'https://files.example.com/drop.epub' && config?.responseType === 'stream') return { data: source };
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const promise = downloadEbook('ASINDROP', 'Title', 'Author', '/downloads');
+    await vi.runAllTimersAsync();
+    const result = await promise;
+
+    expect(result.success).toBe(false);
+    expect(source.destroy).toHaveBeenCalled();
+    expect(writer.destroy).toHaveBeenCalled();
+    expect(fsMock.unlink).toHaveBeenCalledWith(path.join('/downloads', 'Title - Author.epub'));
+
+    vi.useRealTimers();
+  });
+
   it('downloads an ebook from ASIN search', async () => {
     vi.useFakeTimers();
 
@@ -161,6 +199,7 @@ describe('E-book sidecar', () => {
       if (url === 'https://files.example.com/book.epub' && config?.responseType === 'stream') {
         return {
           data: {
+            on: () => undefined, // a real stream; the scraper listens for 'error'
             pipe: (dest: EventEmitter) => {
               // Use microtask to emit before timers run (avoids race with download timeout)
               queueMicrotask(() => dest.emit('finish'));
@@ -210,6 +249,7 @@ describe('E-book sidecar', () => {
       if (url === 'https://files.example.com/book.pdf' && config?.responseType === 'stream') {
         return {
           data: {
+            on: () => undefined, // a real stream; the scraper listens for 'error'
             pipe: (dest: EventEmitter) => {
               // Use microtask to emit before timers run (avoids race with download timeout)
               queueMicrotask(() => dest.emit('finish'));
@@ -306,6 +346,7 @@ describe('E-book sidecar', () => {
       if (url === 'https://files.example.com/book.epub' && config?.responseType === 'stream') {
         return {
           data: {
+            on: () => undefined, // a real stream; the scraper listens for 'error'
             pipe: (dest: EventEmitter) => {
               setTimeout(() => dest.emit('error', new Error('download error')), 0);
               return dest;
@@ -323,6 +364,48 @@ describe('E-book sidecar', () => {
     expect(result.success).toBe(false);
     expect(result.error).toContain('download attempts failed');
 
+    vi.useRealTimers();
+  });
+
+  it('does not cache a failed ASIN search, so the next search retries it', async () => {
+    vi.useFakeTimers();
+    let searchCalls = 0;
+    axiosMock.get.mockImplementation(async (url: string) => {
+      if (url.includes('/search?')) {
+        searchCalls += 1;
+        if (searchCalls === 1) throw new Error('timeout of 60000ms exceeded');
+        return { data: '<a href="/md5/feedface">Result</a>' };
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+
+    expect(await searchByAsin('B000RETRY1', 'epub', 'https://annas.example')).toBeNull();
+    const second = searchByAsin('B000RETRY1', 'epub', 'https://annas.example');
+    await vi.runAllTimersAsync();
+
+    expect(await second).toBe('feedface');
+    expect(searchCalls).toBe(2);
+    vi.useRealTimers();
+  });
+
+  it('caches "no result" for an hour, then searches again', async () => {
+    vi.useFakeTimers();
+    let searchCalls = 0;
+    axiosMock.get.mockImplementation(async (url: string) => {
+      if (url.includes('/search?')) {
+        searchCalls += 1;
+        return { data: '<html><title>No results</title></html>' };
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+
+    expect(await searchByAsin('B000NONE01', 'epub', 'https://annas.example')).toBeNull();
+    expect(await searchByAsin('B000NONE01', 'epub', 'https://annas.example')).toBeNull();
+    expect(searchCalls).toBe(1);
+
+    vi.advanceTimersByTime(60 * 60 * 1000 + 1);
+    expect(await searchByAsin('B000NONE01', 'epub', 'https://annas.example')).toBeNull();
+    expect(searchCalls).toBe(2);
     vi.useRealTimers();
   });
 
@@ -354,6 +437,7 @@ describe('E-book sidecar', () => {
       if (url === 'https://files.example.com/book.epub' && config?.responseType === 'stream') {
         return {
           data: {
+            on: () => undefined, // a real stream; the scraper listens for 'error'
             pipe: (dest: EventEmitter) => {
               // Use microtask to emit before timers run (avoids race with download timeout)
               queueMicrotask(() => dest.emit('finish'));
@@ -639,6 +723,7 @@ describe('E-book sidecar', () => {
       if (url === 'https://files.example.com/book.pdf' && config?.responseType === 'stream') {
         return {
           data: {
+            on: () => undefined, // a real stream; the scraper listens for 'error'
             pipe: (dest: EventEmitter) => {
               // Use microtask to emit before timers run (avoids race with download timeout)
               queueMicrotask(() => dest.emit('finish'));
@@ -682,6 +767,7 @@ describe('E-book sidecar', () => {
       if (url === 'https://files.example.com/book.epub' && config?.responseType === 'stream') {
         return {
           data: {
+            on: () => undefined, // a real stream; the scraper listens for 'error'
             pipe: (dest: EventEmitter) => dest,
           },
         };

@@ -7,6 +7,7 @@ import axios, { AxiosError } from 'axios';
 import { RMAB_USER_AGENT } from '../utils/user-agent';
 import * as cheerio from 'cheerio';
 import fs from 'fs/promises';
+import { createWriteStream } from 'fs';
 import path from 'path';
 import { RMABLogger } from '../utils/logger';
 import { capGraphemeUnits, capTitleAuthorBytes } from '../utils/path-component';
@@ -28,8 +29,34 @@ const MAX_SLOW_LINK_ATTEMPTS = 5;
 const MAX_RETRIES = 3;
 const FLARESOLVERR_TIMEOUT_MS = 60000; // 60 seconds for FlareSolverr requests
 
-// In-memory cache for MD5 lookups (prevents re-scraping same ASIN)
-const md5Cache = new Map<string, string | null>();
+// In-memory cache for MD5 lookups (prevents re-scraping same ASIN). Only answers are cached
+// (a found MD5, or "no result"); a failed request is not, so the next search retries it.
+// "No result" expires sooner, since Anna's Archive adds books over time.
+const MD5_HIT_TTL_MS = 24 * 60 * 60 * 1000;
+const MD5_MISS_TTL_MS = 60 * 60 * 1000;
+const MD5_CACHE_MAX_ENTRIES = 2000;
+const md5Cache = new Map<string, { md5: string | null; expiresAt: number }>();
+
+/** Cached answer for a key: `undefined` when absent or expired. */
+function getCachedMd5(key: string): string | null | undefined {
+  const entry = md5Cache.get(key);
+  if (!entry) return undefined;
+  if (Date.now() >= entry.expiresAt) {
+    md5Cache.delete(key);
+    return undefined;
+  }
+  return entry.md5;
+}
+
+function cacheMd5(key: string, md5: string | null): void {
+  md5Cache.delete(key); // re-insert at the end, so eviction drops the oldest answer
+  while (md5Cache.size >= MD5_CACHE_MAX_ENTRIES) {
+    const oldest = md5Cache.keys().next().value;
+    if (oldest === undefined) break;
+    md5Cache.delete(oldest);
+  }
+  md5Cache.set(key, { md5, expiresAt: Date.now() + (md5 ? MD5_HIT_TTL_MS : MD5_MISS_TTL_MS) });
+}
 
 // FlareSolverr types
 interface FlareSolverrRequest {
@@ -320,12 +347,12 @@ export async function searchByAsin(
 ): Promise<string | null> {
   // Check cache first
   const cacheKey = `${asin}-${format}-${languageCode}`;
-  if (md5Cache.has(cacheKey)) {
-    const cached = md5Cache.get(cacheKey);
+  const cached = getCachedMd5(cacheKey);
+  if (cached !== undefined) {
     if (cached) {
       await logger?.info(`Using cached MD5 for ASIN ${asin}`);
     }
-    return cached ?? null; // Convert undefined to null
+    return cached;
   }
 
   try {
@@ -374,7 +401,7 @@ export async function searchByAsin(
 
     if (!href) {
       await logger?.warn(`No search results found for ASIN: ${asin}`);
-      md5Cache.set(cacheKey, null);
+      cacheMd5(cacheKey, null);
       return null;
     }
 
@@ -385,7 +412,7 @@ export async function searchByAsin(
     moduleLogger.debug(`Extracted MD5 from ASIN search: ${md5}`);
 
     // Cache result
-    md5Cache.set(cacheKey, md5);
+    cacheMd5(cacheKey, md5);
 
     await delay(REQUEST_DELAY_MS);
     return md5;
@@ -393,7 +420,7 @@ export async function searchByAsin(
     await logger?.error(
       `Search failed: ${error instanceof Error ? error.message : 'Unknown error'}`
     );
-    md5Cache.set(cacheKey, null);
+    // Not cached: a timeout or challenge page says nothing about the book
     return null;
   }
 }
@@ -413,12 +440,12 @@ export async function searchByTitle(
 ): Promise<string | null> {
   // Check cache first
   const cacheKey = `title-${title}-${author}-${format}-${languageCode}`.toLowerCase();
-  if (md5Cache.has(cacheKey)) {
-    const cached = md5Cache.get(cacheKey);
+  const cached = getCachedMd5(cacheKey);
+  if (cached !== undefined) {
     if (cached) {
       await logger?.info(`Using cached MD5 for title search`);
     }
-    return cached ?? null;
+    return cached;
   }
 
   try {
@@ -470,7 +497,7 @@ export async function searchByTitle(
 
     if (!href) {
       await logger?.warn(`No search results found for title: "${title}" by ${author}`);
-      md5Cache.set(cacheKey, null);
+      cacheMd5(cacheKey, null);
       return null;
     }
 
@@ -479,7 +506,7 @@ export async function searchByTitle(
     const md5 = md5Match ? md5Match[1] : null;
 
     // Cache result
-    md5Cache.set(cacheKey, md5);
+    cacheMd5(cacheKey, md5);
 
     await delay(REQUEST_DELAY_MS);
     return md5;
@@ -487,7 +514,7 @@ export async function searchByTitle(
     await logger?.error(
       `Title search failed: ${error instanceof Error ? error.message : 'Unknown error'}`
     );
-    md5Cache.set(cacheKey, null);
+    // Not cached: a timeout or challenge page says nothing about the book
     return null;
   }
 }
@@ -679,32 +706,30 @@ async function downloadFile(
     });
 
     // Stream to file
-    const writer = require('fs').createWriteStream(targetPath);
+    const writer = createWriteStream(targetPath);
 
     response.data.pipe(writer);
 
-    return new Promise((resolve, reject) => {
+    // Awaited, so every failure below lands in the catch (partial file removed, false returned)
+    return await new Promise<boolean>((resolve, reject) => {
+      const fail = (error: Error) => {
+        clearTimeout(timeout);
+        response.data.destroy?.();
+        writer.destroy?.();
+        reject(error);
+      };
+
+      // Whole-download cap (axios `timeout` only covers the wait for the response)
+      const timeout = setTimeout(() => fail(new Error('Download timeout')), DOWNLOAD_TIMEOUT_MS);
+
       writer.on('finish', () => {
+        clearTimeout(timeout);
         writer.close();
         resolve(true);
       });
-
-      writer.on('error', (error: Error) => {
-        writer.close();
-        // Clean up partial file
-        fs.unlink(targetPath).catch(() => {});
-        reject(error);
-      });
-
-      // Set timeout
-      const timeout = setTimeout(() => {
-        writer.close();
-        fs.unlink(targetPath).catch(() => {});
-        reject(new Error('Download timeout'));
-      }, DOWNLOAD_TIMEOUT_MS);
-
-      writer.on('finish', () => clearTimeout(timeout));
-      writer.on('error', () => clearTimeout(timeout));
+      writer.on('error', fail);
+      // A dropped connection errors the source; pipe() does not pass that on to the file
+      response.data.on('error', fail);
     });
   } catch (error) {
     // Clean up partial file
