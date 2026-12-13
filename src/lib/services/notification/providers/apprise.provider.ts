@@ -3,7 +3,7 @@
  * Documentation: documentation/backend/services/notifications.md
  */
 
-import { INotificationProvider, NotificationPayload, NotificationSkipped, ProviderMetadata } from '../INotificationProvider';
+import { INotificationProvider, NotificationPayload, NotificationSkipped, ProviderMetadata, NOTIFICATION_SEND_TIMEOUT_MS } from '../INotificationProvider';
 import { getEventMeta, getEventTitle, type NotificationSeverity } from '@/lib/constants/notification-events';
 import { liftAppriseUrlCredentials, normalizeAppriseConfig, splitUrlCredentials } from './apprise-credentials';
 import { resolveAppriseTag, type AppriseTagSkipReason } from './apprise-tag';
@@ -117,6 +117,7 @@ export class AppriseProvider implements INotificationProvider {
         method: 'POST',
         headers,
         body: JSON.stringify(requestBody),
+        signal: AbortSignal.timeout(NOTIFICATION_SEND_TIMEOUT_MS),
       });
 
       if (!response.ok) {
@@ -143,6 +144,7 @@ export class AppriseProvider implements INotificationProvider {
       method: 'POST',
       headers,
       body: JSON.stringify(requestBody),
+      signal: AbortSignal.timeout(NOTIFICATION_SEND_TIMEOUT_MS),
     });
 
     if (!response.ok) {

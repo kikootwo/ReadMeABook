@@ -299,6 +299,7 @@ No UI changes, no API route changes, no Zod schema changes needed — the UI ren
 - React (UI), Tailwind CSS (styling)
 
 ## Fixed Issues
+- **Send timeout:** every provider `fetch` (Discord, Pushover, ntfy, Apprise) passes `AbortSignal.timeout(NOTIFICATION_SEND_TIMEOUT_MS)` (60 s, `INotificationProvider.ts`), so a hung endpoint can't hold the notification worker.
 
 **Apprise server URL credentials stored and shown in plaintext**
 - **Cause:** Basic auth for an Apprise server behind auth was only possible as `https://user:pass@host` in `serverUrl`, a plain (unencrypted, unmasked) field

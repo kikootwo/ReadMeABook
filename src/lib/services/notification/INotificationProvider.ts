@@ -8,6 +8,12 @@ import type { CredentialKind } from '@/lib/utils/saved-credential';
 // Re-export event types from central source of truth
 export type { NotificationEvent } from '@/lib/constants/notification-events';
 
+/**
+ * Cap for one provider HTTP call. Notifications run on a job worker; a hung webhook or
+ * Apprise server must not hold it forever (Apprise fans out to every target, so allow time).
+ */
+export const NOTIFICATION_SEND_TIMEOUT_MS = 60_000;
+
 /** Placeholder sent to the UI instead of a saved sensitive value (and sent back to keep it) */
 export const MASKED_CONFIG_VALUE = '••••••••';
 

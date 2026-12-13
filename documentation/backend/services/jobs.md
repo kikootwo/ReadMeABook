@@ -225,6 +225,7 @@ export async function processOrganizeFiles(payload: OrganizeFilesPayload) {
 - **Paced sweep (#601):** `retry_missing_torrents` queues its searches with a Bull `delay` (`addSearchJob(..., { delay })`, `addSearchEbookJob(..., format, { delay })`): `floor(n / 2) × 60 s` for the nth search it queues, audiobook and ebook on one schedule, so at most 2 start a minute (50 over ~25 min). Every other caller adds no delay. A delayed job's `jobs` row stays `pending` until it starts; a cancel, delete or another search's download meanwhile makes it skip at its `searching` claim
 
 ## Fixed Issues ✅
+- **Audiobookshelf API timeout:** `absRequest` (`src/lib/services/audiobookshelf/api.ts`) bounds every call, headers and body, by `timeoutMs` or `ABS_DEFAULT_TIMEOUT_MS` (300 s, the old Node headers limit); a server that stalled the body after its headers hung the job.
 
 - ✅ Monitor job logging excessively (~500x/s) → 10s delay
 - ✅ No retry for missing torrents → 'awaiting_search' status

@@ -3,7 +3,7 @@
  * Documentation: documentation/backend/services/notifications.md
  */
 
-import { INotificationProvider, NotificationPayload, ProviderMetadata } from '../INotificationProvider';
+import { INotificationProvider, NotificationPayload, ProviderMetadata, NOTIFICATION_SEND_TIMEOUT_MS } from '../INotificationProvider';
 import { getEventMeta, getEventTitle, type NotificationSeverity } from '@/lib/constants/notification-events';
 
 export interface DiscordConfig {
@@ -50,6 +50,7 @@ export class DiscordProvider implements INotificationProvider {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(NOTIFICATION_SEND_TIMEOUT_MS),
     });
 
     if (!response.ok) {

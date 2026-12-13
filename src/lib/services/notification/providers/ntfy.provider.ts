@@ -3,7 +3,7 @@
  * Documentation: documentation/backend/services/notifications.md
  */
 
-import { INotificationProvider, NotificationPayload, ProviderMetadata } from '../INotificationProvider';
+import { INotificationProvider, NotificationPayload, ProviderMetadata, NOTIFICATION_SEND_TIMEOUT_MS } from '../INotificationProvider';
 import { getEventMeta, getEventTitle, type NotificationSeverity, type NotificationPriority } from '@/lib/constants/notification-events';
 
 export interface NtfyConfig {
@@ -75,6 +75,7 @@ export class NtfyProvider implements INotificationProvider {
       method: 'POST',
       headers,
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(NOTIFICATION_SEND_TIMEOUT_MS),
     });
 
     if (!response.ok) {
