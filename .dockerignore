@@ -73,3 +73,10 @@ redis
 
 # E2E harness (never part of the app image)
 e2e/
+
+# Not used by the image build (tests, docs, screenshots, other compose files)
+tests/
+documentation/
+screenshots/
+docker-compose*.yml
+unraid.xml

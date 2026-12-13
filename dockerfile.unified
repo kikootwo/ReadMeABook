@@ -101,9 +101,9 @@ ARG BUILD_DATE=unknown
 # Must stay /app: the generated Prisma client records absolute paths from generate time.
 WORKDIR /app
 
-# Copy package files
+# Copy package files (only these: a schema or source change must not invalidate the npm ci layer;
+# prisma/ arrives with COPY . . below, before the explicit prisma generate)
 COPY package.json package-lock.json* ./
-COPY prisma ./prisma/
 
 # Install ALL dependencies (including dev dependencies needed for build)
 RUN npm ci && npm cache clean --force

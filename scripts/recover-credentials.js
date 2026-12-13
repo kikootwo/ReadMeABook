@@ -27,13 +27,6 @@ const ENVIRONMENT_FILE = '/etc/environment';
 const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 16;
 const KEY_LENGTH = 32;
-const ENCRYPTED_CONFIG_KEYS_FOR_PROBE = [
-  'plex_token',
-  'prowlarr_api_key',
-  'audiobookshelf.api_token',
-  'oidc.client_secret',
-];
-
 // ---------------------------------------------------------------------------
 // Env loading
 // ---------------------------------------------------------------------------

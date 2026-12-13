@@ -145,7 +145,7 @@ function checkRecovery() {
   // The script's own helpers (side-effect free modules): each must be present and load.
   const libDir = path.join(APP, 'scripts/lib');
   const libs = fs.existsSync(libDir) ? fs.readdirSync(libDir).filter((f) => f.endsWith('.js')).sort() : [];
-  for (const need of ['terminal-prompt.js', 'password-users.js']) if (!libs.includes(need)) fail(`missing /app/scripts/lib/${need}`);
+  for (const need of ['terminal-prompt.js', 'password-users.js', 'recovery-process.js']) if (!libs.includes(need)) fail(`missing /app/scripts/lib/${need}`);
   for (const lib of libs) {
     try {
       scriptRequire(path.join(libDir, lib));
