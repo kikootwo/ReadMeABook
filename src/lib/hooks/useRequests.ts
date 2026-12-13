@@ -9,7 +9,7 @@ import { useState, useMemo } from 'react';
 import useSWR, { mutate } from 'swr';
 import useSWRInfinite from 'swr/infinite';
 import { useAuth } from '@/contexts/AuthContext';
-import { fetchWithAuth } from '@/lib/utils/api';
+import { authenticatedFetcher, fetchWithAuth } from '@/lib/utils/api';
 import { Audiobook } from './useAudiobooks';
 import type { SearchFailureSummary } from '@/lib/utils/indexer-search-failures';
 
@@ -34,9 +34,6 @@ export interface Request {
   };
 }
 
-const fetcher = (url: string) =>
-  fetchWithAuth(url).then((res) => res.json());
-
 export function useRequests(status?: string, limit: number = 50, myOnly: boolean = false) {
   const { accessToken } = useAuth();
 
@@ -49,7 +46,7 @@ export function useRequests(status?: string, limit: number = 50, myOnly: boolean
 
   const { data, error, isLoading } = useSWR(
     endpoint,
-    fetcher,
+    authenticatedFetcher,
     {
       refreshInterval: 5000, // Refresh every 5 seconds for real-time updates
     }
@@ -110,7 +107,7 @@ export function useMyRequests(filter: RequestFilterGroup) {
   };
 
   const { data, error, isLoading, isValidating, size, setSize, mutate: revalidate } =
-    useSWRInfinite<RequestPage>(getKey, fetcher, {
+    useSWRInfinite<RequestPage>(getKey, authenticatedFetcher, {
       revalidateFirstPage: true,
       revalidateOnFocus: false,
       // Smart polling: refresh every 5s only when active requests exist
@@ -158,7 +155,7 @@ export function useRequest(requestId: string) {
 
   const { data, error, isLoading } = useSWR(
     endpoint,
-    fetcher,
+    authenticatedFetcher,
     {
       refreshInterval: 3000, // Refresh every 3 seconds for progress updates
     }
@@ -603,7 +600,7 @@ export function useEbookStatus(asin: string | null) {
 
   const { data, error, isLoading, mutate: revalidate } = useSWR<EbookStatus>(
     endpoint,
-    fetcher,
+    authenticatedFetcher,
     {
       refreshInterval: 10000, // Refresh every 10 seconds
     }
@@ -627,7 +624,7 @@ export function useDownloadStatus(asin: string | null) {
 
   const endpoint = accessToken && asin ? `/api/audiobooks/${asin}/download-status` : null;
 
-  const { data, isLoading } = useSWR<DownloadStatus>(endpoint, fetcher);
+  const { data, isLoading } = useSWR<DownloadStatus>(endpoint, authenticatedFetcher);
 
   return {
     downloadAvailable: data?.downloadAvailable ?? false,

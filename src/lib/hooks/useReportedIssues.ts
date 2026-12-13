@@ -8,10 +8,7 @@
 import { useState } from 'react';
 import useSWR, { mutate } from 'swr';
 import { useAuth } from '@/contexts/AuthContext';
-import { fetchWithAuth } from '@/lib/utils/api';
-
-const fetcher = (url: string) =>
-  fetchWithAuth(url).then((res) => res.json());
+import { authenticatedFetcher, fetchWithAuth } from '@/lib/utils/api';
 
 /**
  * Hook for reporting an issue with an audiobook (user action)
@@ -68,7 +65,7 @@ export function useAdminReportedIssues() {
 
   const endpoint = accessToken ? '/api/admin/reported-issues' : null;
 
-  const { data, error, isLoading } = useSWR(endpoint, fetcher, {
+  const { data, error, isLoading } = useSWR(endpoint, authenticatedFetcher, {
     refreshInterval: 10000,
   });
 

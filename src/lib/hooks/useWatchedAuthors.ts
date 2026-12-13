@@ -8,7 +8,7 @@
 import { useState } from 'react';
 import useSWR, { mutate } from 'swr';
 import { useAuth } from '@/contexts/AuthContext';
-import { fetchWithAuth } from '@/lib/utils/api';
+import { authenticatedFetcher, fetchWithAuth } from '@/lib/utils/api';
 
 export interface WatchedAuthorItem {
   id: string;
@@ -22,9 +22,6 @@ export interface WatchedAuthorItem {
   createdAt: string;
 }
 
-const fetcher = (url: string) =>
-  fetchWithAuth(url).then((res) => res.json());
-
 export function useWatchedAuthors() {
   const { accessToken } = useAuth();
 
@@ -32,7 +29,7 @@ export function useWatchedAuthors() {
 
   const { data, error, isLoading } = useSWR(
     endpoint,
-    fetcher,
+    authenticatedFetcher,
     { refreshInterval: 60000 }
   );
 

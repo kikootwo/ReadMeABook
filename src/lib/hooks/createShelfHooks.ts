@@ -12,7 +12,7 @@
 import { useState } from 'react';
 import useSWR, { mutate } from 'swr';
 import { useAuth } from '@/contexts/AuthContext';
-import { fetchWithAuth } from '@/lib/utils/api';
+import { authenticatedFetcher, fetchWithAuth } from '@/lib/utils/api';
 
 export interface ShelfBook {
   coverUrl: string;
@@ -20,8 +20,6 @@ export interface ShelfBook {
   title: string;
   author: string;
 }
-
-const fetcher = (url: string) => fetchWithAuth(url).then((res) => res.json());
 
 /**
  * Invalidate both the provider-specific endpoint and the combined /api/user/shelves endpoint.
@@ -45,7 +43,7 @@ export function createShelfHooks<TShelf>(endpoint: string) {
     const { accessToken } = useAuth();
     const key = accessToken ? endpoint : null;
 
-    const { data, error, isLoading } = useSWR(key, fetcher, {
+    const { data, error, isLoading } = useSWR(key, authenticatedFetcher, {
       refreshInterval: (latestData: { shelves: TShelf[] } | undefined) => {
         const shelves = latestData?.shelves || [];
         const hasSyncing = shelves.some(

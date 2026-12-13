@@ -14,6 +14,7 @@ import { VersionBadge } from '@/components/ui/VersionBadge';
 import { ChangePasswordModal } from '@/components/ui/ChangePasswordModal';
 import { ThemeSwitch } from '@/components/layout/ThemeSwitch';
 import { useSmartDropdownPosition } from '@/hooks/useSmartDropdownPosition';
+import { fetchWithAuth } from '@/lib/utils/api';
 
 export function Header() {
   const { user, logout } = useAuth();
@@ -65,11 +66,7 @@ export function Header() {
           return;
         }
 
-        const response = await fetch('/api/bookdate/config', {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        });
+        const response = await fetchWithAuth('/api/bookdate/config');
 
         const data = await response.json();
         // Show BookDate to any user with verified and enabled configuration
