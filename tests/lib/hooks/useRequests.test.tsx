@@ -25,6 +25,7 @@ vi.mock('swr', () => ({
 
 vi.mock('@/lib/utils/api', () => ({
   fetchWithAuth: fetchWithAuthMock,
+  authenticatedFetcher: vi.fn(),
 }));
 
 const renderHookValue = <T,>(hook: () => T) => {

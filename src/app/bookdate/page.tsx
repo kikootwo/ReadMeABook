@@ -12,6 +12,7 @@ import { CardStack } from '@/components/bookdate/CardStack';
 import { LoadingScreen } from '@/components/bookdate/LoadingScreen';
 import { SettingsWidget } from '@/components/bookdate/SettingsWidget';
 import { AudiobookDetailsModal } from '@/components/audiobooks/AudiobookDetailsModal';
+import { fetchWithAuth } from '@/lib/utils/api';
 
 export default function BookDatePage() {
   const [recommendations, setRecommendations] = useState<any[]>([]);
@@ -41,11 +42,7 @@ export default function BookDatePage() {
         return;
       }
 
-      const response = await fetch('/api/bookdate/preferences', {
-        headers: {
-          'Authorization': `Bearer ${accessToken}`,
-        },
-      });
+      const response = await fetchWithAuth('/api/bookdate/preferences');
 
       const data = await response.json();
 
@@ -95,11 +92,7 @@ export default function BookDatePage() {
         return;
       }
 
-      const response = await fetch('/api/bookdate/recommendations', {
-        headers: {
-          'Authorization': `Bearer ${accessToken}`,
-        },
-      });
+      const response = await fetchWithAuth('/api/bookdate/recommendations');
 
       const data = await response.json();
 
@@ -128,11 +121,10 @@ export default function BookDatePage() {
     try {
       const accessToken = localStorage.getItem('accessToken');
 
-      await fetch('/api/bookdate/swipe', {
+      await fetchWithAuth('/api/bookdate/swipe', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${accessToken}`,
         },
         body: JSON.stringify({
           recommendationId: recommendation.id,
@@ -179,11 +171,8 @@ export default function BookDatePage() {
     try {
       const accessToken = localStorage.getItem('accessToken');
 
-      const response = await fetch('/api/bookdate/undo', {
+      const response = await fetchWithAuth('/api/bookdate/undo', {
         method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${accessToken}`,
-        },
       });
 
       if (response.ok) {
@@ -207,11 +196,8 @@ export default function BookDatePage() {
     try {
       const accessToken = localStorage.getItem('accessToken');
 
-      const response = await fetch('/api/bookdate/generate', {
+      const response = await fetchWithAuth('/api/bookdate/generate', {
         method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${accessToken}`,
-        },
       });
 
       const data = await response.json();

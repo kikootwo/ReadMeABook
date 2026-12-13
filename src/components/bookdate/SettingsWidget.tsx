@@ -7,6 +7,7 @@
 
 import { useState, useEffect } from 'react';
 import { BookPickerModal } from './BookPickerModal';
+import { fetchWithAuth } from '@/lib/utils/api';
 
 interface SettingsWidgetProps {
   isOpen: boolean;
@@ -43,11 +44,7 @@ export function SettingsWidget({ isOpen, onClose, isOnboarding = false, onOnboar
 
     try {
       const accessToken = localStorage.getItem('accessToken');
-      const response = await fetch('/api/bookdate/preferences', {
-        headers: {
-          'Authorization': `Bearer ${accessToken}`,
-        },
-      });
+      const response = await fetchWithAuth('/api/bookdate/preferences');
 
       if (!response.ok) {
         throw new Error('Failed to load preferences');
@@ -80,11 +77,10 @@ export function SettingsWidget({ isOpen, onClose, isOnboarding = false, onOnboar
     try {
       const accessToken = localStorage.getItem('accessToken');
       const trimmedPrompt = customPrompt.trim();
-      const response = await fetch('/api/bookdate/preferences', {
+      const response = await fetchWithAuth('/api/bookdate/preferences', {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${accessToken}`,
         },
         body: JSON.stringify({
           libraryScope,

@@ -6,6 +6,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { fetchWithAuth } from '@/lib/utils/api';
 
 interface BookPickerModalProps {
   isOpen: boolean;
@@ -55,11 +56,7 @@ export function BookPickerModal({
 
     try {
       const accessToken = localStorage.getItem('accessToken');
-      const response = await fetch('/api/bookdate/library', {
-        headers: {
-          'Authorization': `Bearer ${accessToken}`,
-        },
-      });
+      const response = await fetchWithAuth('/api/bookdate/library');
 
       if (!response.ok) {
         throw new Error('Failed to load library books');

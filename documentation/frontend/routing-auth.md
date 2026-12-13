@@ -69,6 +69,9 @@ setTimeout(() => refreshToken(), refreshTimeMs);
 - Retries original request with new token
 - Logs out if refresh fails
 - Prevents duplicate refresh requests
+- No `console.log` per request (only failures log, via `console.error`)
+
+**authenticatedFetcher(url):** SWR fetcher = `fetchJSON(url)`: throws on a non-OK answer (message + `status`), so SWR reports `error` instead of caching the error body as data. Used by every SWR read hook (`useRequests`, `useShelves`, `createShelfHooks`, `useWatchedSeries`, `useWatchedAuthors`, `useReportedIssues`, ...). Never call `fetch` with a hand-built `Authorization` header from a page: it skips the refresh (BookDate page, SettingsWidget, BookPickerModal, ChangePasswordModal, Header use `fetchWithAuth`)
 
 **Usage:**
 ```typescript
@@ -129,6 +132,7 @@ const data = await fetchJSON('/api/requests', {
 - **401 errors not handled:** Added global 401 interceptor with token refresh
 - **Logged-out sessions persisting:** Token validation clears expired sessions immediately
 - **Logout not redirecting:** Added automatic redirect to /login on all logout scenarios (manual, API 401, cross-tab)
+- **BookDate and password change failing after the access token expired:** they sent their own `Authorization` header with plain `fetch`, so a 401 never refreshed; now `fetchWithAuth`. SWR hooks' private fetchers returned error bodies as data (e.g. `{error}` read as an empty list); now `authenticatedFetcher`
 
 ## Tech Stack
 

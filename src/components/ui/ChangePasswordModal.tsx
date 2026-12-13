@@ -9,6 +9,7 @@ import React, { useState, useEffect } from 'react';
 import { Modal } from './Modal';
 import { Input } from './Input';
 import { Button } from './Button';
+import { fetchWithAuth } from '@/lib/utils/api';
 
 interface ChangePasswordModalProps {
   isOpen: boolean;
@@ -105,11 +106,10 @@ export function ChangePasswordModal({ isOpen, onClose }: ChangePasswordModalProp
         throw new Error('Not authenticated');
       }
 
-      const response = await fetch('/api/auth/change-password', {
+      const response = await fetchWithAuth('/api/auth/change-password', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${accessToken}`,
         },
         body: JSON.stringify({
           currentPassword,

@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import useSWR, { mutate } from 'swr';
 import { useAuth } from '@/contexts/AuthContext';
-import { fetchWithAuth } from '@/lib/utils/api';
+import { authenticatedFetcher, fetchWithAuth } from '@/lib/utils/api';
 import { ShelfBook } from './useGoodreadsShelves';
 
 export interface GenericShelf {
@@ -22,14 +22,12 @@ export interface GenericShelf {
   books: ShelfBook[];
 }
 
-const fetcher = (url: string) => fetchWithAuth(url).then((res) => res.json());
-
 export function useShelves() {
   const { accessToken } = useAuth();
 
   const endpoint = accessToken ? '/api/user/shelves' : null;
 
-  const { data, error, isLoading } = useSWR(endpoint, fetcher, {
+  const { data, error, isLoading } = useSWR(endpoint, authenticatedFetcher, {
     refreshInterval: (latestData: { shelves: GenericShelf[] } | undefined) => {
       const shelves = latestData?.shelves || [];
       const hasSyncing = shelves.some((s) => !s.lastSyncAt);
