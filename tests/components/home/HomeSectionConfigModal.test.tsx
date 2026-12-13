@@ -9,7 +9,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { HomeSectionConfigModal } from '@/components/home/HomeSectionConfigModal';
 import type { HomeSection } from '@/lib/hooks/useHomeSections';
 
@@ -152,5 +152,42 @@ describe('HomeSectionConfigModal category picker (#309)', () => {
     expect(within(comedy).getByRole('button', { name: /^Literature & Fiction/ })).toBeDisabled();
     expect(within(lit).getByRole('button', { name: /^Humor & Satire/ })).toBeDisabled();
     expect(within(lit).getByRole('button', { name: 'Horror' })).toBeEnabled();
+  });
+});
+
+describe('HomeSectionConfigModal saving', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('an edit made while a save runs is kept through the refetch and saved next', async () => {
+    vi.useFakeTimers();
+    let finishFirstSave: () => void = () => undefined;
+    const onSave = vi.fn()
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { finishFirstSave = resolve; }))
+      .mockResolvedValue({});
+    const NEW: HomeSection = { id: 's2', sectionType: 'new_releases', categoryId: null, categoryName: null, sortOrder: 1 };
+    const view = render(<HomeSectionConfigModal isOpen onClose={vi.fn()} sections={[POPULAR]} onSave={onSave} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'New Releases' })); // edit A
+    await act(async () => { vi.advanceTimersByTime(800); });
+    expect(onSave).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Popular Audiobooks' })); // edit B, during save A
+    // The refetch after save A hands the modal the list as saved by A
+    view.rerender(<HomeSectionConfigModal isOpen onClose={vi.fn()} sections={[POPULAR, NEW]} onSave={onSave} />);
+    await act(async () => { finishFirstSave(); });
+    expect(screen.queryByRole('button', { name: 'Remove Popular Audiobooks' })).toBeNull();
+
+    await act(async () => { vi.advanceTimersByTime(800); });
+    expect(onSave).toHaveBeenCalledTimes(2);
+    expect(onSave.mock.calls[1][0].map((s: { sectionType: string }) => s.sectionType)).toEqual(['new_releases']);
+  });
+
+  it('a list that changes before any edit is shown', () => {
+    const NEW: HomeSection = { id: 's2', sectionType: 'new_releases', categoryId: null, categoryName: null, sortOrder: 0 };
+    const view = render(<HomeSectionConfigModal isOpen onClose={vi.fn()} sections={[]} onSave={vi.fn()} />);
+    view.rerender(<HomeSectionConfigModal isOpen onClose={vi.fn()} sections={[NEW]} onSave={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Remove New Releases' })).toBeInTheDocument();
   });
 });
