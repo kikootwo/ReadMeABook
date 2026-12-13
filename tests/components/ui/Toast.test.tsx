@@ -34,6 +34,19 @@ describe('ToastProvider', () => {
     vi.useRealTimers();
   });
 
+  it('announces toasts: errors as alerts, others as status', () => {
+    render(
+      <ToastProvider>
+        <ToastHarness />
+      </ToastProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Success' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Error' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Saved');
+    expect(screen.getByRole('alert')).toHaveTextContent('Failed');
+  });
+
   it('adds and auto-removes toasts after the duration', async () => {
     render(
       <ToastProvider>

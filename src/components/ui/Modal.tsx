@@ -5,7 +5,7 @@
 
 'use client';
 
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, { useEffect, useRef, useCallback, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils/cn';
 
@@ -26,6 +26,8 @@ export function Modal({
   size = 'md',
   showCloseButton = true,
 }: ModalProps) {
+  const titleId = useId();
+
   // Use ref to avoid re-running effect when onClose changes
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -83,19 +85,25 @@ export function Modal({
             'transform transition-all',
             sizeClasses[size]
           )}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}
           <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700">
-            <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
+            <h2 id={titleId} className="text-xl font-semibold text-gray-900 dark:text-gray-100">
               {title}
             </h2>
             {showCloseButton && (
               <button
+                type="button"
                 onClick={handleClose}
+                aria-label="Close"
                 className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
               >
                 <svg
+                  aria-hidden="true"
                   className="w-6 h-6"
                   fill="none"
                   stroke="currentColor"

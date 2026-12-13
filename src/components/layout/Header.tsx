@@ -249,6 +249,8 @@ export function Header() {
               onClick={() => setShowMobileMenu(!showMobileMenu)}
               className="lg:hidden p-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md"
               aria-label="Toggle menu"
+              aria-expanded={showMobileMenu}
+              aria-controls="mobile-menu"
             >
               {showMobileMenu ? (
                 <svg
@@ -314,7 +316,7 @@ export function Header() {
 
         {/* Mobile Navigation Menu */}
         {showMobileMenu && (
-          <div className="lg:hidden border-t border-gray-200 dark:border-gray-700 mt-3 pt-3">
+          <div id="mobile-menu" className="lg:hidden border-t border-gray-200 dark:border-gray-700 mt-3 pt-3">
             <nav className="flex flex-col space-y-2">
               <Link
                 href="/"
