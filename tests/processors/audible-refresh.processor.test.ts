@@ -183,6 +183,31 @@ describe('processAudibleRefresh', () => {
     expect(prismaMock.audibleCache.upsert).toHaveBeenCalledTimes(2);
   });
 
+  it('caches covers and metadata before wiping the section, so it is never empty during downloads', async () => {
+    audibleServiceMock.getPopularAudiobooks.mockResolvedValue([
+      { asin: 'ASIN-1', title: 'Popular One', author: 'Author A', coverArtUrl: 'http://image/1' },
+    ]);
+    audibleServiceMock.getNewReleases.mockResolvedValue([]);
+    thumbnailCacheMock.cacheThumbnail.mockResolvedValue('cached/path.jpg');
+    thumbnailCacheMock.cleanupUnusedThumbnails.mockResolvedValue(0);
+    prismaMock.audibleCache.upsert.mockResolvedValue({});
+    prismaMock.audibleCacheCategory.deleteMany.mockResolvedValue({ count: 1 });
+    prismaMock.audibleCacheCategory.create.mockResolvedValue({});
+    prismaMock.userHomeSection.findMany.mockResolvedValue([]);
+    prismaMock.audibleCache.findMany.mockResolvedValue([]);
+
+    const { processAudibleRefresh } = await import('@/lib/processors/audible-refresh.processor');
+    await processAudibleRefresh({ jobId: 'job-order' });
+
+    const thumb = thumbnailCacheMock.cacheThumbnail.mock.invocationCallOrder[0];
+    const upsert = prismaMock.audibleCache.upsert.mock.invocationCallOrder[0];
+    const wipe = prismaMock.audibleCacheCategory.deleteMany.mock.invocationCallOrder[0];
+    const insert = prismaMock.audibleCacheCategory.create.mock.invocationCallOrder[0];
+    expect(thumb).toBeLessThan(wipe);
+    expect(upsert).toBeLessThan(wipe);
+    expect(wipe).toBeLessThan(insert);
+  });
+
   it('rethrows fatal errors', async () => {
     // Mock audible service to return data so we reach the DB calls
     audibleServiceMock.getPopularAudiobooks.mockResolvedValue([

@@ -209,8 +209,8 @@ async function languageFilterForRows(
 }
 
 /**
- * Wipe previous entries for a category, upsert book metadata into AudibleCache,
- * and insert ranked entries into AudibleCacheCategory.
+ * Cache covers and upsert book metadata into AudibleCache, then replace the
+ * category's ranked entries in AudibleCacheCategory (wipe + insert, after the slow part).
  * `fetchedCount` is the scrape's size before the language filter: 0 means the fetch
  * failed or found nothing (scrapers return [] then), so the previous entries are kept.
  * A fetch whose rows the language filter all left out still replaces them.
@@ -248,16 +248,9 @@ async function persistSectionBooks(
     );
   }
 
-  // Wipe previous entries for this section
-  logger.info(`Clearing previous data for ${categoryId}...`);
-  await prisma.audibleCacheCategory.deleteMany({
-    where: { categoryId },
-  });
-  logger.info(
-    `Cleared previous entries for ${categoryId}, saving ${dedupedBooks.length} books...`,
-  );
-
-  let saved = 0;
+  // Pass 1: covers and metadata. Slow (thumbnail downloads), so it runs before the
+  // section is wiped: the home page keeps showing the previous list meanwhile.
+  const ranked: { asin: string; title: string; rank: number }[] = [];
   for (let i = 0; i < dedupedBooks.length; i++) {
     const book = dedupedBooks[i];
     try {
@@ -302,19 +295,37 @@ async function persistSectionBooks(
         },
       });
 
+      ranked.push({ asin: book.asin, title: book.title, rank: i + 1 });
+    } catch (error) {
+      logger.error(`Failed to save ${labelForErrors} ${book.title}: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  // Pass 2: swap the section's ranked rows (quick inserts only)
+  logger.info(`Clearing previous data for ${categoryId}...`);
+  await prisma.audibleCacheCategory.deleteMany({
+    where: { categoryId },
+  });
+  logger.info(
+    `Cleared previous entries for ${categoryId}, saving ${ranked.length} books...`,
+  );
+
+  let saved = 0;
+  for (const entry of ranked) {
+    try {
       // Insert ranked entry into AudibleCacheCategory
       await prisma.audibleCacheCategory.create({
         data: {
-          asin: book.asin,
+          asin: entry.asin,
           categoryId,
-          rank: i + 1,
+          rank: entry.rank,
           lastSyncedAt: syncTime,
         },
       });
 
       saved++;
     } catch (error) {
-      logger.error(`Failed to save ${labelForErrors} ${book.title}: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      logger.error(`Failed to save ${labelForErrors} ${entry.title}: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 
