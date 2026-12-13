@@ -263,6 +263,7 @@ interface UnifiedPaginationProps {
 ## Fixed Issues
 
 - **#671 Header user menu stayed open** (`src/components/layout/Header.tsx`): it closed only from its own items and the avatar button. Now, while open, a `mousedown` outside both the portaled menu (`dropdownRef`) and the avatar button's wrapper (`containerRef`, counted as inside so the button still toggles it shut) closes it; Escape closes it and focuses the avatar button. Listeners exist only while open. A theme pick inside the menu keeps it open. Tests: `tests/components/layout/Header.user-menu.test.tsx`; e2e `e2e/specs/regressions/671-header-user-menu.spec.ts`
+- **No app error or 404 page:** an unexpected render error showed Next's bare default; `src/app/error.tsx` (Try again via `reset`, Home link, error digest only, never the message) and `src/app/not-found.tsx` (Home link)
 
 ## Responsive Breakpoints
 
