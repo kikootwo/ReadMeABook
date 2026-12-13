@@ -91,6 +91,7 @@ function AuthorsPageContent() {
                 <button
                   type="button"
                   onClick={() => setQuery('')}
+                  aria-label="Clear search"
                   className="absolute inset-y-0 right-0 pr-4 flex items-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
                 >
                   <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">

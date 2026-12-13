@@ -177,7 +177,11 @@ describe('Header', () => {
 
     const initialHomeLinks = screen.getAllByRole('link', { name: 'Home' }).length;
 
-    await userEvent.click(screen.getByRole('button', { name: 'Toggle menu' }));
+    const toggle = screen.getByRole('button', { name: 'Toggle menu' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(document.getElementById(toggle.getAttribute('aria-controls')!)).toBeInTheDocument();
 
     const openHomeLinks = screen.getAllByRole('link', { name: 'Home' });
     expect(openHomeLinks).toHaveLength(initialHomeLinks + 1);

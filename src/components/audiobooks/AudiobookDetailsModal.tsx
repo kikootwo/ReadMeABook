@@ -377,6 +377,9 @@ export function AudiobookDetailsModal({
     >
       {/* Modal Container - uses dvh for PWA support */}
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Audiobook details"
         className="relative w-full sm:max-w-2xl lg:max-w-3xl bg-white dark:bg-gray-900 sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col animate-in slide-in-from-bottom-4 sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-300"
         style={{
           maxHeight: 'calc(100dvh - env(safe-area-inset-top, 0px))',

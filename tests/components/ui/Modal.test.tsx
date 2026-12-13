@@ -29,6 +29,20 @@ describe('Modal', () => {
     expect(document.body.style.overflow).toBe(''); // Cleared to default
   });
 
+  it('is a labelled modal dialog with a named close button', () => {
+    const onClose = vi.fn();
+    render(
+      <Modal isOpen onClose={onClose} title="Edit Shelf">
+        <div>Body</div>
+      </Modal>
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'Edit Shelf' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('opened over another dialog that locks the page: closing leaves that lock in place', () => {
     document.body.style.overflow = 'hidden'; // the outer dialog (e.g. the details modal)
 
