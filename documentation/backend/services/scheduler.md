@@ -176,6 +176,7 @@ interface ScheduledJob {
 - ✅ Audible data not persisting → saves to database
 - ✅ One failed nightly Audible refresh (storefront 503 through every retry) emptied home sections (#507) → a fetch with 0 books keeps the section's previous entries and isn't counted as synced; empty category scrapes fall back to the catalog API ([audible.md](../../integrations/audible.md#fixed-issues))
 - ✅ Download progress logging ~500x/s → 10s delay
+- ✅ Library scan orphan check quadratic on large libraries → `validPlexGuids` is a Set
 - ✅ Requests failing permanently (no torrents) → retry system with 'awaiting_search'
 - ✅ Requests failing permanently (no files) → retry system with max 5 retries + 'warn' status
 - ✅ Failed requests blocking re-requests → allow re-requesting failed/warn/cancelled

@@ -279,7 +279,7 @@ export async function processScanPlex(payload: ScanPlexPayload): Promise<any> {
     const allPlexGuidsInLibrary = await prisma.plexLibrary.findMany({
       select: { plexGuid: true },
     });
-    const validPlexGuids = allPlexGuidsInLibrary.map(item => item.plexGuid);
+    const validPlexGuids = new Set(allPlexGuidsInLibrary.map(item => item.plexGuid)); // O(1) lookups: large libraries made .includes() quadratic
 
     let orphanedAudiobooksReset = 0;
     let orphanedRequestsReset = 0;
@@ -307,7 +307,7 @@ export async function processScanPlex(payload: ScanPlexPayload): Promise<any> {
       const linkedId = audiobook.plexGuid || audiobook.absItemId;
 
       // Skip if this audiobook's library ID is valid (exists in plex_library)
-      if (linkedId && validPlexGuids.includes(linkedId)) {
+      if (linkedId && validPlexGuids.has(linkedId)) {
         continue;
       }
 
