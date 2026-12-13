@@ -78,6 +78,7 @@ Allow admins to manually import audiobook files from the server filesystem into 
 - [ ] `docker compose build readmeabook` succeeds with no errors
 
 ## Fixed Issues
+- **Slow folder listing replaced the folder the admin moved to:** ManualImportBrowser and the bulk import ScanFolderStep applied every browse answer; a late one switched the view (and the import path) back. Only the latest listing applies now (`browseSeq`); Home/back drop one still loading. Home crumb labelled "All folders"
 - **Manual Import from an ebook request acted on the audiobook (#278):** the modal never passed the request type to `ManualImportBrowser`, so an ebook card listed only audio, accepted only audio, and recycled the book's **audiobook** request (even `available`), re-running the audiobook organize on the folder (with `cleanupSource` if ticked). Fixed: type flows card → modal → browser → browse/import APIs; an ebook import touches only ebook requests and files; its source cleanup removes only the imported ebook file, through the same delete guard
 
 ## Non-Goals

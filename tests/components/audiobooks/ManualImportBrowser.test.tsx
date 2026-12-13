@@ -73,6 +73,30 @@ describe('ManualImportBrowser', () => {
     expect(onSuccess).toHaveBeenCalled();
   });
 
+  it('drops a folder listing that arrives after the user left for the root list', async () => {
+    let finishSlow: (value: unknown) => void = () => undefined;
+    fetchWithAuthMock.mockImplementation(async (url: string) => {
+      if (url.startsWith('/api/admin/filesystem/browse?path=%2Fdownloads%2FSlow')) {
+        return new Promise((resolve) => { finishSlow = resolve; });
+      }
+      if (url.startsWith('/api/admin/filesystem/browse?')) {
+        return json({ path: '/downloads', entries: [{ name: 'Slow', path: '/downloads/Slow' }], audioFiles: [] });
+      }
+      return answer(url);
+    });
+    await openAndImport({});
+
+    fireEvent.click(screen.getByText('Slow')); // listing pending
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'All folders' }));
+    await act(async () => {
+      finishSlow(json({ path: '/downloads/Slow', entries: [], audioFiles: [{ name: 'Late.mp3', size: 1 }] }));
+    });
+
+    expect(screen.getByText('Downloads')).toBeInTheDocument(); // still the root list
+    expect(screen.queryByText('Late.mp3')).toBeNull();
+  });
+
   it('an audiobook import is unchanged: audio listing, no type or request id sent', async () => {
     await openAndImport({});
 
