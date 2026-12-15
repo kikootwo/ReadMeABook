@@ -22,7 +22,7 @@ Whole name, trimmed, case-insensitive. Paths are always built from the raw name 
 - **Book set** (Manual, Bulk): the folder's own audio + each disc folder's direct audio. `Extras/` etc. are not part of the book. The download path imports everything its walk finds.
 
 ## Order (multi-disc only; single-folder and other layouts keep today's order exactly)
-Every file is probed for its track tag (ffprobe, 4 at a time, root files included; a failed probe = no tag). First rule that holds:
+Every file is probed for its track tag (music-metadata `trackNumber`, then ffprobe `probeAudioFile` when it has none; 4 at a time, root files included; a failed probe = no tag). Ogg/Opus track tags are read by music-metadata only (ffprobe keeps them off `format.tags`). First rule that holds:
 1. Every file tagged and the tags run exactly 1..N (the merger's own rule): tag order. A root intro tagged 1 plays first, a root outro tagged N last.
 2. Else:
    - the book folder's own files, natural order (an untagged outro kept at the root plays first);

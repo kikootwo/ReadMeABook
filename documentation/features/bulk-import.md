@@ -7,7 +7,7 @@ Lets admins scan a server folder recursively, discover audiobook subfolders, mat
 
 ## Flow
 1. **Select Folder** — Browse base folders (Downloads, Media Library, Book Drop), pick scan root
-2. **Scan & Match** — Recursively discover audiobook folders (max 10 levels), read metadata via ffprobe, search Audible per book (1.5s rate limit)
+2. **Scan & Match** — Recursively discover audiobook folders (max 10 levels), read metadata (music-metadata, ffprobe fallback), search Audible per book (1.5s rate limit)
 3. **Review & Import** — Scrollable list with skip toggles, library status, confidence badges, **Change match / Find match** per row (#189); Start Import queues organize_files jobs
 
 ## Change match / Find match (#189)
@@ -29,7 +29,9 @@ Lets admins scan a server folder recursively, discover audiobook subfolders, mat
 - **Title with no letter or digit** (`' '`, `!!!`, `📚`): key `__ungrouped_notitle|author|narrator` (`NO_TITLE_PREFIX`): grouped per folder with its author and narrator, never merged across folders; its disc folders still fold.
 - **Known limits (split, never merge):** tags that mix mojibake with clean text (`CafÃ©` vs `Café`), or `Ⅱ` with `II`, ligatures (`ﬁ`), halfwidth with fullwidth katakana, or Arabic/Hebrew vowel marks with none, get different keys, so those files stay separate entries.
 - **Disc folders:** `Book/CD1/`, `Book/CD2/`... fold into ONE entry at `Book` (`audioFiles` = `CD1/01.mp3`...) when untagged or when their tags agree as they are or after a disc suffix is stripped; untagged `Part N`, mixed tagged/untagged and configured roots never fold. Rule and guards: [multi-disc-folders.md](multi-disc-folders.md)
-- **Metadata extraction:** ffprobe (`execFile` argv, no shell) reads `album` (title), `album_artist` (author), `composer` (narrator) from all audio files in folder
+- **Metadata extraction** (`readAudioTags`, `audio-tags.ts`): music-metadata `parseFile` (in-process, `skipCovers`, `id3v23Separator: ''` keeps `AC/DC` whole, 15 s abort) reads `album` (title), `albumArtist` (author), `composers` joined `, ` (narrator), `artist` (contributing artists), `title` from all audio files in folder, 10 at a time; same names for ID3, MP4, Vorbis comments (Ogg/Opus/FLAC), APE, ASF
+  - ffprobe fallback (`-show_format`, `execFile` argv, no shell, 15 s) when music-metadata throws or finds none of those 5 tags; it reads only `format.tags` (case variants)
+  - Fixed: `.ogg`/`.opus` tags were never read (ffprobe keeps Vorbis comments of Ogg on `streams[].tags`), so tagged Ogg/Opus books matched by folder/file name
 - **Search term fallback chain** (when no `album` tag):
   1. **ASIN in folder name** — scans folder name for pattern `B[A-Z0-9]{9}` bounded by bracket/paren/space; if found, uses direct ASIN lookup instead of text search; no badge shown. All-digit ASIN (`\d{9}[\dX]`, ISBN-10; scan route, `bulk-import-asin.ts`, only when no `B` ASIN): the last bounded run is a candidate, direct match only when the catalog title (`normalizeTitle`, no subtitle, no trailing `, Book N`/`Volume N`/`Vol. N`/`Part N`) has `matchShare` >= 0.8 in the folder name; else today's text search on `searchTerm`, `extractedAsin` stays unset. Skipped: only runs touching a letter/digit or joined to a number by `- . : , _ /` (ISBN-13, joined date stamps); space-separated stamps and phone-like numbers are read, and the title check stops them
   2. **Folder name** — cleaned (strips bracketed ASIN/year, underscores→spaces); skipped if generic (CD1, Disc 2, Part 3, Vol 1, etc.); shows "Low Confidence" badge
@@ -101,9 +103,10 @@ Lets admins scan a server folder recursively, discover audiobook subfolders, mat
 ## Files
 
 **Backend:**
-- `src/lib/utils/bulk-import-scanner.ts` — Folder discovery + ffprobe metadata
+- `src/lib/utils/bulk-import-scanner.ts` — Folder discovery + metadata grouping
+- `src/lib/utils/audio-tags.ts` — Tag reader (`readAudioTags`: music-metadata, ffprobe fallback; `readTagsWithMusicMetadata`, also used for disc track numbers)
 - `src/lib/utils/bulk-import-keys.ts` — Grouping key (`buildGroupingKey`, every script via `match-normalize.ts`), `UNGROUPED_PREFIX`/`UNGROUPED_FOLDER_KEY`/`NO_TITLE_PREFIX`
-- `src/lib/utils/async-pool.ts` — Concurrency-limited map (ffprobe reads)
+- `src/lib/utils/async-pool.ts` — Concurrency-limited map (tag reads)
 - `src/lib/utils/disc-fold.ts` — Disc folder fold (after the walk, before same-key dedup)
 - `src/lib/utils/bulk-import-asin.ts` — All-digit ASIN candidate (`extractDigitAsinCandidate`) + title check (`catalogTitleFitsFolder`)
 - `src/app/api/admin/bulk-import/scan/route.ts` — SSE scan endpoint

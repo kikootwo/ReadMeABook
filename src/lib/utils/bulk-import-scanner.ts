@@ -2,13 +2,11 @@
  * Component: Bulk Import Scanner Utility
  * Documentation: documentation/features/bulk-import.md
  *
- * Recursively discovers audiobook folders, reads embedded metadata via ffprobe,
+ * Recursively discovers audiobook folders, reads embedded metadata (audio-tags.ts),
  * groups loose audio files by metadata, and prepares search terms for Audible
  * matching. Used by the bulk import API.
  */
 
-import { execFile } from 'child_process';
-import { promisify } from 'util';
 import path from 'path';
 import fs from 'fs/promises';
 import { AUDIO_EXTENSIONS } from '../constants/audio-formats';
@@ -16,17 +14,15 @@ import { isGenericFolderName } from './disc-layout';
 import { foldDiscFolders } from './disc-fold';
 import { asyncPool } from './async-pool';
 import { buildGroupingKey, UNGROUPED_FOLDER_KEY, UNGROUPED_PREFIX } from './bulk-import-keys';
-
-// ffprobe runs via execFile with an argv array (never a shell): paths are untrusted.
-const execFilePromise = promisify(execFile);
+import { readAudioTags } from './audio-tags';
 
 /** Maximum recursion depth for folder scanning. */
 export const MAX_SCAN_DEPTH = 10;
 
-/** Maximum concurrent ffprobe calls for metadata reads. */
+/** Maximum concurrent metadata reads. */
 const METADATA_CONCURRENCY = 10;
 
-/** Metadata extracted from an audio file via ffprobe. */
+/** Metadata extracted from an audio file's tags. */
 export interface AudioFileMetadata {
   title?: string;              // From 'album' tag (book title)
   author?: string;             // From 'album_artist' tag
@@ -79,37 +75,19 @@ export function extractAsinFromString(str: string): string | null {
 }
 
 /**
- * Read audio metadata from a file using ffprobe.
- * Extracts album, album_artist, composer, and title tags.
+ * Read audio metadata from a file: music-metadata, with ffprobe as the fallback.
+ * Extracts album, album artist, composer, artist and title tags.
  * Returns empty metadata on any failure (non-blocking).
  */
 export async function readAudioMetadata(filePath: string): Promise<AudioFileMetadata> {
-  try {
-    const args = ['-v', 'quiet', '-print_format', 'json', '-show_format', filePath];
-    const { stdout } = await execFilePromise('ffprobe', args, { timeout: 15000 });
-    const data = JSON.parse(stdout);
-
-    const tags = data?.format?.tags || {};
-
-    // ffprobe tag names can be case-insensitive; check common variants
-    const album = tags.album || tags.ALBUM || tags.Album || undefined;
-    const albumArtist = tags.album_artist || tags.ALBUM_ARTIST || tags['Album Artist']
-      || tags.albumartist || tags.ALBUMARTIST || undefined;
-    const composer = tags.composer || tags.COMPOSER || tags.Composer || undefined;
-    const artist = tags.artist || tags.ARTIST || tags.Artist
-      || tags['Contributing artists'] || tags['CONTRIBUTING ARTISTS'] || undefined;
-    const title = tags.title || tags.TITLE || tags.Title || undefined;
-
-    return {
-      title: album || undefined,
-      author: albumArtist || undefined,
-      narrator: composer || undefined,
-      contributingArtists: artist || undefined,
-      trackTitle: title || undefined,
-    };
-  } catch {
-    return {};
-  }
+  const tags = await readAudioTags(filePath);
+  return {
+    title: tags.album,
+    author: tags.albumArtist,
+    narrator: tags.composer,
+    contributingArtists: tags.artist,
+    trackTitle: tags.title,
+  };
 }
 
 /**
