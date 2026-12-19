@@ -5,7 +5,7 @@
 
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { Header } from '@/components/layout/Header';
 import { CardStack } from '@/components/bookdate/CardStack';
@@ -24,11 +24,27 @@ export default function BookDatePage() {
   const [isOnboarding, setIsOnboarding] = useState(false);
   const [checkingOnboarding, setCheckingOnboarding] = useState(true);
   const [showDetailsModal, setShowDetailsModal] = useState(false);
+  const [swipeFeedback, setSwipeFeedback] = useState<{ message: string; tone: 'info' | 'warning' } | null>(null);
+  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const router = useRouter();
 
   useEffect(() => {
     checkOnboardingStatus();
+    return () => {
+      if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+      if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    };
   }, []);
+
+  const showFeedback = (message: string, tone: 'info' | 'warning' = 'info') => {
+    if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    setSwipeFeedback({ message, tone });
+    feedbackTimerRef.current = setTimeout(() => {
+      setSwipeFeedback(null);
+      feedbackTimerRef.current = null;
+    }, 3500);
+  };
 
   const checkOnboardingStatus = async () => {
     setCheckingOnboarding(true);
@@ -124,11 +140,12 @@ export default function BookDatePage() {
     markedAsKnown = false
   ) => {
     const recommendation = recommendations[currentIndex];
+    if (!recommendation) return;
 
     try {
       const accessToken = localStorage.getItem('accessToken');
 
-      await fetch('/api/bookdate/swipe', {
+      const response = await fetch('/api/bookdate/swipe', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -141,34 +158,42 @@ export default function BookDatePage() {
         }),
       });
 
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        showFeedback(data.error || 'Could not record swipe', 'warning');
+        return;
+      }
+
+      if (action === 'right' && !markedAsKnown) {
+        if (data.alreadyInLibrary || data.reason === 'alreadyInLibrary') {
+          showFeedback('Already in your library — no request created', 'info');
+        } else if (data.reason === 'alreadyRequested') {
+          showFeedback('Already requested — no duplicate created', 'info');
+        } else if (data.reason === 'libraryCheckFailed' || data.reason === 'requestFailed') {
+          showFeedback('Saved swipe, but could not create request', 'warning');
+        }
+      }
+
       // Store last swipe for undo functionality
       if (action !== 'right') {
         setLastSwipe({ recommendation, action, index: currentIndex });
         setShowUndo(true);
 
-        // Hide undo button after 3 seconds
-        setTimeout(() => {
+        if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+        undoTimerRef.current = setTimeout(() => {
           setShowUndo(false);
+          undoTimerRef.current = null;
         }, 3000);
       }
-
-      // Note: currentIndex is now incremented in handleSwipeComplete
-      // after animations finish
-
     } catch (error) {
       console.error('Swipe error:', error);
-      // Don't block user, just log error
+      showFeedback('Could not record swipe', 'warning');
     }
   };
 
   const handleSwipeComplete = () => {
     // Increment currentIndex after animations complete
     setCurrentIndex((prev) => prev + 1);
-
-    // Check if we need to load more recommendations
-    if (currentIndex + 1 >= recommendations.length) {
-      // At the end - could auto-load more or show empty state
-    }
   };
 
   const handleUndo = async () => {
@@ -187,6 +212,10 @@ export default function BookDatePage() {
       });
 
       if (response.ok) {
+        if (undoTimerRef.current) {
+          clearTimeout(undoTimerRef.current);
+          undoTimerRef.current = null;
+        }
         setLastSwipe(null);
         setShowUndo(false);
 
@@ -233,13 +262,10 @@ export default function BookDatePage() {
   };
 
   const handleShowDetails = () => {
-    console.log('Opening details modal for:', recommendations[currentIndex]);
     const currentRec = recommendations[currentIndex];
     const asin = currentRec?.asin || currentRec?.audnexusAsin;
     if (asin) {
       setShowDetailsModal(true);
-    } else {
-      console.error('No ASIN available for current recommendation');
     }
   };
 
@@ -292,14 +318,23 @@ export default function BookDatePage() {
             <p className="text-gray-600 dark:text-gray-400 mb-6">
               {error}
             </p>
-            <div className="flex gap-4 justify-center">
+            <div className="flex flex-wrap gap-3 justify-center">
               <button
+                type="button"
                 onClick={loadRecommendations}
                 className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors"
               >
                 Try Again
               </button>
               <button
+                type="button"
+                onClick={() => setShowSettings(true)}
+                className="px-6 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+              >
+                Preferences
+              </button>
+              <button
+                type="button"
                 onClick={() => router.push('/admin/settings')}
                 className="px-6 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
               >
@@ -308,6 +343,12 @@ export default function BookDatePage() {
             </div>
           </div>
         </div>
+        <SettingsWidget
+          isOpen={showSettings}
+          onClose={() => setShowSettings(false)}
+          isOnboarding={isOnboarding}
+          onOnboardingComplete={handleOnboardingComplete}
+        />
       </div>
     );
   }
@@ -325,14 +366,23 @@ export default function BookDatePage() {
             <p className="text-gray-600 dark:text-gray-400 mb-6">
               Want more suggestions based on your preferences?
             </p>
-            <div className="flex gap-4 justify-center">
+            <div className="flex flex-wrap gap-3 justify-center">
               <button
+                type="button"
                 onClick={handleGenerateMore}
                 className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors"
               >
                 Get More Recommendations
               </button>
               <button
+                type="button"
+                onClick={() => setShowSettings(true)}
+                className="px-6 py-3 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+              >
+                Preferences
+              </button>
+              <button
+                type="button"
                 onClick={() => router.push('/')}
                 className="px-6 py-3 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
               >
@@ -341,6 +391,12 @@ export default function BookDatePage() {
             </div>
           </div>
         </div>
+        <SettingsWidget
+          isOpen={showSettings}
+          onClose={() => setShowSettings(false)}
+          isOnboarding={isOnboarding}
+          onOnboardingComplete={handleOnboardingComplete}
+        />
       </div>
     );
   }
@@ -352,8 +408,9 @@ export default function BookDatePage() {
       <main className="flex flex-col items-center justify-center min-h-[calc(100vh-80px)] p-2 md:p-4">
         {/* Settings button - positioned to avoid card overlap */}
         <button
+          type="button"
           onClick={() => setShowSettings(true)}
-          className="fixed bottom-4 right-4 md:top-20 md:bottom-auto p-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 rounded-full md:rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 shadow-lg transition-all z-10"
+          className="fixed bottom-4 right-4 md:top-20 md:bottom-auto p-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 rounded-full md:rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 shadow-lg transition-all z-30"
           aria-label="Open settings"
         >
           <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -367,6 +424,20 @@ export default function BookDatePage() {
           {currentIndex + 1} / {recommendations.length}
         </div>
 
+        {/* Non-blocking swipe feedback toast */}
+        {swipeFeedback && (
+          <div
+            role="status"
+            className={`fixed top-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-lg shadow-lg text-sm font-medium ${
+              swipeFeedback.tone === 'warning'
+                ? 'bg-amber-600 text-white'
+                : 'bg-gray-800 text-white'
+            }`}
+          >
+            {swipeFeedback.message}
+          </div>
+        )}
+
         {/* Card Stack */}
         <CardStack
           recommendations={recommendations}
@@ -379,8 +450,9 @@ export default function BookDatePage() {
         {/* Undo button */}
         {showUndo && lastSwipe && (
           <button
+            type="button"
             onClick={handleUndo}
-            className="fixed bottom-4 md:bottom-8 left-4 md:left-8 px-4 md:px-6 py-2 md:py-3 bg-gray-800 hover:bg-gray-900 text-white rounded-lg font-medium shadow-lg transition-all animate-fade-in text-sm md:text-base"
+            className="fixed bottom-4 md:bottom-8 left-4 md:left-8 z-30 px-4 md:px-6 py-2 md:py-3 bg-gray-800 hover:bg-gray-900 text-white rounded-lg font-medium shadow-lg transition-all animate-fade-in text-sm md:text-base"
           >
             ↩️ {lastSwipe.action === 'left' ? 'Undo Dislike' : 'Undo Dismiss'}
           </button>

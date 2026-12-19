@@ -101,10 +101,19 @@ export function BookPickerModal({
     onClose();
   };
 
-  const handleCancel = () => {
+  const handleCancel = useCallback(() => {
     setLocalSelectedIds(selectedIds); // Reset to original
     onClose();
-  };
+  }, [selectedIds, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') handleCancel();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, handleCancel]);
 
   // Filter books by search query
   const filteredBooks = books.filter(book => {
@@ -232,6 +241,7 @@ export function BookPickerModal({
 
                 return (
                   <button
+                    type="button"
                     key={book.id}
                     onClick={() => !isDisabled && toggleBook(book.id)}
                     disabled={isDisabled}

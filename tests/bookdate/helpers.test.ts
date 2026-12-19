@@ -1099,4 +1099,167 @@ describe('BookDate helpers', () => {
 
     expect(result).toBeNull();
   });
+
+  it('matches library items by works-table sibling ASIN', async () => {
+    findPlexMatchMock.mockResolvedValueOnce(null);
+    prismaMock.workAsin.findMany
+      .mockResolvedValueOnce([{ asin: 'B01NA0JA51', workId: 'work-1' }])
+      .mockResolvedValueOnce([
+        { asin: 'B01NA0JA51', workId: 'work-1' },
+        { asin: '1549128329', workId: 'work-1' },
+      ]);
+    prismaMock.plexLibrary.findFirst.mockResolvedValueOnce({ title: 'Kings of the Wyld' });
+
+    const { isInLibrary } = await import('@/lib/bookdate/helpers');
+    await expect(isInLibrary('user-1', 'Kings of the Wyld', 'Nicholas Eames', 'B01NA0JA51')).resolves.toBe(true);
+    expect(prismaMock.plexLibrary.findFirst).toHaveBeenCalledWith({
+      where: { asin: { in: ['1549128329'] } },
+      select: { title: true },
+    });
+  });
+
+  it('matches library items by normalized title and author for dramatized editions and Stage 1 checks', async () => {
+    findPlexMatchMock.mockResolvedValue(null);
+    prismaMock.plexLibrary.findMany.mockResolvedValue([
+      { title: 'Red Rising', author: 'Pierce Brown' },
+      { title: 'Dungeon Crawler Carl', author: 'Matt Dinniman' },
+      { title: 'The Silmarillion', author: 'J.R.R. Tolkien' },
+    ]);
+
+    const { isInLibrary } = await import('@/lib/bookdate/helpers');
+
+    // Stage 1 (no ASIN)
+    await expect(isInLibrary('user-1', 'Red Rising', 'Pierce Brown')).resolves.toBe(true);
+    // Dramatized split-part edition (unlinked ASIN)
+    await expect(
+      isInLibrary('user-1', 'Red Rising (Part 1 of 2) (Dramatized Adaptation)', 'Pierce Brown', 'B0BVGTFDWN')
+    ).resolves.toBe(true);
+    // Author with editor suffix and initial spacing differences
+    await expect(
+      isInLibrary('user-1', 'The Silmarillion', 'J. R. R. Tolkien, Christopher Tolkien — Editor', 'B0C5MPMQYX')
+    ).resolves.toBe(true);
+    // Sequel must not false-match Book 1
+    await expect(
+      isInLibrary('user-1', "Dungeon Crawler Carl: Carl's Doomsday Scenario", 'Matt Dinniman', 'B0934GTSGT')
+    ).resolves.toBe(false);
+  });
+
+  it('prefers standard edition over dramatized split parts and rejects sequel substring hits in Audible cache', async () => {
+    prismaMock.audibleCache.findFirst.mockResolvedValue(null);
+    prismaMock.audibleCache.findMany
+      .mockResolvedValueOnce([
+        {
+          asin: 'B0BVGTFDWN',
+          title: 'Red Rising (Part 1 of 2) (Dramatized Adaptation)',
+          author: 'Pierce Brown',
+          narrator: 'Full Cast',
+          rating: '4.7',
+          description: null,
+          coverArtUrl: null,
+        },
+        {
+          asin: 'B00I2VWW5U',
+          title: 'Red Rising (Unabridged)',
+          author: 'Pierce Brown',
+          narrator: 'Tim Gerard Reynolds',
+          rating: '4.8',
+          description: null,
+          coverArtUrl: null,
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          asin: 'B002V00001',
+          title: 'Foundation and Empire',
+          author: 'Isaac Asimov',
+          narrator: 'Scott Brick',
+          rating: '4.6',
+          description: null,
+          coverArtUrl: null,
+        },
+      ]);
+    audibleState.instance.search.mockResolvedValue({ results: [] });
+
+    const { matchToAudnexus } = await import('@/lib/bookdate/helpers');
+
+    const redRising = await matchToAudnexus('Red Rising', 'Pierce Brown');
+    expect(redRising?.asin).toBe('B00I2VWW5U');
+
+    const foundation = await matchToAudnexus('Foundation', 'Isaac Asimov');
+    expect(foundation).toBeNull();
+    expect(audibleState.instance.search).toHaveBeenCalledWith('Foundation Isaac Asimov', 1);
+  });
+
+  it('falls back to full library when favorites JSON is corrupt or all saved favorite IDs are missing', async () => {
+    configMock.getBackendMode.mockResolvedValue('audiobookshelf');
+    configMock.get.mockResolvedValue('abs-lib-1');
+    prismaMock.user.findUnique
+      .mockResolvedValueOnce({ bookDateFavoriteBookIds: '{bad-json' })
+      .mockResolvedValueOnce({ plexId: 'local-1' })
+      .mockResolvedValueOnce({ bookDateFavoriteBookIds: '["missing-id"]' })
+      .mockResolvedValueOnce({ plexId: 'local-1' });
+    prismaMock.plexLibrary.findMany
+      .mockResolvedValueOnce([{ title: 'Fallback 1', author: 'A1', narrator: null, plexGuid: 'g1', plexRatingKey: null, userRating: null }])
+      .mockResolvedValueOnce([]) // favorites lookup finds nothing
+      .mockResolvedValueOnce([{ title: 'Fallback 2', author: 'A2', narrator: null, plexGuid: 'g2', plexRatingKey: null, userRating: null }]);
+
+    const { getUserLibraryBooks } = await import('@/lib/bookdate/helpers');
+
+    await expect(getUserLibraryBooks('user-1', 'favorites')).resolves.toEqual([
+      { title: 'Fallback 1', author: 'A1', narrator: undefined, rating: undefined },
+    ]);
+    await expect(getUserLibraryBooks('user-1', 'favorites')).resolves.toEqual([
+      { title: 'Fallback 2', author: 'A2', narrator: undefined, rating: undefined },
+    ]);
+  });
+
+  it('handles Gemini thought parts, safety blocks, truncation, and invalid JSON cleanly', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: vi.fn().mockResolvedValue({
+          candidates: [{
+            finishReason: 'STOP',
+            content: {
+              parts: [
+                { thought: true, text: 'Let me think...' },
+                { text: '{"recommendations":[{"title":"Book A","author":"Author A","reason":"Good"}]}' },
+              ],
+            },
+          }],
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: vi.fn().mockResolvedValue({
+          promptFeedback: { blockReason: 'SAFETY' },
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: vi.fn().mockResolvedValue({
+          candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: '{"recommendations":[{"ti' }] } }],
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: vi.fn().mockResolvedValue({
+          candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'not json' }] } }],
+        }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+    encryptionMock.decrypt.mockReturnValue('gem-key');
+
+    const { callAI } = await import('@/lib/bookdate/helpers');
+
+    const okResult = await callAI('gemini', 'gemini-2.5-flash', 'enc-key', '{}');
+    expect(okResult.recommendations).toEqual([{ title: 'Book A', author: 'Author A', reason: 'Good' }]);
+
+    await expect(callAI('gemini', 'gemini-2.5-flash', 'enc-key', '{}')).rejects.toThrow(/^Gemini declined/);
+    await expect(callAI('gemini', 'gemini-2.5-flash', 'enc-key', '{}')).rejects.toThrow(/^Gemini's reply was cut off/);
+    await expect(callAI('gemini', 'gemini-2.5-flash', 'enc-key', '{}')).rejects.toMatchObject({
+      name: 'AIResponseError',
+      message: expect.stringContaining("Gemini's reply was not valid JSON"),
+    });
+  });
 });

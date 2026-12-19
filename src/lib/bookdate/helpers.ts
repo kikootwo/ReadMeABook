@@ -10,6 +10,8 @@ import { AudibleService } from '@/lib/integrations/audible.service';
 import { pickSearchMatch } from '@/lib/integrations/audible-language-filter';
 import { getPlexService } from '@/lib/integrations/plex.service';
 import { findPlexMatch } from '@/lib/utils/audiobook-matcher';
+import { getSiblingAsins } from '@/lib/services/works.service';
+import { normalizeForMatching } from '@/lib/utils/match-normalize';
 import { RMABLogger } from '@/lib/utils/logger';
 import {
   AIResponseError,
@@ -17,6 +19,7 @@ import {
   describeClaudeUsage,
   extractChatCompletionText,
   extractClaudeText,
+  extractGeminiText,
   parseRecommendationsJson,
 } from '@/lib/bookdate/ai-response';
 import { supportsLowEffort } from '@/lib/bookdate/claude-effort';
@@ -50,6 +53,57 @@ export interface AIRecommendation {
   title: string;
   author: string;
   reason: string;
+}
+
+export interface LibraryTitleAuthorRow {
+  title: string;
+  author: string;
+}
+
+const EDITION_PART_MARKER_RE = /[([][^)\]]*?(?:unabridged|abridged|edition|remaster(?:ed)?|anniversary|complete|original|version|narrat(?:ed|or)?|audio(?:book)?|full\s*cast|dramatiz(?:ed|ation)|graphicaudio|part\s+\d+\s+of\s+\d+)[^)\]]*[)\]]/gi;
+const TRAILING_DESCRIPTOR_RE = /\s*[-:,]?\s+a\s+(?:novel|memoir|thriller|mystery|romance|story|tale|novella)\s*$/i;
+const AUTHOR_ROLE_RE = /\s*[-\u2013\u2014]\s*(?:editor|translator|traductor|illustrator|introduction|foreword|afterword|narrator)\b.*$/i;
+const SECONDARY_EDITION_RE = /\b(?:dramatiz(?:ed|ation)|full\s*cast|abridged|graphicaudio|part\s+\d+\s+of\s+\d+|books?\s+\d+\s*[-–]\s*\d+|omnibus|box\s*set)\b/i;
+
+function normalizeBookTitleForMatching(title: string): string {
+  const stripped = title
+    .replace(EDITION_PART_MARKER_RE, ' ')
+    .replace(TRAILING_DESCRIPTOR_RE, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return normalizeForMatching(stripped);
+}
+
+function normalizeAuthorTokens(author: string): string[] {
+  return author
+    .split(/[,;&]|\band\b/i)
+    .map((part) => normalizeForMatching(part.replace(AUTHOR_ROLE_RE, '').trim()))
+    .filter(Boolean);
+}
+
+function authorsOverlap(authorA: string, authorB: string): boolean {
+  const tokensA = normalizeAuthorTokens(authorA);
+  const tokensB = normalizeAuthorTokens(authorB);
+  if (tokensA.length === 0 || tokensB.length === 0) return false;
+  const setB = new Set(tokensB);
+  return tokensA.some((a) => setB.has(a));
+}
+
+function parseFavoriteBookIds(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((id): id is string => typeof id === 'string' && id.trim() !== '');
+  } catch {
+    return [];
+  }
+}
+
+export async function loadLibraryTitleAuthorRows(): Promise<LibraryTitleAuthorRow[]> {
+  return (await prisma.plexLibrary.findMany({
+    select: { title: true, author: true },
+  })) ?? [];
 }
 
 /**
@@ -266,9 +320,7 @@ export async function getUserLibraryBooks(
         select: { bookDateFavoriteBookIds: true },
       });
 
-      const favoriteIds = user?.bookDateFavoriteBookIds
-        ? JSON.parse(user.bookDateFavoriteBookIds)
-        : [];
+      const favoriteIds = parseFavoriteBookIds(user?.bookDateFavoriteBookIds);
 
       if (favoriteIds.length === 0) {
         logger.warn('Favorites scope selected but no favorites stored, falling back to full library');
@@ -309,20 +361,25 @@ export async function getUserLibraryBooks(
           orderBy: { addedAt: 'desc' },
         });
 
-        logger.info(`Fetched ${cachedBooks.length} favorite books for user ${userId}`);
-
-        // For Plex: Enrich with user's personal ratings
-        // For Audiobookshelf: Skip enrichment (no rating support)
-        if (backendMode === 'plex') {
-          return await enrichWithUserRatings(userId, cachedBooks);
+        if (cachedBooks.length === 0) {
+          logger.warn('Favorites scope selected but none of the saved favorites were found in the library, falling back to full library');
+          scope = 'full';
         } else {
-          // Audiobookshelf: Map to LibraryBook without ratings
-          return cachedBooks.map(book => ({
-            title: book.title,
-            author: book.author,
-            narrator: book.narrator || undefined,
-            rating: undefined,
-          }));
+          logger.info(`Fetched ${cachedBooks.length} favorite books for user ${userId}`);
+
+          // For Plex: Enrich with user's personal ratings
+          // For Audiobookshelf: Skip enrichment (no rating support)
+          if (backendMode === 'plex') {
+            return await enrichWithUserRatings(userId, cachedBooks);
+          } else {
+            // Audiobookshelf: Map to LibraryBook without ratings
+            return cachedBooks.map(book => ({
+              title: book.title,
+              author: book.author,
+              narrator: book.narrator || undefined,
+              rating: undefined,
+            }));
+          }
         }
       }
     }
@@ -754,22 +811,9 @@ export async function callAI(
     }
 
     const data = await response.json();
-    const content = data.candidates?.[0]?.content?.parts?.[0]?.text;
-
-    if (!content) {
-      throw new Error('Invalid response format from Gemini API');
-    }
-
-    logger.debug('Gemini raw response:', { content });
-
-    // Clean potential markdown wrapping
-    const cleanedContent = content
-      .replace(/^```(?:json)?\s*/i, '')
-      .replace(/\s*```$/i, '')
-      .trim();
-
-    logger.debug('Gemini cleaned response:', { cleanedContent });
-    return JSON.parse(cleanedContent);
+    const reply = extractGeminiText(data);
+    logger.debug('Gemini raw response:', { content: reply.text });
+    return parseRecommendationsJson<AIRecommendation>(reply, 'Gemini');
 
   } else if (provider === 'custom') {
     if (!baseUrl) {
@@ -880,32 +924,66 @@ export async function matchToAudnexus(
   coverUrl: string | null;
 } | null> {
   try {
-    // Step 1: Search in Audible cache first (fastest)
-    const cached = await prisma.audibleCache.findFirst({
+    // Step 1: Search in Audible cache first (exact title match, then ranked edition candidates)
+    const cacheSelect = {
+      asin: true,
+      title: true,
+      author: true,
+      narrator: true,
+      rating: true,
+      description: true,
+      coverArtUrl: true,
+    } as const;
+
+    const exactCached = await prisma.audibleCache.findFirst({
       where: {
-        OR: [
-          {
-            title: {
-              contains: title,
-              mode: 'insensitive',
-            },
-            author: {
-              contains: author,
-              mode: 'insensitive',
-            },
-          },
-        ],
+        title: {
+          equals: title,
+          mode: 'insensitive',
+        },
+        author: {
+          contains: author,
+          mode: 'insensitive',
+        },
       },
-      select: {
-        asin: true,
-        title: true,
-        author: true,
-        narrator: true,
-        rating: true,
-        description: true,
-        coverArtUrl: true,
-      },
+      select: cacheSelect,
     });
+
+    const requestedNormTitle = normalizeBookTitleForMatching(title);
+    const requesterAskedSecondary = SECONDARY_EDITION_RE.test(title);
+    let cached = exactCached;
+
+    if (!cached) {
+      const candidates = (await prisma.audibleCache.findMany({
+        where: {
+          title: {
+            contains: title,
+            mode: 'insensitive',
+          },
+          author: {
+            contains: author,
+            mode: 'insensitive',
+          },
+        },
+        take: 20,
+        select: cacheSelect,
+      })) ?? [];
+
+      const matchingCandidates = candidates.filter((candidate) => {
+        const candidateNorm = normalizeBookTitleForMatching(candidate.title);
+        return candidateNorm === requestedNormTitle && authorsOverlap(candidate.author, author);
+      });
+
+      if (matchingCandidates.length > 0) {
+        matchingCandidates.sort((a, b) => {
+          const aPenalty = !requesterAskedSecondary && SECONDARY_EDITION_RE.test(a.title) ? 1 : 0;
+          const bPenalty = !requesterAskedSecondary && SECONDARY_EDITION_RE.test(b.title) ? 1 : 0;
+          if (aPenalty !== bPenalty) return aPenalty - bPenalty;
+          return a.title.length - b.title.length;
+        });
+        cached = matchingCandidates[0];
+      }
+    }
 
     if (cached) {
       logger.info(`Found in cache: "${cached.title}" by ${cached.author}`);
@@ -967,34 +1045,73 @@ export async function matchToAudnexus(
 }
 
 /**
- * Check if book is already in user's library
- * Uses the same matching algorithm as homepage (audiobook-matcher.ts)
- * @param userId - User ID
- * @param title - Book title
- * @param author - Book author
- * @param asin - Optional ASIN for exact matching
- * @returns true if book is in library
+ * Check if book is already in user's library:
+ * 1. Exact ASIN / plexGuid match via `findPlexMatch`
+ * 2. Works-table sibling ASIN expansion via `getSiblingAsins`
+ * 3. Normalized title + author match (catches Stage 1 pre-Audnexus checks, ASIN-less
+ *    library items, and unlinked alternate/dramatized editions)
  */
 export async function isInLibrary(
   userId: string,
   title: string,
   author: string,
-  asin?: string
+  asin?: string,
+  options?: { titleAuthorRows?: LibraryTitleAuthorRow[] }
 ): Promise<boolean> {
   try {
-    // Use the centralized matching algorithm from audiobook-matcher.ts
-    // This ensures consistent matching behavior across the application
-    const match = await findPlexMatch({
-      asin: asin || '', // Empty ASIN will skip exact ASIN matching but still do fuzzy matching
-      title,
-      author,
-    });
+    if (asin) {
+      const match = await findPlexMatch({
+        asin,
+        title,
+        author,
+      });
 
-    if (match) {
-      logger.info(`Book "${title}" by ${author} found in library (matched to: "${match.title}")`);
+      if (match) {
+        logger.info(`Book "${title}" by ${author} found in library (matched to: "${match.title}")`);
+        return true;
+      }
+
+      const siblingMap = await getSiblingAsins([asin]).catch(() => new Map<string, string[]>());
+      const siblings = siblingMap.get(asin) ?? [];
+      if (siblings.length > 0) {
+        const siblingMatch = await prisma.plexLibrary.findFirst({
+          where: { asin: { in: siblings } },
+          select: { title: true },
+        });
+        if (siblingMatch) {
+          logger.info(`Book "${title}" by ${author} found in library via sibling ASIN (matched to: "${siblingMatch.title}")`);
+          return true;
+        }
+      }
+    } else {
+      // Preserve direct findPlexMatch call when no ASIN is supplied (also keeps mocked callers working)
+      const match = await findPlexMatch({
+        asin: '',
+        title,
+        author,
+      });
+      if (match) {
+        logger.info(`Book "${title}" by ${author} found in library (matched to: "${match.title}")`);
+        return true;
+      }
     }
 
-    return !!match;
+    const normTitle = normalizeBookTitleForMatching(title);
+    if (!normTitle || normalizeAuthorTokens(author).length === 0) {
+      return false;
+    }
+
+    const libraryRows = options?.titleAuthorRows ?? (await loadLibraryTitleAuthorRows());
+    const titleAuthorMatch = libraryRows.find(
+      (row) => normalizeBookTitleForMatching(row.title) === normTitle && authorsOverlap(row.author, author)
+    );
+
+    if (titleAuthorMatch) {
+      logger.info(`Book "${title}" by ${author} found in library by title/author (matched to: "${titleAuthorMatch.title}")`);
+      return true;
+    }
+
+    return false;
   } catch (error) {
     logger.error(`Error checking library for "${title}"`, { error: error instanceof Error ? error.message : String(error) });
     return false;
@@ -1035,13 +1152,19 @@ export async function isAlreadyRequested(
 export async function isAlreadySwiped(
   userId: string,
   title: string,
-  author: string
+  author: string,
+  asin?: string
 ): Promise<boolean> {
   const swipe = await prisma.bookDateSwipe.findFirst({
     where: {
       userId,
-      bookTitle: title,
-      bookAuthor: author,
+      OR: [
+        {
+          bookTitle: { equals: title, mode: 'insensitive' },
+          bookAuthor: { equals: author, mode: 'insensitive' },
+        },
+        ...(asin ? [{ recommendation: { audnexusAsin: asin } }] : []),
+      ],
     },
   });
 

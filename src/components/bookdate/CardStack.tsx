@@ -5,7 +5,7 @@
 
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { RecommendationCard } from './RecommendationCard';
 
 interface CardStackProps {
@@ -26,13 +26,28 @@ export function CardStack({
   const [isExiting, setIsExiting] = useState(false);
   const [exitDirection, setExitDirection] = useState<'left' | 'right' | 'up' | null>(null);
   const [isAdvancing, setIsAdvancing] = useState(false);
+  const exitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Reset animation states when currentIndex changes externally (e.g., undo)
+  const clearTimers = useCallback(() => {
+    if (exitTimerRef.current) {
+      clearTimeout(exitTimerRef.current);
+      exitTimerRef.current = null;
+    }
+    if (advanceTimerRef.current) {
+      clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+  }, []);
+
+  // Reset animation states and pending timers when currentIndex changes or on unmount
   useEffect(() => {
+    clearTimers();
     setIsExiting(false);
     setExitDirection(null);
     setIsAdvancing(false);
-  }, [currentIndex]);
+    return clearTimers;
+  }, [currentIndex, clearTimers]);
 
   const handleSwipeStart = useCallback(
     (action: 'left' | 'right' | 'up', markedAsKnown?: boolean) => {
@@ -40,6 +55,8 @@ export function CardStack({
       if (isExiting || isAdvancing) {
         return;
       }
+
+      clearTimers();
 
       // Start exit animation
       setIsExiting(true);
@@ -49,7 +66,8 @@ export function CardStack({
       onSwipe(action, markedAsKnown);
 
       // Wait for exit animation to complete (400ms)
-      setTimeout(() => {
+      exitTimerRef.current = setTimeout(() => {
+        exitTimerRef.current = null;
         setIsExiting(false);
         setExitDirection(null);
 
@@ -57,14 +75,15 @@ export function CardStack({
         setIsAdvancing(true);
 
         // Wait for advance animation to complete (350ms)
-        setTimeout(() => {
+        advanceTimerRef.current = setTimeout(() => {
+          advanceTimerRef.current = null;
           setIsAdvancing(false);
           // Notify parent that animations are complete
           onSwipeComplete();
         }, 350);
       }, 400);
     },
-    [isExiting, isAdvancing, onSwipe, onSwipeComplete]
+    [isExiting, isAdvancing, onSwipe, onSwipeComplete, clearTimers]
   );
 
   // Get up to 3 cards to display
@@ -131,7 +150,7 @@ export function CardStack({
 
         return (
           <div
-            key={card.index}
+            key={card.recommendation.id ?? card.index}
             className={`card-stack-item absolute inset-0 ${positionClass} ${animationClass}`}
             style={{
               // Ensure proper stacking even without animation

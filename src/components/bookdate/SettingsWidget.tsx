@@ -5,7 +5,7 @@
 
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { BookPickerModal } from './BookPickerModal';
 
 interface SettingsWidgetProps {
@@ -29,6 +29,7 @@ export function SettingsWidget({ isOpen, onClose, isOnboarding = false, onOnboar
   }>({
     supportsRatings: true, // Default assume Plex
   });
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Load current preferences
   useEffect(() => {
@@ -36,6 +37,12 @@ export function SettingsWidget({ isOpen, onClose, isOnboarding = false, onOnboar
       loadPreferences();
     }
   }, [isOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
 
   const loadPreferences = async () => {
     setLoading(true);
@@ -103,13 +110,17 @@ export function SettingsWidget({ isOpen, onClose, isOnboarding = false, onOnboar
 
       // If this is onboarding, call the completion callback after a short delay
       if (isOnboarding && onOnboardingComplete) {
-        setTimeout(() => {
+        if (timerRef.current) clearTimeout(timerRef.current);
+        timerRef.current = setTimeout(() => {
+          timerRef.current = null;
           onOnboardingComplete();
           onClose();
         }, 500);
       } else {
         // Clear success message after 3 seconds for normal saves
-        setTimeout(() => {
+        if (timerRef.current) clearTimeout(timerRef.current);
+        timerRef.current = setTimeout(() => {
+          timerRef.current = null;
           setSuccessMessage(null);
         }, 3000);
       }
@@ -129,7 +140,7 @@ export function SettingsWidget({ isOpen, onClose, isOnboarding = false, onOnboar
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-black/50 backdrop-blur-sm z-40 transition-opacity"
-        onClick={onClose}
+        onClick={isOnboarding ? undefined : onClose}
       />
 
       {/* Settings Panel */}

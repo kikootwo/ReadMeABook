@@ -178,4 +178,48 @@ describe('BookDate swipe: library and active-request checks', () => {
     expect(payload).toEqual({ success: true, action: 'left', markedAsKnown: false, requestCreated: false, alreadyInLibrary: false });
     expect(prismaMock.request.findFirst).not.toHaveBeenCalled();
   });
+
+  it('creates no request when a sibling ASIN is already in the library', async () => {
+    prismaMock.workAsin.findMany
+      .mockResolvedValueOnce([{ asin: ASIN, workId: 'work-1' }])
+      .mockResolvedValueOnce([
+        { asin: ASIN, workId: 'work-1' },
+        { asin: 'B0SIBLING1', workId: 'work-1' },
+      ]);
+    prismaMock.plexLibrary.findFirst.mockResolvedValueOnce({ plexGuid: 'abs-sib-1', title: 'Owned Book' });
+
+    const { status, payload } = await swipeRight();
+
+    expect(status).toBe(200);
+    expect(payload).toMatchObject({
+      success: true,
+      requestCreated: false,
+      reason: 'alreadyInLibrary',
+      alreadyInLibrary: true,
+    });
+    expect(prismaMock.request.create).not.toHaveBeenCalled();
+  });
+
+  it('creates no request when a sibling ASIN already has a downloaded or available request', async () => {
+    prismaMock.workAsin.findMany
+      .mockResolvedValueOnce([{ asin: ASIN, workId: 'work-1' }])
+      .mockResolvedValueOnce([
+        { asin: ASIN, workId: 'work-1' },
+        { asin: 'B0SIBLING2', workId: 'work-1' },
+      ]);
+    prismaMock.request.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'req-sib', status: 'available' });
+
+    const { status, payload } = await swipeRight();
+
+    expect(status).toBe(200);
+    expect(payload).toMatchObject({
+      success: true,
+      requestCreated: false,
+      reason: 'alreadyRequested',
+      alreadyInLibrary: false,
+    });
+    expect(prismaMock.request.create).not.toHaveBeenCalled();
+  });
 });

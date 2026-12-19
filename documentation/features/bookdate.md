@@ -160,20 +160,17 @@ Personalized audiobook discovery using OpenAI/Claude APIs. Admin configures AI p
      - Claude: answer = all `type:"text"` blocks joined; `thinking`/`redacted_thinking` skipped
      - Claude `stop_reason`: `refusal` → declined (checked before parsing); empty text → no recommendations
      - OpenAI/custom: `message.refusal` or `finish_reason:content_filter` → declined (before parsing); null/empty content → no recommendations; content-part arrays joined
-     - Token limit (Claude `max_tokens`/`model_context_window_exceeded`, OpenAI/custom `finish_reason:length`): reply is still parsed; "cut off" only when the text is empty or the parse fails (complete JSON + padding is accepted)
+     - Token limit (Claude `max_tokens`/`model_context_window_exceeded`, OpenAI/custom `finish_reason:length`, Gemini `MAX_TOKENS`): reply is still parsed; "cut off" only when the text is empty or the parse fails (complete JSON + padding is accepted)
      - Parse: trim → strip ```` ```json ```` / ```` ``` ```` fence → trim → `JSON.parse`; must be an object with a `recommendations` array; items without a non-empty string `title` and `author` are dropped (non-empty list with none usable → wrong-shape error; `[]` stays `[]`)
      - Error messages never contain reply text, refusal text or reasoning; provider reason codes shown only if `/^[a-z_]{1,32}$/i`, else `unknown`
      - Custom provider: `AIResponseError` rethrown as-is; other errors still wrapped as "Custom provider error: …"
-     - Gemini branch unchanged: guards missing text, but still uses a bare `JSON.parse` (SyntaxError text can reach the page; follow-up filed)
+     - Gemini (`extractGeminiText`): prompt/finish safety blocks (`SAFETY`, `RECITATION`, `BLOCKLIST`, `PROHIBITED_CONTENT`, `SPII`) → `declined`; skips `thought: true` parts, joins `text` parts, and parses through `parseRecommendationsJson`
    - Request: 20 recommendations (expect ~10 after filtering)
 
-3. **Post-Processing:**
-   - Match to Audnexus (database cache first, API fallback); with the language filter on and the first result in another language, the API pick needs an explicitly accepted language and title share >= 0.8, else no match ([audible-language-filter.md](../integrations/audible-language-filter.md))
-   - Filter: Already in library (uses centralized audiobook-matcher.ts - same as homepage), already requested, already swiped
-   - Two-stage library filtering:
-     - Stage 1: Fuzzy match with AI-provided title/author (before Audnexus)
-     - Stage 2: ASIN + fuzzy match with Audnexus title/author (after Audnexus lookup)
-   - Matching algorithm: Title normalization, ASIN matching, weighted scoring (title 70% + author 30%), 70% threshold
+3. **Post-Processing (`src/lib/bookdate/recommendations.ts`):**
+   - Match to Audnexus (database cache exact title first, then ranked normalized title/author candidates preferring standard editions over dramatized/split-part editions; API fallback); with the language filter on and the first result in another language, the API pick needs an explicitly accepted language and title share >= 0.8, else no match ([audible-language-filter.md](../integrations/audible-language-filter.md))
+   - Filter: Already in library (`isInLibrary`: exact ASIN via `findPlexMatch`, `work_asins` sibling ASINs via `getSiblingAsins`, and normalized title + primary author match across preloaded `plex_library` rows), already requested, already swiped (case-insensitive title/author or swiped `audnexusAsin`), and intra-batch ASIN deduplication
+   - Right-swipe ownership check (`POST /api/bookdate/swipe`) also checks `work_asins` sibling ASINs for active requests and library items
    - Store top 10 in cache
 
 4. **Response:**

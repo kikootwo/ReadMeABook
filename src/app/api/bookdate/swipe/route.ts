@@ -11,6 +11,7 @@ import { getConfigService } from '@/lib/services/config.service';
 import { RMABLogger } from '@/lib/utils/logger';
 import { shouldSkipAutoSearch } from '@/lib/utils/release-date';
 import { findPlexMatch } from '@/lib/utils/audiobook-matcher';
+import { getSiblingAsins } from '@/lib/services/works.service';
 import { readJsonBody } from '@/lib/utils/request-body';
 
 const logger = RMABLogger.create('API.BookDateSwipe');
@@ -100,6 +101,33 @@ async function handler(req: AuthenticatedRequest) {
           if (libraryMatch) {
             skipReason = 'alreadyInLibrary';
             logger.info(`"${recommendation.title}" is already in the library; no request created`);
+          } else {
+            const siblingMap = await getSiblingAsins([recommendation.audnexusAsin!]).catch(() => new Map<string, string[]>());
+            const siblings = siblingMap.get(recommendation.audnexusAsin!) ?? [];
+            if (siblings.length > 0) {
+              const siblingActiveRequest = await prisma.request.findFirst({
+                where: {
+                  audiobook: { audibleAsin: { in: siblings } },
+                  type: 'audiobook',
+                  status: { in: ['downloaded', 'available'] },
+                  deletedAt: null,
+                },
+                select: { id: true, status: true },
+              });
+              if (siblingActiveRequest) {
+                skipReason = 'alreadyRequested';
+                logger.info(`"${recommendation.title}" already has a ${siblingActiveRequest.status} sibling request; no request created`);
+              } else {
+                const siblingLibraryMatch = await prisma.plexLibrary.findFirst({
+                  where: { asin: { in: siblings } },
+                  select: { plexGuid: true, title: true },
+                });
+                if (siblingLibraryMatch) {
+                  skipReason = 'alreadyInLibrary';
+                  logger.info(`"${recommendation.title}" is already in the library via sibling ASIN; no request created`);
+                }
+              }
+            }
           }
         }
       } catch (error) {
