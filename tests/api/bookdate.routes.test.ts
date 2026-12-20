@@ -364,6 +364,33 @@ describe('BookDate routes', () => {
     expect(payload.libraryScope).toBe('rated');
   });
 
+  it('safely ignores corrupt favoriteBookIds JSON on GET and validates PUT payload types', async () => {
+    prismaMock.user.findUnique.mockResolvedValueOnce({
+      bookDateLibraryScope: 'favorites',
+      bookDateFavoriteBookIds: '{bad-json',
+      bookDateCustomPrompt: null,
+      bookDateOnboardingComplete: true,
+    });
+    configServiceMock.getBackendMode.mockResolvedValueOnce('audiobookshelf');
+
+    const { GET, PUT } = await import('@/app/api/bookdate/preferences/route');
+    const getRes = await GET({} as any);
+    const getPayload = await getRes.json();
+    expect(getPayload.favoriteBookIds).toEqual([]);
+
+    authRequest.json.mockResolvedValueOnce({ libraryScope: 'favorites', favoriteBookIds: 'not-an-array' });
+    const badIds = await PUT({} as any);
+    expect(badIds.status).toBe(400);
+
+    authRequest.json.mockResolvedValueOnce({ libraryScope: 'full', customPrompt: 123 });
+    const badPrompt = await PUT({} as any);
+    expect(badPrompt.status).toBe(400);
+
+    authRequest.json.mockResolvedValueOnce({ libraryScope: 'full', onboardingComplete: 'yes' });
+    const badOnboarding = await PUT({} as any);
+    expect(badOnboarding.status).toBe(400);
+  });
+
   it('returns cached recommendations without calling AI', async () => {
     prismaMock.bookDateRecommendation.findMany.mockResolvedValueOnce([{ id: 'rec-1' }]);
 
@@ -449,6 +476,46 @@ describe('BookDate routes', () => {
     expect(payload.source).toBe('generated');
     expect(prismaMock.bookDateRecommendation.createMany).toHaveBeenCalled();
     expect(payload.recommendations).toHaveLength(1);
+  });
+
+  it('deduplicates duplicate ASINs within a single AI batch', async () => {
+    prismaMock.bookDateConfig.findFirst.mockResolvedValueOnce({
+      isVerified: true,
+      isEnabled: true,
+      provider: 'openai',
+      model: 'gpt',
+      apiKey: 'enc-key',
+      baseUrl: null,
+    });
+    prismaMock.user.findUnique.mockResolvedValueOnce({
+      bookDateLibraryScope: 'full',
+      bookDateCustomPrompt: null,
+    });
+    bookdateHelpersMock.buildAIPrompt.mockResolvedValueOnce('{}');
+    bookdateHelpersMock.callAI.mockResolvedValueOnce({
+      recommendations: [
+        { title: 'Book A', author: 'Author A', reason: 'First' },
+        { title: 'Book A (Unabridged)', author: 'Author A', reason: 'Duplicate' },
+      ],
+    });
+    bookdateHelpersMock.isAlreadySwiped.mockResolvedValue(false);
+    bookdateHelpersMock.isInLibrary.mockResolvedValue(false);
+    bookdateHelpersMock.matchToAudnexus
+      .mockResolvedValueOnce({ asin: 'ASIN-DUP', title: 'Book A', author: 'Author A', narrator: null, rating: null, description: null, coverUrl: null })
+      .mockResolvedValueOnce({ asin: 'ASIN-DUP', title: 'Book A', author: 'Author A', narrator: null, rating: null, description: null, coverUrl: null });
+    bookdateHelpersMock.isAlreadyRequested.mockResolvedValue(false);
+    (prismaMock.bookDateRecommendation as any).createMany = vi.fn().mockResolvedValueOnce({ count: 1 });
+    prismaMock.bookDateRecommendation.findMany.mockResolvedValueOnce([{ id: 'rec-2' }]);
+
+    const { POST } = await import('@/app/api/bookdate/generate/route');
+    const response = await POST({} as any);
+    const payload = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(payload.generatedCount).toBe(1);
+    expect((prismaMock.bookDateRecommendation as any).createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ audnexusAsin: 'ASIN-DUP' })],
+    });
   });
 
   it('returns 500 when AI response is missing recommendations', async () => {
@@ -628,6 +695,46 @@ describe('BookDate routes', () => {
     expect(payload.source).toBe('generated');
     expect(prismaMock.bookDateRecommendation.createMany).toHaveBeenCalled();
     expect(payload.recommendations).toHaveLength(1);
+  });
+
+  it('deduplicates duplicate ASINs within a single AI batch', async () => {
+    prismaMock.bookDateConfig.findFirst.mockResolvedValueOnce({
+      isVerified: true,
+      isEnabled: true,
+      provider: 'openai',
+      model: 'gpt',
+      apiKey: 'enc-key',
+      baseUrl: null,
+    });
+    prismaMock.user.findUnique.mockResolvedValueOnce({
+      bookDateLibraryScope: 'full',
+      bookDateCustomPrompt: null,
+    });
+    bookdateHelpersMock.buildAIPrompt.mockResolvedValueOnce('{}');
+    bookdateHelpersMock.callAI.mockResolvedValueOnce({
+      recommendations: [
+        { title: 'Book A', author: 'Author A', reason: 'First' },
+        { title: 'Book A (Unabridged)', author: 'Author A', reason: 'Duplicate' },
+      ],
+    });
+    bookdateHelpersMock.isAlreadySwiped.mockResolvedValue(false);
+    bookdateHelpersMock.isInLibrary.mockResolvedValue(false);
+    bookdateHelpersMock.matchToAudnexus
+      .mockResolvedValueOnce({ asin: 'ASIN-DUP', title: 'Book A', author: 'Author A', narrator: null, rating: null, description: null, coverUrl: null })
+      .mockResolvedValueOnce({ asin: 'ASIN-DUP', title: 'Book A', author: 'Author A', narrator: null, rating: null, description: null, coverUrl: null });
+    bookdateHelpersMock.isAlreadyRequested.mockResolvedValue(false);
+    (prismaMock.bookDateRecommendation as any).createMany = vi.fn().mockResolvedValueOnce({ count: 1 });
+    prismaMock.bookDateRecommendation.findMany.mockResolvedValueOnce([{ id: 'rec-2' }]);
+
+    const { POST } = await import('@/app/api/bookdate/generate/route');
+    const response = await POST({} as any);
+    const payload = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(payload.generatedCount).toBe(1);
+    expect((prismaMock.bookDateRecommendation as any).createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ audnexusAsin: 'ASIN-DUP' })],
+    });
   });
 
   it('returns 400 when swipe payload is missing fields', async () => {

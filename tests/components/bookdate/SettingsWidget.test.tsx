@@ -202,4 +202,31 @@ describe('SettingsWidget', () => {
     expect(screen.queryByText('Preferences saved successfully!')).toBeNull();
     vi.useRealTimers();
   });
+
+  it('does not close on backdrop click during onboarding', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        libraryScope: 'full',
+        favoriteBookIds: [],
+        customPrompt: '',
+        backendCapabilities: { supportsRatings: true },
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    localStorage.setItem('accessToken', 'token-onboard');
+    const onClose = vi.fn();
+    const { SettingsWidget } = await import('@/components/bookdate/SettingsWidget');
+
+    const { container } = render(
+      <SettingsWidget isOpen={true} onClose={onClose} isOnboarding={true} onOnboardingComplete={vi.fn()} />
+    );
+
+    await screen.findByText('Welcome to BookDate!');
+    const backdrop = container.querySelector('.fixed.inset-0');
+    expect(backdrop).not.toBeNull();
+    fireEvent.click(backdrop!);
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });

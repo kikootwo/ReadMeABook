@@ -167,4 +167,18 @@ describe('RecommendationCard', () => {
     expect(screen.getByText('⭐')).toBeInTheDocument();
     expect(screen.getByText('4.5')).toBeInTheDocument();
   });
+
+  it('closes the confirmation modal on Escape key', async () => {
+    const onSwipe = vi.fn();
+    const { RecommendationCard } = await import('@/components/bookdate/RecommendationCard');
+
+    render(<RecommendationCard recommendation={recommendation} onSwipe={onSwipe} />);
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Request/ })[0]);
+    expect(screen.getByText('Request "Sample Book"?')).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByText('Request "Sample Book"?')).toBeNull();
+    expect(onSwipe).not.toHaveBeenCalled();
+  });
 });

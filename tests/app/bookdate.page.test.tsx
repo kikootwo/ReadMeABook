@@ -363,4 +363,54 @@ describe('BookDatePage', () => {
       expect(screen.queryByRole('button', { name: /Undo/i })).toBeNull();
     });
   });
+
+  it('shows feedback when a right swipe finds the book already in the library', async () => {
+    localStorage.setItem('accessToken', 'token');
+
+    const fetchMock = vi.fn(async (input: RequestInfo) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === '/api/bookdate/preferences') {
+        return makeJsonResponse({ onboardingComplete: true });
+      }
+      if (url === '/api/bookdate/recommendations') {
+        return makeJsonResponse({ recommendations: [{ id: 'rec-1' }, { id: 'rec-2' }] });
+      }
+      if (url === '/api/bookdate/swipe') {
+        return makeJsonResponse({ success: true, alreadyInLibrary: true, reason: 'alreadyInLibrary' });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { default: BookDatePage } = await import('@/app/bookdate/page');
+    render(<BookDatePage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Swipe Right' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(/Already in your library/i);
+  });
+
+  it('allows opening preferences from the empty state', async () => {
+    localStorage.setItem('accessToken', 'token');
+
+    const fetchMock = vi.fn(async (input: RequestInfo) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === '/api/bookdate/preferences') {
+        return makeJsonResponse({ onboardingComplete: true });
+      }
+      if (url === '/api/bookdate/recommendations') {
+        return makeJsonResponse({ recommendations: [] });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { default: BookDatePage } = await import('@/app/bookdate/page');
+    render(<BookDatePage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Preferences' }));
+    expect(screen.getByTestId('settings-widget')).toHaveAttribute('data-open', 'true');
+  });
 });

@@ -51,7 +51,15 @@ async function getPreferences(req: AuthenticatedRequest) {
 
     return NextResponse.json({
       libraryScope: effectiveScope,
-      favoriteBookIds: user.bookDateFavoriteBookIds ? JSON.parse(user.bookDateFavoriteBookIds) : [],
+      favoriteBookIds: (() => {
+        if (!user.bookDateFavoriteBookIds) return [];
+        try {
+          const parsed = JSON.parse(user.bookDateFavoriteBookIds);
+          return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+        } catch {
+          return [];
+        }
+      })(),
       customPrompt: user.bookDateCustomPrompt || '', // Always return empty string for UI
       onboardingComplete: user.bookDateOnboardingComplete || false,
       backendCapabilities: {
@@ -91,6 +99,13 @@ async function updatePreferences(req: AuthenticatedRequest) {
     }
 
     // Validate favorites scope requirements
+    if (favoriteBookIds !== undefined && (!Array.isArray(favoriteBookIds) || !favoriteBookIds.every((id) => typeof id === 'string' && id.trim() !== ''))) {
+      return NextResponse.json(
+        { error: 'favoriteBookIds must be an array of non-empty strings' },
+        { status: 400 }
+      );
+    }
+
     if (libraryScope === 'favorites' && (!favoriteBookIds || favoriteBookIds.length === 0)) {
       return NextResponse.json(
         { error: 'Favorites scope requires at least 1 favorite book selected' },
@@ -118,10 +133,24 @@ async function updatePreferences(req: AuthenticatedRequest) {
       );
     }
 
-    // Validate custom prompt length (only if provided and not empty)
-    if (customPrompt && typeof customPrompt === 'string' && customPrompt.trim() && customPrompt.length > 1000) {
+    // Validate custom prompt type and length
+    if (customPrompt !== undefined && customPrompt !== null && typeof customPrompt !== 'string') {
+      return NextResponse.json(
+        { error: 'Custom prompt must be a string' },
+        { status: 400 }
+      );
+    }
+
+    if (typeof customPrompt === 'string' && customPrompt.trim().length > 1000) {
       return NextResponse.json(
         { error: 'Custom prompt must be 1000 characters or less' },
+        { status: 400 }
+      );
+    }
+
+    if (onboardingComplete !== undefined && typeof onboardingComplete !== 'boolean') {
+      return NextResponse.json(
+        { error: 'onboardingComplete must be a boolean' },
         { status: 400 }
       );
     }

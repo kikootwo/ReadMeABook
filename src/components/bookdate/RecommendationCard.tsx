@@ -5,7 +5,7 @@
 
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { useSwipeable } from 'react-swipeable';
 
@@ -45,6 +45,15 @@ export function RecommendationCard({
       onSwipe('right', true);
     }
   };
+
+  useEffect(() => {
+    if (!showToast) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowToast(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showToast]);
 
   const swipeHandlers = useSwipeable({
     onSwipeStart: () => {
@@ -292,6 +301,7 @@ export function RecommendationCard({
         {stackPosition === 0 && (
           <div className="hidden md:flex justify-center gap-4 p-6 border-t border-gray-200 dark:border-gray-700">
             <button
+              type="button"
               onClick={() => {
                 if (!isAnimating) {
                   setDragOffset({ x: 0, y: 0 });
@@ -305,6 +315,7 @@ export function RecommendationCard({
               ❌ Not Interested
             </button>
             <button
+              type="button"
               onClick={() => {
                 if (!isAnimating) {
                   setDragOffset({ x: 0, y: 0 });
@@ -318,6 +329,7 @@ export function RecommendationCard({
               ⬆️ Dismiss
             </button>
             <button
+              type="button"
               onClick={() => {
                 if (!isAnimating) {
                   setDragOffset({ x: 0, y: 0 });
@@ -336,8 +348,14 @@ export function RecommendationCard({
 
       {/* Confirmation Toast */}
       {showToast && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-gray-800 rounded-lg p-6 max-w-md w-full shadow-2xl">
+        <div
+          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+          onClick={() => handleToastAction('cancel')}
+        >
+          <div
+            className="bg-white dark:bg-gray-800 rounded-lg p-6 max-w-md w-full shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <h3 className="text-xl font-bold mb-4 text-gray-900 dark:text-white">
               Request "{recommendation.title}"?
             </h3>
@@ -346,18 +364,21 @@ export function RecommendationCard({
             </p>
             <div className="flex gap-3">
               <button
+                type="button"
                 onClick={() => handleToastAction('cancel')}
                 className="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
               >
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={() => handleToastAction('known')}
                 className="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
               >
                 Mark as Liked
               </button>
               <button
+                type="button"
                 onClick={() => handleToastAction('request')}
                 className="flex-1 px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium transition-colors"
               >

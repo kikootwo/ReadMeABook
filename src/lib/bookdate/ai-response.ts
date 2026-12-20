@@ -145,6 +145,52 @@ export function extractChatCompletionText(data: unknown, label: 'OpenAI' | 'Cust
   return { text, truncated };
 }
 
+const GEMINI_BLOCK_REASONS = new Set(['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII']);
+
+/**
+ * Gemini `generateContent` response shape: joins non-thought text parts, handles
+ * prompt/finish safety blocks as `declined` and `MAX_TOKENS` as truncated.
+ */
+export function extractGeminiText(data: unknown): AIReply {
+  const body = (data ?? {}) as {
+    promptFeedback?: { blockReason?: unknown } | null;
+    candidates?: unknown;
+  };
+  const blockReason = body.promptFeedback?.blockReason;
+  if (typeof blockReason === 'string' && blockReason !== '') {
+    logger.warn('Gemini prompt blocked', { blockReason: safeReason(blockReason) });
+    throw declined('Gemini');
+  }
+
+  const candidate = Array.isArray(body.candidates) ? body.candidates[0] : undefined;
+  const finishReason = (candidate as { finishReason?: unknown } | undefined)?.finishReason;
+  const parts = (candidate as { content?: { parts?: unknown } } | undefined)?.content?.parts;
+
+  const fail = (error: AIResponseError): never => {
+    logger.warn('Gemini response has no usable text', {
+      finishReason: safeReason(finishReason),
+      hasCandidate: !!candidate,
+    });
+    throw error;
+  };
+
+  if (!candidate) fail(noText('Gemini', undefined));
+  if (typeof finishReason === 'string' && GEMINI_BLOCK_REASONS.has(finishReason)) fail(declined('Gemini'));
+  const truncated = finishReason === 'MAX_TOKENS';
+
+  const text = Array.isArray(parts)
+    ? parts
+        .filter((p): p is { text: string; thought?: unknown } =>
+          !!p && typeof p === 'object' &&
+          (p as { thought?: unknown }).thought !== true &&
+          typeof (p as { text?: unknown }).text === 'string')
+        .map((p) => p.text)
+        .join('')
+    : '';
+  if (text.trim() === '') fail(truncated ? cutOff('Gemini') : noText('Gemini', finishReason));
+  return { text, truncated };
+}
+
 const isUsableItem = (item: unknown): boolean => {
   const rec = item as { title?: unknown; author?: unknown } | null;
   return !!rec && typeof rec === 'object' && !Array.isArray(rec) &&
