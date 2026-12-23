@@ -140,12 +140,15 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      // Fetch runtime from Audnexus if ASIN provided (for size-based scoring/filtering)
+      // Fetch runtime (size scoring/filtering) and subtitle (title matching) from Audnexus if ASIN provided
       let durationMinutes: number | undefined;
+      let subtitle: string | null = null;
       if (asin) {
         const { getAudibleService } = await import('@/lib/integrations/audible.service');
         const audibleService = getAudibleService();
-        const runtime = await audibleService.getRuntime(asin);
+        const details = await audibleService.getRankingDetails(asin);
+        const runtime = details.runtime;
+        subtitle = details.subtitle;
         if (runtime) {
           durationMinutes = runtime;
           logger.info(`Fetched runtime: ${runtime} minutes for ASIN ${asin}`);
@@ -169,7 +172,7 @@ export async function POST(request: NextRequest) {
       // Rank torrents using the ranking algorithm with indexer priorities and flag configs
       // Note: rankTorrents now filters out results < 20 MB internally
       // requireAuthor: false - interactive search, show all results for user decision
-      const rankedResults = rankTorrents(results, { title, author, durationMinutes }, {
+      const rankedResults = rankTorrents(results, { title, subtitle, author, durationMinutes }, {
         indexerPriorities,
         flagConfigs,
         requireAuthor: false,  // Interactive mode - let user decide

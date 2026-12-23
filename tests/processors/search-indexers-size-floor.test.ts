@@ -21,7 +21,7 @@ vi.mock('@/lib/services/config.service', () => ({ getConfigService: () => config
 vi.mock('@/lib/services/job-queue.service', () => ({ getJobQueueService: () => jobQueueMock }));
 vi.mock('@/lib/integrations/prowlarr.service', () => ({ getProwlarrService: () => prowlarrMock }));
 vi.mock('@/lib/integrations/audible.service', () => ({
-  getAudibleService: () => ({ getRuntime: async () => runtime.minutes }),
+  getAudibleService: () => ({ getRankingDetails: async () => ({ runtime: runtime.minutes, subtitle: null }) }),
 }));
 
 const release = (guid: string, title: string, sizeMB: number) => ({

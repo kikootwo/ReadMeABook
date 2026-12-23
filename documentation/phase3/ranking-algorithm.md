@@ -1,7 +1,7 @@
 # Intelligent Ranking Algorithm
 
 **Status:** ✅ Implemented | Comprehensive edge case test coverage
-**Tests:** tests/utils/ranking-algorithm.test.ts, ranking-non-latin.test.ts, ranking-match-gates.test.ts, ranking-oracle-223.test.ts, match-gates.test.ts, match-normalize.test.ts, ranking-size-floor.test.ts, ranking-series-part.test.ts, ranking-size-score.test.ts, ranking-subtitle-split.test.ts, drm-release.test.ts, tests/processors/search-indexers-non-latin.test.ts, search-indexers-size-floor.test.ts, search-indexers-series-part.test.ts, search-indexers-drm.test.ts
+**Tests:** tests/utils/ranking-algorithm.test.ts, ranking-non-latin.test.ts, ranking-match-gates.test.ts, ranking-oracle-223.test.ts, match-gates.test.ts, match-normalize.test.ts, ranking-size-floor.test.ts, ranking-series-part.test.ts, ranking-size-score.test.ts, ranking-subtitle-split.test.ts, ranking-catalog-subtitle.test.ts, drm-release.test.ts, tests/processors/search-indexers-non-latin.test.ts, search-indexers-size-floor.test.ts, search-indexers-series-part.test.ts, search-indexers-drm.test.ts
 **Automatic-search gates (#223):** [match-gates.md](match-gates.md): one-word titles, required numbers, author whole words, volume conflict (title, plus the catalog series part in automatic search, #330)
 
 Evaluates and scores torrents to automatically select best audiobook download.
@@ -94,7 +94,7 @@ Evaluates and scores torrents to automatically select best audiobook download.
   - **Acceptable suffix**: Followed by metadata markers: " by", " [", " -", " (", " {", " :", "," or end of string
     - Also accepts author name in suffix (e.g., "Title AuthorName Year")
 - Complete match → 45 pts
-- `Title: Subtitle` counts as complete only when the subtitle agrees with the request's (G1). For a request split at ` - ` or `. `, a release ` - ` right after the main part counts only when what follows (up to the next marker) is the request's subtitle (G1 rule), an author, or only volume words and numbers (`dashNamesOtherSubtitle`): `Sherlock Holmes - Das Zeichen der Vier` for "Sherlock Holmes - Der Hund der Baskervilles" → fuzzy (40.7). A colon request keeps the plain ` - ` marker; one-word titles and volume conflicts: [match-gates.md](match-gates.md) (G4b, G4c)
+- `Title: Subtitle` counts as complete only when the subtitle agrees with the request's (G1), from its title or the catalog subtitle: `Pox Romana: The Plague That Shook the Roman World` for "Pox Romana" → 60, `Pox Romana: Summary and Study Guide` → fuzzy. For a request split at ` - ` or `. `, a release ` - ` right after the main part counts only when what follows (up to the next marker) is the request's subtitle (G1 rule), an author, or only volume words and numbers (`dashNamesOtherSubtitle`): `Sherlock Holmes - Das Zeichen der Vier` for "Sherlock Holmes - Der Hund der Baskervilles" → fuzzy (40.7). A colon request keeps the plain ` - ` marker; one-word titles and volume conflicts: [match-gates.md](match-gates.md) (G4b, G4c)
 - Unstructured prefix (words without separators) → fuzzy similarity (partial credit)
 - Suffix continues with non-metadata → fuzzy similarity (partial credit)
 - No substring match → fuzzy similarity (best score from full or required title)

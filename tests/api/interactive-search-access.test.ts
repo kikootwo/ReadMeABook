@@ -36,7 +36,7 @@ vi.mock('@/lib/utils/indexer-grouping', () => ({
   getGroupDescription: () => 'Group',
 }));
 vi.mock('@/lib/integrations/audible.service', () => ({
-  getAudibleService: () => ({ getAudiobookDetails: async () => null, getRuntime: async () => null }),
+  getAudibleService: () => ({ getAudiobookDetails: async () => null, getRankingDetails: async () => ({ runtime: null, subtitle: null }) }),
 }));
 vi.mock('@/lib/utils/audiobook-matcher', () => ({ findPlexMatch: async () => null }));
 

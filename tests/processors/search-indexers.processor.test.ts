@@ -31,7 +31,7 @@ vi.mock('@/lib/integrations/prowlarr.service', () => ({
 }));
 
 vi.mock('@/lib/integrations/audible.service', () => ({
-  getAudibleService: () => ({ getRuntime: vi.fn().mockResolvedValue(null) }),
+  getAudibleService: () => ({ getRankingDetails: vi.fn().mockResolvedValue({ runtime: null, subtitle: null }) }),
 }));
 
 describe('processSearchIndexers', () => {

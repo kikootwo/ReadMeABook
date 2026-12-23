@@ -37,6 +37,7 @@ export interface TorrentResult {
 
 export interface AudiobookRequest {
   title: string;
+  subtitle?: string | null;    // Catalog subtitle; only confirms a release's "Title: Subtitle" (G1)
   author: string;
   narrator?: string;
   durationMinutes?: number;
@@ -455,7 +456,7 @@ export class RankingAlgorithm {
     };
 
     const { required: requiredTitle, optional: optionalTitle, dashSplit, subtitle, unbracketed } = separateRequiredOptional();
-    const optionalWords = new Set(extractWords(optionalTitle, stopWords));
+    const optionalWords = new Set(extractWords(`${optionalTitle} ${audiobook.subtitle ?? ''}`, stopWords));
 
     // Extract words from required portion only for coverage check
     // (a required portion with no letters or digits left falls back to the whole title)
