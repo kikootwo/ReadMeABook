@@ -19,7 +19,7 @@ vi.mock('@/lib/services/config.service', () => ({ getConfigService: () => config
 vi.mock('@/lib/services/job-queue.service', () => ({ getJobQueueService: () => jobQueueMock }));
 vi.mock('@/lib/integrations/prowlarr.service', () => ({ getProwlarrService: () => prowlarrMock }));
 vi.mock('@/lib/integrations/audible.service', () => ({
-  getAudibleService: () => ({ getRuntime: async () => 1300 }),
+  getAudibleService: () => ({ getRankingDetails: async () => ({ runtime: 1300, subtitle: null }) }),
 }));
 
 const release = (guid: string, title: string, sizeMB: number, seeders = 20) => ({

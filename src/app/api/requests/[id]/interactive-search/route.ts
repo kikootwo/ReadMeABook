@@ -193,13 +193,16 @@ export async function POST(
         });
       }
 
-      // Fetch runtime from Audnexus if ASIN available (for size-based scoring)
+      // Fetch runtime (size scoring) and subtitle (title matching) from Audnexus if ASIN available
       let durationMinutes: number | undefined;
+      let subtitle: string | null = null;
       if (requestRecord.audiobook.audibleAsin) {
         try {
           const { getAudibleService } = await import('@/lib/integrations/audible.service');
           const audibleService = getAudibleService();
-          const runtime = await audibleService.getRuntime(requestRecord.audiobook.audibleAsin);
+          const details = await audibleService.getRankingDetails(requestRecord.audiobook.audibleAsin);
+          const runtime = details.runtime;
+          subtitle = details.subtitle;
           if (runtime) {
             durationMinutes = runtime;
             logger.info(`Fetched runtime: ${runtime} minutes for ASIN ${requestRecord.audiobook.audibleAsin}`);
@@ -220,6 +223,7 @@ export async function POST(
       // requireAuthor: false - interactive mode, show all results for user decision
       const rankedResults = rankTorrents(results, {
         title: searchTitle,
+        subtitle,
         author: requestRecord.audiobook.author,
         durationMinutes,
       }, {

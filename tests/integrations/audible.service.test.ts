@@ -1655,37 +1655,38 @@ describe('AudibleService', () => {
   });
 
   // -------------------------------------------------------------------------
-  // getRuntime()
+  // getRankingDetails()
   // -------------------------------------------------------------------------
 
-  describe('getRuntime()', () => {
-    it('returns runtime in minutes from Audnexus runtimeLengthMin', async () => {
-      axiosMock.get.mockResolvedValue({ data: { runtimeLengthMin: '480' } });
+  describe('getRankingDetails()', () => {
+    it('returns the runtime in minutes and the subtitle from one Audnexus request', async () => {
+      axiosMock.get.mockResolvedValue({ data: { runtimeLengthMin: '480', subtitle: 'A Subtitle' } });
 
       const service = new AudibleService();
-      const runtime = await service.getRuntime('B000123456');
+      const details = await service.getRankingDetails('B000123456');
 
-      expect(runtime).toBe(480);
+      expect(details).toEqual({ runtime: 480, subtitle: 'A Subtitle' });
+      expect(axiosMock.get).toHaveBeenCalledTimes(1);
     });
 
-    it('returns null when Audnexus returns 404', async () => {
+    it('returns nulls when Audnexus returns 404', async () => {
       axiosMock.get.mockRejectedValue({ response: { status: 404 }, message: 'Not found' });
 
       const service = new AudibleService();
-      const runtime = await service.getRuntime('B000404404');
+      const details = await service.getRankingDetails('B000404404');
 
-      expect(runtime).toBeNull();
+      expect(details).toEqual({ runtime: null, subtitle: null });
     });
 
-    it('returns null when Audnexus errors unexpectedly', async () => {
+    it('returns nulls when Audnexus errors unexpectedly', async () => {
       axiosMock.get.mockRejectedValue({ response: { status: 500 }, message: 'Boom' });
 
       const service = new AudibleService();
       // Suppress retry delays so the test runs instantly.
       const delaySpy = vi.spyOn(service as any, 'delay').mockResolvedValue(undefined);
-      const runtime = await service.getRuntime('B000500500');
+      const details = await service.getRankingDetails('B000500500');
 
-      expect(runtime).toBeNull();
+      expect(details).toEqual({ runtime: null, subtitle: null });
       delaySpy.mockRestore();
     });
   });

@@ -26,7 +26,7 @@ const jobQueueMock = vi.hoisted(() => ({
 }));
 const downloadEbookMock = vi.hoisted(() => vi.fn());
 const audibleServiceMock = vi.hoisted(() => ({
-  getRuntime: vi.fn(),
+  getRankingDetails: vi.fn(),
 }));
 const fsMock = vi.hoisted(() => ({
   access: vi.fn(),
@@ -120,7 +120,7 @@ describe('Request action routes', () => {
     configServiceMock.get.mockResolvedValueOnce(null);
     groupIndexersMock.mockReturnValue({ groups: [{ categories: [3030], indexerIds: [1] }], skippedIndexers: [] });
     prowlarrMock.searchWithVariations.mockResolvedValueOnce([{ title: 'Result', size: 500 * 1024 * 1024 }]);
-    audibleServiceMock.getRuntime.mockResolvedValueOnce(600);
+    audibleServiceMock.getRankingDetails.mockResolvedValueOnce({ runtime: 600, subtitle: null });
     rankTorrentsMock.mockReturnValueOnce([
       { title: 'Result', size: 500 * 1024 * 1024, score: 50, breakdown: { matchScore: 50, formatScore: 0, sizeScore: 12, seederScore: 0, notes: [] }, bonusPoints: 0, bonusModifiers: [], finalScore: 62 },
     ]);
@@ -131,7 +131,7 @@ describe('Request action routes', () => {
 
     expect(payload.success).toBe(true);
     expect(payload.results[0].rank).toBe(1);
-    expect(audibleServiceMock.getRuntime).toHaveBeenCalledWith('B00ASIN123');
+    expect(audibleServiceMock.getRankingDetails).toHaveBeenCalledWith('B00ASIN123');
     expect(rankTorrentsMock).toHaveBeenCalledWith(
       expect.any(Array),
       expect.objectContaining({ title: 'Title', author: 'Author', durationMinutes: 600 }),
@@ -166,7 +166,7 @@ describe('Request action routes', () => {
     const payload = await response.json();
 
     expect(payload.success).toBe(true);
-    expect(audibleServiceMock.getRuntime).not.toHaveBeenCalled();
+    expect(audibleServiceMock.getRankingDetails).not.toHaveBeenCalled();
     expect(rankTorrentsMock).toHaveBeenCalledWith(
       expect.any(Array),
       expect.objectContaining({ title: 'Title', author: 'Author', durationMinutes: undefined }),
@@ -234,7 +234,7 @@ describe('Request action routes', () => {
     configServiceMock.get.mockResolvedValueOnce(null);
     groupIndexersMock.mockReturnValue({ groups: [{ categories: [3030], indexerIds: [1] }], skippedIndexers: [] });
     prowlarrMock.searchWithVariations.mockResolvedValueOnce([{ title: 'Result', size: 100 }]);
-    audibleServiceMock.getRuntime.mockRejectedValueOnce(new Error('Network error'));
+    audibleServiceMock.getRankingDetails.mockRejectedValueOnce(new Error('Network error'));
     rankTorrentsMock.mockReturnValueOnce([
       { title: 'Result', size: 100, score: 50, breakdown: { matchScore: 50, formatScore: 0, sizeScore: 0, seederScore: 0, notes: [] }, bonusPoints: 0, bonusModifiers: [], finalScore: 50 },
     ]);

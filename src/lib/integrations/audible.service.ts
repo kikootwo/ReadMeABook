@@ -817,9 +817,10 @@ export class AudibleService {
     }
   }
 
-  /** Runtime in minutes from Audnexus; null for a value that is not ASIN-shaped (no request made). */
-  async getRuntime(asin: string): Promise<number | null> {
-    if (!ASIN_PATTERN.test(asin)) return null;
+  /** Runtime (minutes) and subtitle from one Audnexus request; nulls for a value that is not ASIN-shaped (no request made). */
+  async getRankingDetails(asin: string): Promise<{ runtime: number | null; subtitle: string | null }> {
+    const none = { runtime: null, subtitle: null };
+    if (!ASIN_PATTERN.test(asin)) return none;
     try {
       const audnexusRegion = AUDIBLE_REGIONS[this.region].audnexusParam;
 
@@ -832,17 +833,16 @@ export class AudibleService {
         },
       );
 
-      const runtimeMin = response.data?.runtimeLengthMin;
-      if (runtimeMin) {
-        return parseInt(runtimeMin);
-      }
-
-      return null;
+      const { runtimeLengthMin, subtitle } = response.data ?? {};
+      return {
+        runtime: runtimeLengthMin ? parseInt(runtimeLengthMin) : null,
+        subtitle: typeof subtitle === 'string' && subtitle ? subtitle : null,
+      };
     } catch (error: any) {
       if (error.response?.status !== 404) {
-        logger.debug(`Runtime fetch failed for ASIN ${asin}: ${error.message}`);
+        logger.debug(`Ranking details fetch failed for ASIN ${asin}: ${error.message}`);
       }
-      return null;
+      return none;
     }
   }
 

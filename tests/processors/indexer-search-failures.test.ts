@@ -22,7 +22,7 @@ vi.mock('@/lib/services/config.service', () => ({ getConfigService: () => config
 vi.mock('@/lib/services/job-queue.service', () => ({ getJobQueueService: () => jobQueueMock }));
 vi.mock('@/lib/integrations/prowlarr.service', () => ({ getProwlarrService: async () => prowlarrMock }));
 vi.mock('@/lib/integrations/audible.service', () => ({
-  getAudibleService: () => ({ getRuntime: vi.fn().mockResolvedValue(null) }),
+  getAudibleService: () => ({ getRankingDetails: vi.fn().mockResolvedValue({ runtime: null, subtitle: null }) }),
 }));
 vi.mock('@/lib/services/ebook-scraper', () => ({ searchByAsin: vi.fn(), searchByTitle: vi.fn(), getSlowDownloadLinks: vi.fn() }));
 

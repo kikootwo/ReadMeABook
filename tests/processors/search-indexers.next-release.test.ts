@@ -18,7 +18,7 @@ vi.mock('@/lib/services/config.service', () => ({ getConfigService: () => config
 vi.mock('@/lib/services/job-queue.service', () => ({ getJobQueueService: () => jobQueueMock }));
 vi.mock('@/lib/integrations/prowlarr.service', () => ({ getProwlarrService: () => prowlarrMock }));
 vi.mock('@/lib/integrations/audible.service', () => ({
-  getAudibleService: () => ({ getRuntime: vi.fn().mockResolvedValue(null) }),
+  getAudibleService: () => ({ getRankingDetails: vi.fn().mockResolvedValue({ runtime: null, subtitle: null }) }),
 }));
 
 const { processSearchIndexers } = await import('@/lib/processors/search-indexers.processor');

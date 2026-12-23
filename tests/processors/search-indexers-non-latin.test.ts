@@ -11,7 +11,7 @@ const prismaMock = createPrismaMock();
 const configMock = vi.hoisted(() => ({ get: vi.fn(), getAudibleRegion: vi.fn().mockResolvedValue('us') }));
 const jobQueueMock = createJobQueueMock();
 const prowlarrMock = vi.hoisted(() => ({ search: vi.fn(), searchWithVariations: vi.fn() }));
-const audibleMock = vi.hoisted(() => ({ getRuntime: vi.fn() }));
+const audibleMock = vi.hoisted(() => ({ getRankingDetails: vi.fn() }));
 
 vi.mock('@/lib/db', () => ({ prisma: prismaMock }));
 vi.mock('@/lib/services/config.service', () => ({ getConfigService: () => configMock }));
@@ -43,7 +43,7 @@ describe('processSearchIndexers with a Cyrillic request', () => {
     prismaMock.request.update.mockResolvedValue({});
     prismaMock.blockedRelease.findMany.mockResolvedValue([]);
     configMock.getAudibleRegion.mockResolvedValue('us');
-    audibleMock.getRuntime.mockResolvedValue(300);
+    audibleMock.getRankingDetails.mockResolvedValue({ runtime: 300, subtitle: null });
     configMock.get.mockImplementation(async (key: string) => {
       if (key === 'prowlarr_indexers') {
         return JSON.stringify([{ id: 1, name: 'Indexer', protocol: 'torrent', priority: 10, categories: [3030] }]);
@@ -99,7 +99,7 @@ describe('processSearchIndexers with a one-word title', () => {
     prismaMock.request.update.mockResolvedValue({});
     prismaMock.blockedRelease.findMany.mockResolvedValue([]);
     configMock.getAudibleRegion.mockResolvedValue('us');
-    audibleMock.getRuntime.mockResolvedValue(300);
+    audibleMock.getRankingDetails.mockResolvedValue({ runtime: 300, subtitle: null });
     configMock.get.mockImplementation(async (key: string) => {
       if (key === 'prowlarr_indexers') {
         return JSON.stringify([{ id: 1, name: 'Indexer', protocol: 'usenet', priority: 10, categories: [3030] }]);

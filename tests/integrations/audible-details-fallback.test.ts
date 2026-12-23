@@ -128,12 +128,12 @@ describe('detail lookups run only for ASIN-shaped values', () => {
     expect(apiClientMock.get).not.toHaveBeenCalled();
   });
 
-  it('a value that is not ASIN-shaped gets no runtime request', async () => {
+  it('a value that is not ASIN-shaped gets no ranking details request', async () => {
     axiosMock.get.mockResolvedValue({ data: { runtimeLengthMin: '480' } });
 
-    const runtime = await new AudibleService().getRuntime('B0SHORT');
+    const details = await new AudibleService().getRankingDetails('B0SHORT');
 
-    expect(runtime).toBeNull();
+    expect(details).toEqual({ runtime: null, subtitle: null });
     expect(axiosMock.get).not.toHaveBeenCalled();
   });
 
