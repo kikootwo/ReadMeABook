@@ -5,6 +5,7 @@
 
 import { compareTwoStrings } from 'string-similarity';
 import { collapseInitials, matchesByInitials } from './author-initials';
+import { isEditionDescription } from './edition-words';
 import {
   foldForMatching, FULLWIDTH_RE, fromFullwidth, hasUnspacedScript, isWordInTitle, KEPT_APOSTROPHE, normalizeForMatching,
 } from './match-normalize';
@@ -121,11 +122,13 @@ export const isPositionWord = (word: string): boolean => VOLUME_WORD_SET.has(wor
 /**
  * True when the release text after the title starts with a colon and that subtitle (up to the next
  * marker) agrees with the request's own subtitle: no number the request lacks, and at least half of
- * its words other than volume words and numbers are in the request subtitle.
+ * its words other than volume words and numbers are in the request subtitle. A subtitle that only
+ * describes the edition ("Special Edition") names no other book, so it agrees with any request.
  */
 export function colonSubtitleAgrees(afterTitle: string, subtitleWords: Set<string>, toWords: (text: string) => string[]): boolean {
-  if (!afterTitle.startsWith(':') || subtitleWords.size === 0) return false;
-  return wordsAgree(toWords(releaseSubtitle(afterTitle.substring(1))), subtitleWords);
+  if (!afterTitle.startsWith(':')) return false;
+  const words = toWords(releaseSubtitle(afterTitle.substring(1)));
+  return isEditionDescription(words) || (subtitleWords.size > 0 && wordsAgree(words, subtitleWords));
 }
 
 /**

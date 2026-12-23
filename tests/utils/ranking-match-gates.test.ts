@@ -298,10 +298,22 @@ describe('automatic search: right books that scored low on main', () => {
   });
 
   it.each([
+    ['Dracula: Special Edition - Bram Stoker 2019', 'Dracula', 'Bram Stoker'],
+    ['Dune: 40th Anniversary Edition by Frank Herbert [M4B]', ...DUNE],
+    ["Mistborn: Collector's Edition (2016) Brandon Sanderson", 'Mistborn', 'Brandon Sanderson'],
+    ['The Martian: Unabridged - Andy Weir [MP3]', ...MARTIAN],
+  ])('a colon subtitle that only describes the edition is a complete title: %s', (release, title, author) => {
+    expect(rank(release, title, author).match).toBe(60);
+  });
+
+  it.each([
     ['Mistborn: The Well of Ascension by Brandon Sanderson [M4B]', 'Mistborn', 'Brandon Sanderson'],
     ['Deep Down: Second Son by Lee Child [ENG / MP3]', 'Deep Down (A Jack Reacher short story)', 'Lee Child'],
     ['Dungeon Crawler Carl: The Gate of the Feral Gods by Matt Dinniman [M4B]', 'Dungeon Crawler Carl: A LitRPG Adventure', 'Matt Dinniman'],
     ['Dune: Book 2', ...DUNE_1],
+    ['Dune: Messiah Special Edition by Frank Herbert [M4B]', ...DUNE],
+    ['Dune: Book 2 Special Edition by Frank Herbert [M4B]', ...DUNE],
+    ['Dune: Abridged Edition by Frank Herbert [M4B]', ...DUNE],
   ])('a colon subtitle that differs from the request earns no complete-title credit: %s', (release, title, author) => {
     expect(rank(release, title, author, { requireAuthor: false }).match).toBeLessThan(45);
   });
