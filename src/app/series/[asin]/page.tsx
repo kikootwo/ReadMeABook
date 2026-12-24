@@ -5,19 +5,21 @@
 
 'use client';
 
-import { use, useCallback, useMemo } from 'react';
+import { use, useCallback, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Header } from '@/components/layout/Header';
 import { AudiobookGrid } from '@/components/audiobooks/AudiobookGrid';
 import { LoadMoreBar } from '@/components/ui/LoadMoreBar';
 import { LanguageHiddenNote } from '@/components/ui/LanguageHiddenNote';
 import { SeriesDetailCard, SeriesDetailSkeleton } from '@/components/series/SeriesDetailCard';
+import { SeriesPackModal } from '@/components/series/SeriesPackModal';
 import { SimilarSeriesRow, SimilarSeriesSkeleton } from '@/components/series/SimilarSeriesRow';
 import { useSeriesDetail } from '@/lib/hooks/useSeries';
 import { Audiobook } from '@/lib/hooks/useAudiobooks';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { SectionToolbar } from '@/components/ui/SectionToolbar';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { useAuth } from '@/contexts/AuthContext';
 
 export default function SeriesDetailPage({
   params,
@@ -30,6 +32,19 @@ export default function SeriesDetailPage({
   const fromSeriesTitle = searchParams.get('from');
   const { series, hasMore, isLoading: seriesLoading, isLoadingMore, loadMore, filterLanguage, hiddenCount } = useSeriesDetail(asin);
   const { cardSize, setCardSize, squareCovers, setSquareCovers, hideAvailable, setHideAvailable } = usePreferences();
+  const { user } = useAuth();
+  const [packModalOpen, setPackModalOpen] = useState(false);
+
+  const missingBookCount = useMemo(() => {
+    if (!series) return 0;
+    return series.books.filter(
+      (b: Audiobook) => !b.isAvailable && !['completed', 'available', 'pending', 'awaiting_approval', 'searching', 'downloading', 'processing', 'downloaded'].includes(b.requestStatus || '')
+    ).length;
+  }, [series]);
+
+  const canDownloadPack =
+    (user?.role === 'admin' || user?.permissions?.interactiveSearch !== false) &&
+    (missingBookCount >= 2 || (missingBookCount >= 1 && hasMore));
 
   const handleBack = useCallback(() => {
     // Use browser back if we came from within the app, otherwise fallback to /series
@@ -92,7 +107,20 @@ export default function SeriesDetailPage({
           {seriesLoading ? (
             <SeriesDetailSkeleton squareCovers={squareCovers} />
           ) : series ? (
-            <SeriesDetailCard series={series} squareCovers={squareCovers} />
+            <>
+              <SeriesDetailCard
+                series={series}
+                squareCovers={squareCovers}
+                canDownloadPack={canDownloadPack}
+                onOpenPackModal={() => setPackModalOpen(true)}
+              />
+              <SeriesPackModal
+                series={series}
+                hasMorePages={hasMore}
+                isOpen={packModalOpen}
+                onClose={() => setPackModalOpen(false)}
+              />
+            </>
           ) : (
             <div className="text-center py-16 space-y-4">
               <svg className="mx-auto h-16 w-16 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">

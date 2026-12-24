@@ -1,0 +1,22 @@
+{
+  "name": "series-pack",
+  "description": "Single series pack torrent containing 3 books (phm, martian, artemis) plus a single-book decoy.",
+  "book": "phm",
+  "indexers": [{ "id": 1, "name": "E2E Torrents", "protocol": "torrent", "priority": 25 }],
+  "releases": [
+    {
+      "id": "pack-full",
+      "title": "Andy Weir Space Trilogy Complete Series Books 1-3 [M4B]",
+      "sizeMB": 1200,
+      "seeders": 45,
+      "fixture": "series-pack"
+    },
+    {
+      "id": "single-decoy",
+      "title": "Andy Weir Space Trilogy Book 1 [M4B]",
+      "sizeMB": 400,
+      "seeders": 12,
+      "fixture": "phm-m4b"
+    }
+  ]
+}

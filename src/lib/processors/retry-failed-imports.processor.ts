@@ -196,13 +196,19 @@ export async function processRetryFailedImports(payload: RetryFailedImportsPaylo
           }
         }
 
+        const storedSelectedFiles = Array.isArray(downloadHistory.selectedFiles)
+          && downloadHistory.selectedFiles.length > 0
+          && downloadHistory.selectedFiles.every((f): f is string => typeof f === 'string')
+          ? downloadHistory.selectedFiles
+          : undefined;
+
         await jobQueue.addOrganizeJob(
           request.id,
           request.audiobook.id,
           downloadPath,
           undefined,
-          undefined,
-          undefined,
+          storedSelectedFiles ? false : undefined,
+          storedSelectedFiles,
           downloadHistory.id,
           { priority: BACKGROUND_IMPORT_PRIORITY } // a user's own import is taken first
         );

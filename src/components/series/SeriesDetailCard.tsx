@@ -18,9 +18,16 @@ const PLACEHOLDER_COVER = '/placeholder_cover.svg';
 interface SeriesDetailCardProps {
   series: SeriesDetail;
   squareCovers?: boolean;
+  canDownloadPack?: boolean;
+  onOpenPackModal?: () => void;
 }
 
-export function SeriesDetailCard({ series, squareCovers = false }: SeriesDetailCardProps) {
+export function SeriesDetailCard({
+  series,
+  squareCovers = false,
+  canDownloadPack = false,
+  onOpenPackModal,
+}: SeriesDetailCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [coverError, setCoverError] = useState(false);
   const hasLongDescription = (series.description?.length || 0) > 300;
@@ -118,6 +125,18 @@ export function SeriesDetailCard({ series, squareCovers = false }: SeriesDetailC
             seriesTitle={series.title}
             coverArtUrl={series.books[0]?.coverArtUrl}
           />
+          {canDownloadPack && onOpenPackModal && (
+            <button
+              type="button"
+              onClick={onOpenPackModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-sm font-medium bg-indigo-600 text-white hover:bg-indigo-700 transition-colors shadow-sm"
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+              Download Series Pack
+            </button>
+          )}
         </div>
 
         {/* Description */}

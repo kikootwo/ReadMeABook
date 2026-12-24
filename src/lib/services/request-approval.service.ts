@@ -20,6 +20,8 @@ import { RMABLogger } from '@/lib/utils/logger';
 import { errorForLog } from '@/lib/utils/zod-validation';
 import { chooseApprovalPick } from './request-approval-selection';
 import { approveAccessRequest } from './request-approval-access';
+import { guardTorrentSelection } from './download-selection-guard';
+import type { TorrentResult } from '@/lib/utils/ranking-algorithm';
 import {
   claimFromApproval,
   claimWasKept,
@@ -84,6 +86,22 @@ async function claimLost(id: string): Promise<ApprovalResult> {
 async function deny(existing: ApprovalRequest, input: ApprovalInput): Promise<ApprovalResult> {
   if (!(await claimFromApproval(existing.id, { status: 'denied' }))) return claimLost(existing.id);
   const request = await readClaimed(existing, { status: 'denied' });
+
+  // If this request belonged to an unapproved SeriesDownload and no other children remain
+  // awaiting_approval, mark the SeriesDownload cancelled.
+  const seriesDownloadId = (existing as { seriesDownloadId?: string | null }).seriesDownloadId;
+  if (seriesDownloadId) {
+    const remaining = await prisma.request.count({
+      where: { seriesDownloadId, deletedAt: null, status: 'awaiting_approval' },
+    });
+    if (remaining === 0) {
+      await prisma.seriesDownload.updateMany({
+        where: { id: seriesDownloadId, status: 'awaiting_approval' },
+        data: { status: 'cancelled' },
+      });
+    }
+  }
+
   logger.info(`Request ${existing.id} denied by admin ${input.adminId}`, {
     requestId: existing.id,
     userId: existing.userId,
@@ -96,6 +114,45 @@ async function deny(existing: ApprovalRequest, input: ApprovalInput): Promise<Ap
 }
 
 async function approve(existing: ApprovalRequest, input: ApprovalInput): Promise<ApprovalResult> {
+  // Series pack atomic approval: approving any awaiting_approval child approves all remaining
+  // awaiting_approval siblings in the pack and starts the single pack download once.
+  const seriesDownloadId = (existing as { seriesDownloadId?: string | null }).seriesDownloadId;
+  if (seriesDownloadId) {
+    const pack = await prisma.seriesDownload.findUnique({
+      where: { id: seriesDownloadId },
+    });
+    if (pack && pack.status === 'awaiting_approval' && pack.selectedTorrent) {
+      const guarded = await guardTorrentSelection(pack.selectedTorrent as unknown as TorrentResult);
+      if (!guarded.ok) {
+        return { ok: false, code: 'pick_rejected', message: guarded.error };
+      }
+
+      const claimedPack = await prisma.seriesDownload.updateMany({
+        where: { id: seriesDownloadId, status: 'awaiting_approval' },
+        data: { status: 'downloading', progress: 0 },
+      });
+      if (claimedPack.count === 0) return claimLost(existing.id);
+
+      await prisma.request.updateMany({
+        where: { seriesDownloadId, deletedAt: null, status: 'awaiting_approval' },
+        data: { status: 'downloading', progress: 0, approvalBypassedBy: null, updatedAt: new Date() },
+      });
+
+      await getJobQueueService().addDownloadSeriesPackJob(seriesDownloadId, guarded.value);
+      const updated = await readClaimed(existing, { status: 'downloading' });
+      await afterApproval(existing, updated, input, 'user');
+      return {
+        ok: true,
+        action: 'approve',
+        status: 'downloading',
+        isEbook: false,
+        pickSource: 'user',
+        droppedPickReason: null,
+        releaseDate: existing.releaseDate,
+        request: updated,
+      };
+    }
+  }
   const fromAccess = existing.accessRequest === true && existing.type === 'audiobook';
   if (fromAccess) {
     const access = await approveAccessRequest(existing, input.adminSelectedTorrent);

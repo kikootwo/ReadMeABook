@@ -27,6 +27,10 @@ const processorsMock = vi.hoisted(() => ({
   processSearchEbook: vi.fn().mockResolvedValue('ok'),
   processStartDirectDownload: vi.fn().mockResolvedValue('ok'),
   processMonitorDirectDownload: vi.fn().mockResolvedValue('ok'),
+  // Series pack processors
+  processDownloadSeriesPack: vi.fn().mockResolvedValue('ok'),
+  processMonitorSeriesPack: vi.fn().mockResolvedValue('ok'),
+  processSplitSeriesPack: vi.fn().mockResolvedValue('ok'),
 }));
 
 const newQueueMock = vi.hoisted(() => () => ({
@@ -137,6 +141,19 @@ vi.mock('@/lib/processors/search-ebook.processor', () => ({
 vi.mock('@/lib/processors/direct-download.processor', () => ({
   processStartDirectDownload: processorsMock.processStartDirectDownload,
   processMonitorDirectDownload: processorsMock.processMonitorDirectDownload,
+}));
+
+// Series pack processors
+vi.mock('@/lib/processors/download-series-pack.processor', () => ({
+  processDownloadSeriesPack: processorsMock.processDownloadSeriesPack,
+}));
+
+vi.mock('@/lib/processors/monitor-series-pack.processor', () => ({
+  processMonitorSeriesPack: processorsMock.processMonitorSeriesPack,
+}));
+
+vi.mock('@/lib/processors/split-series-pack.processor', () => ({
+  processSplitSeriesPack: processorsMock.processSplitSeriesPack,
 }));
 
 vi.mock('@/lib/db', () => ({

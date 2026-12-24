@@ -140,6 +140,24 @@ function genWrong(dir) {
   return ['readme.txt', 'sample.nfo'];
 }
 
+function genSeriesPack(bin, dir, def, books) {
+  const files = [];
+  const bookKeys = def.books || [];
+  for (let i = 0; i < bookKeys.length; i++) {
+    const key = bookKeys[i];
+    const book = books[key];
+    if (!book) throw new Error(`series-pack fixture: unknown book ${key}`);
+    const subFolder = `${String(i + 1).padStart(2, '0')} - ${safeName(book.title)}`;
+    const subDir = path.join(dir, subFolder);
+    fs.mkdirSync(subDir, { recursive: true });
+    const created = genM4bChapters(bin, subDir, { chapters: def.chapters ?? 2, seconds: def.seconds ?? 4 }, book);
+    for (const rel of created) {
+      files.push(path.posix.join(subFolder, rel));
+    }
+  }
+  return files;
+}
+
 export async function generate({ out, manifest, metadata, ffmpeg: bin }) {
   const spec = JSON.parse(fs.readFileSync(manifest, 'utf8'));
   const offline = metadata ? JSON.parse(fs.readFileSync(metadata, 'utf8')) : null;
@@ -159,6 +177,7 @@ export async function generate({ out, manifest, metadata, ffmpeg: bin }) {
     if (def.kind === 'mp3-multi') files = genMp3Multi(bin, dir, def, book);
     else if (def.kind === 'm4b-chapters') files = genM4bChapters(bin, dir, def, book);
     else if (def.kind === 'm4b-cover-chapters') files = genM4bCoverChapters(bin, dir, def, book);
+    else if (def.kind === 'series-pack') files = genSeriesPack(bin, dir, def, books);
     else if (def.kind === 'wrong') files = genWrong(dir);
     else throw new Error(`fixture ${id}: unknown kind ${def.kind}`);
     fixtures[id] = {

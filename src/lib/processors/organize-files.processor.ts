@@ -60,6 +60,27 @@ async function recordDelivered(run: ImportRun, requestId: string, jobId: string 
 }
 
 /**
+ * True when this request belongs to a SeriesDownload that still has other active
+ * sibling requests waiting on the same downloaded pack folder.
+ */
+async function hasPendingSeriesPackSiblings(requestId: string): Promise<boolean> {
+  const row = await prisma.request.findUnique({
+    where: { id: requestId },
+    select: { seriesDownloadId: true },
+  });
+  if (!row?.seriesDownloadId) return false;
+  const siblingCount = await prisma.request.count({
+    where: {
+      seriesDownloadId: row.seriesDownloadId,
+      id: { not: requestId },
+      deletedAt: null,
+      status: { in: ['downloading', 'processing', 'awaiting_import'] },
+    },
+  });
+  return siblingCount > 0;
+}
+
+/**
  * Process organize files job
  * Moves completed downloads to media library in proper directory structure
  * Handles both audiobook and ebook request types with appropriate branching
@@ -393,8 +414,16 @@ export async function processOrganizeFiles(payload: OrganizeFilesPayload, run: I
     // Discord cards show "Downloaded" (bot running only; background, never awaited)
     refreshDiscordRequestCards(requestId);
 
-    // Apply post-import category to torrent client if configured
-    await applyPostImportCategory(requestId, logger);
+    // If this request came from a series pack and sibling books are still waiting/importing,
+    // defer post-import category moves (qBittorrent Auto TMM would relocate the folder!) and
+    // download cleanup until the last sibling finishes.
+    const seriesPackSiblingsPending = await hasPendingSeriesPackSiblings(requestId);
+    if (seriesPackSiblingsPending) {
+      logger.info('Deferring post-import category and download cleanup while series pack siblings finish');
+    } else {
+      // Apply post-import category to torrent client if configured
+      await applyPostImportCategory(requestId, logger);
+    }
 
     logger.info(`Request ${requestId} completed successfully - status: downloaded`, {
       success: true,
@@ -418,16 +447,18 @@ export async function processOrganizeFiles(payload: OrganizeFilesPayload, run: I
     const configService = getConfigService();
 
     // Cleanup downloads if configured (uses IDownloadClient.postProcess for client-specific cleanup)
-    await cleanupDownloadAfterOrganize({
-      requestId,
-      downloadPath,
-      downloadHistoryId,
-      targetPath: result.targetPath,
-      evidence,
-      configService,
-      jobId,
-      logger,
-    });
+    if (!seriesPackSiblingsPending) {
+      await cleanupDownloadAfterOrganize({
+        requestId,
+        downloadPath,
+        downloadHistoryId,
+        targetPath: result.targetPath,
+        evidence,
+        configService,
+        jobId,
+        logger,
+      });
+    }
 
     // Cleanup source files if requested (manual import feature)
     if (cleanupSource) {
