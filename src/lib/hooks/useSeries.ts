@@ -128,6 +128,7 @@ export function useSeriesDetail(asin: string | null) {
   return {
     series,
     hasMore,
+    loadedPages: data?.length ?? 1,
     isLoading: isLoadingInitial || (!!asin && isLoading),
     isLoadingMore,
     loadMore,

@@ -30,7 +30,7 @@ export default function SeriesDetailPage({
   const router = useRouter();
   const searchParams = useSearchParams()!;
   const fromSeriesTitle = searchParams.get('from');
-  const { series, hasMore, isLoading: seriesLoading, isLoadingMore, loadMore, filterLanguage, hiddenCount } = useSeriesDetail(asin);
+  const { series, hasMore, loadedPages, isLoading: seriesLoading, isLoadingMore, loadMore, filterLanguage, hiddenCount } = useSeriesDetail(asin);
   const { cardSize, setCardSize, squareCovers, setSquareCovers, hideAvailable, setHideAvailable } = usePreferences();
   const { user } = useAuth();
   const [packModalOpen, setPackModalOpen] = useState(false);
@@ -117,6 +117,7 @@ export default function SeriesDetailPage({
               <SeriesPackModal
                 series={series}
                 hasMorePages={hasMore}
+                loadedPages={loadedPages}
                 isOpen={packModalOpen}
                 onClose={() => setPackModalOpen(false)}
               />

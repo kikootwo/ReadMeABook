@@ -17,6 +17,7 @@ const MAX_AUTO_LOAD_BOOKS = 50;
 interface SeriesPackModalProps {
   series: SeriesDetail;
   hasMorePages: boolean;
+  loadedPages?: number;
   isOpen: boolean;
   onClose: () => void;
   onSuccess?: (result: { seriesDownloadId: string; status: string; createdRequestIds: string[]; message: string }) => void;
@@ -31,6 +32,7 @@ function parseNumericPart(part?: string | null): number | null {
 export function SeriesPackModal({
   series,
   hasMorePages,
+  loadedPages = 1,
   isOpen,
   onClose,
   onSuccess,
@@ -69,7 +71,7 @@ export function SeriesPackModal({
 
       if (hasMorePages && accumulated.length < MAX_AUTO_LOAD_BOOKS) {
         setLoadingPages(true);
-        let page = Math.max(2, Math.ceil(accumulated.length / 20) + 1);
+        let page = Math.max(2, loadedPages + 1);
         let more = true;
 
         while (!cancelled && more && accumulated.length < MAX_AUTO_LOAD_BOOKS) {
@@ -108,7 +110,7 @@ export function SeriesPackModal({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, series.asin, series.title, series.books, hasMorePages]);
+  }, [isOpen, series.asin, series.title, series.books, hasMorePages, loadedPages]);
 
   const toggleAsin = (asin: string) => {
     setSelectedAsins((prev) => {
@@ -117,6 +119,26 @@ export function SeriesPackModal({
       else next.add(asin);
       return next;
     });
+  };
+
+  const handleSelectAll = () => {
+    const next = new Set<string>();
+    for (const b of books) {
+      if (!isSeriesBookBlocked(b)) next.add(b.asin);
+    }
+    setSelectedAsins(next);
+  };
+
+  const handleSelectNumberedOnly = () => {
+    const next = new Set<string>();
+    for (const b of books) {
+      if (!isSeriesBookBlocked(b) && b.seriesPart) next.add(b.asin);
+    }
+    setSelectedAsins(next);
+  };
+
+  const handleClearSelection = () => {
+    setSelectedAsins(new Set());
   };
 
   const selectedBooksList = useMemo(
@@ -282,6 +304,9 @@ export function SeriesPackModal({
               maxAutoLoad={MAX_AUTO_LOAD_BOOKS}
               fallbackToSingle={fallbackToSingle}
               onToggleAsin={toggleAsin}
+              onSelectAll={handleSelectAll}
+              onSelectNumberedOnly={handleSelectNumberedOnly}
+              onClearSelection={handleClearSelection}
               onFallbackChange={setFallbackToSingle}
             />
           ) : (
@@ -311,7 +336,10 @@ export function SeriesPackModal({
               </button>
             ) : (
               <span className="text-xs text-gray-500 dark:text-gray-400">
-                {selectedBooksList.length} of {books.length} book{books.length !== 1 ? 's' : ''} selected
+                {selectedBooksList.length} of {books.length} title{books.length !== 1 ? 's' : ''} selected
+                {!loadingPages && series.bookCount > books.length && (
+                  <> · Audible&apos;s {series.bookCount} includes duplicate/box-set editions</>
+                )}
               </span>
             )}
 

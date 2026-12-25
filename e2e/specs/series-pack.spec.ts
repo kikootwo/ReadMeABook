@@ -124,7 +124,8 @@ test('series-pack: single pack download splits into 3 books, organizes all, and 
 
   // 6. Delete 1 child request and assert qBittorrent torrent was NOT deleted (shared-torrent hold)
   const firstRequestId = downloadRes.createdRequestIds[0];
-  await rmab.delete(`/api/admin/requests/${firstRequestId}`);
+  const deleteRes = await rmab.raw('DELETE', `/api/admin/requests/${firstRequestId}`);
+  expect(deleteRes.ok).toBe(true);
   const deleteCalls = (await fakeArr.requests()).filter(
     (r) => r.service === 'qbit' && r.path === '/api/v2/torrents/delete'
   );
