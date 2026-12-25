@@ -174,28 +174,30 @@ export function deduplicateAudiobooks(books: AudibleAudiobook[]): AudibleAudiobo
 export function deduplicateAndCollectGroups(books: AudibleAudiobook[]): DeduplicateResult {
   if (books.length <= 1) return { books: [...books], groups: [] };
 
-  // Group by normalized title + narrator
-  const titleNarratorGroups = new Map<string, AudibleAudiobook[]>();
+  // Group by normalized title + narrator, tracking each item's original index
+  // so non-merged sub-groups stay at their own first-seen position.
+  const titleNarratorGroups = new Map<string, Array<{ book: AudibleAudiobook; index: number }>>();
   const insertionOrder: string[] = [];
 
-  for (const book of books) {
+  for (let index = 0; index < books.length; index++) {
+    const book = books[index];
     const key = `${normalizeTitle(book.title)}|||${normalizeNarrator(book.narrator)}`;
     const group = titleNarratorGroups.get(key);
     if (group) {
-      group.push(book);
+      group.push({ book, index });
     } else {
-      titleNarratorGroups.set(key, [book]);
+      titleNarratorGroups.set(key, [{ book, index }]);
       insertionOrder.push(key);
     }
   }
 
-  const result: AudibleAudiobook[] = [];
+  const positionedResults: Array<{ book: AudibleAudiobook; firstIndex: number }> = [];
   const dedupGroups: DedupGroup[] = [];
 
   for (const key of insertionOrder) {
     const group = titleNarratorGroups.get(key)!;
     if (group.length === 1) {
-      result.push(group[0]);
+      positionedResults.push({ book: group[0].book, firstIndex: group[0].index });
       continue;
     }
 
@@ -204,54 +206,56 @@ export function deduplicateAndCollectGroups(books: AudibleAudiobook[]): Deduplic
     // the representative (first member). A book joins the first compatible sub-group.
     // This prevents false dedup of series entries like "Series: Book A" vs "Series: Book B".
     // Known different volumes are checked against every member, not just the first (#599).
-    const subGroups: AudibleAudiobook[][] = [];
+    const subGroups: Array<Array<{ book: AudibleAudiobook; index: number }>> = [];
 
-    for (const book of group) {
+    for (const entry of group) {
       let placed = false;
       for (const sg of subGroups) {
         // Check both duration and subtitle compatibility against the representative
         if (
-          areDurationsCompatible(sg[0].durationMinutes, book.durationMinutes) &&
-          areSubtitlesCompatible(sg[0].title, book.title) &&
-          !sg.some(member => isDifferentVolume(member, book, 'dedup'))
+          areDurationsCompatible(sg[0].book.durationMinutes, entry.book.durationMinutes) &&
+          areSubtitlesCompatible(sg[0].book.title, entry.book.title) &&
+          !sg.some(member => isDifferentVolume(member.book, entry.book, 'dedup'))
         ) {
-          sg.push(book);
+          sg.push(entry);
           placed = true;
           break;
         }
       }
       if (!placed) {
-        subGroups.push([book]);
+        subGroups.push([entry]);
       }
     }
 
     // From each sub-group, pick the best representative and collect group metadata
     for (const sg of subGroups) {
-      let best = sg[0];
+      let best = sg[0].book;
       let bestScore = metadataScore(best);
       for (let i = 1; i < sg.length; i++) {
-        const score = metadataScore(sg[i]);
+        const score = metadataScore(sg[i].book);
         if (score > bestScore) {
-          best = sg[i];
+          best = sg[i].book;
           bestScore = score;
         }
       }
-      result.push(best);
+      positionedResults.push({ book: best, firstIndex: sg[0].index });
 
       // Collect group metadata for works-table persistence (only multi-ASIN groups)
       if (sg.length >= 2) {
+        const sgBooks = sg.map(e => e.book);
         dedupGroups.push({
           canonicalAsin: best.asin,
-          allAsins: sg.map(b => b.asin),
+          allAsins: sgBooks.map(b => b.asin),
           title: best.title,
           author: best.author,
           narrator: best.narrator,
           durationMinutes: best.durationMinutes,
-          persistable: positionsSettled(sg),
+          persistable: positionsSettled(sgBooks),
         });
       }
     }
   }
 
-  return { books: result, groups: dedupGroups };
+  positionedResults.sort((a, b) => a.firstIndex - b.firstIndex);
+  return { books: positionedResults.map(r => r.book), groups: dedupGroups };
 }

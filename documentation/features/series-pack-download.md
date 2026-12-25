@@ -22,7 +22,7 @@ Series Detail Page → POST /api/series/[asin]/search-packs → POST /api/series
   - Persists per-book `selectedFiles` on `DownloadHistory.selected_files` so `retry_failed_imports` never imports the entire pack into one book's folder.
   - Missing books queue individual `search_indexers` when `fallbackToSingle: true`, else `awaiting_search`; ambiguous packs with unmatched folders pause missing books in `awaiting_import`.
 - **Cleanup & category safety:** Fanned-out `organize_files` jobs pass `cleanupSource: false`. `organize-files.processor.ts` defers `applyPostImportCategory` and `cleanupDownloadAfterOrganize` until all sibling requests in the same `SeriesDownload` leave `downloading`/`processing`/`awaiting_import`.
-- **UI:** `SeriesPackModal` on `/series/[asin]` auto-loads remaining pages up to 50 books, pre-checks missing books, and lets users search/pick a pack release.
+- **UI:** `SeriesPackModal` on `/series/[asin]` auto-loads remaining pages up to 50 books, sorts them numerically ascending by `seriesPart` with unnumbered `Extra` titles at the bottom (`sortSeriesBooks` in `src/lib/utils/series-part.ts`), pre-checks missing books, and lets users search/pick a pack release.
 
 ## Database Schema
 - **`series_downloads` (`SeriesDownload`):** `id`, `user_id`, `series_asin`, `series_title`, `author`, `status` (`pending | awaiting_approval | downloading | splitting | completed | partial | failed | cancelled`), `progress`, `selected_torrent`, `all_series_books`, `download_client`, `download_client_id`, `torrent_hash`, `nzb_id`, `download_path`, `added_by_rmab`, `split_summary`, `error_message`, `fallback_to_single`, `created_at`, `updated_at`, `completed_at`.

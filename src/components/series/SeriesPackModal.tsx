@@ -9,6 +9,7 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { SeriesDetail } from '@/lib/hooks/useSeries';
 import { Audiobook } from '@/lib/hooks/useAudiobooks';
 import { authenticatedFetcher, fetchWithAuth } from '@/lib/utils/api';
+import { sortSeriesBooks } from '@/lib/utils/series-part';
 import { isSeriesBookBlocked, SeriesPackBookStep } from './series-pack/SeriesPackBookStep';
 import { RankedSeriesPackResult, SeriesPackSearchStep } from './series-pack/SeriesPackSearchStep';
 
@@ -38,7 +39,7 @@ export function SeriesPackModal({
   onSuccess,
 }: SeriesPackModalProps) {
   const [step, setStep] = useState<'books' | 'search'>('books');
-  const [books, setBooks] = useState<Audiobook[]>(series.books);
+  const [books, setBooks] = useState<Audiobook[]>(() => sortSeriesBooks(series.books));
   const [loadingPages, setLoadingPages] = useState(false);
   const [selectedAsins, setSelectedAsins] = useState<Set<string>>(new Set());
   const [fallbackToSingle, setFallbackToSingle] = useState(true);
@@ -94,15 +95,16 @@ export function SeriesPackModal({
       }
 
       if (cancelled) return;
-      setBooks(accumulated);
+      const sorted = sortSeriesBooks(accumulated);
+      setBooks(sorted);
 
       const initialSelected = new Set<string>();
-      for (const b of accumulated) {
+      for (const b of sorted) {
         if (!isSeriesBookBlocked(b)) initialSelected.add(b.asin);
       }
       setSelectedAsins(initialSelected);
 
-      const author = accumulated.find((b) => b.author)?.author || '';
+      const author = sorted.find((b) => b.author)?.author || '';
       setSearchQuery(author ? `${series.title} ${author}` : series.title);
     };
 
