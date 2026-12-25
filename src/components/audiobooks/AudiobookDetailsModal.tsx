@@ -54,6 +54,8 @@ interface AudiobookDetailsModalProps {
   requestType?: 'audiobook' | 'ebook';
   /** The request behind requestId is marked Explicit (#542): a re-request keeps it, so the box starts checked */
   requestExplicit?: boolean;
+  /** Optional status/failure message from the backing request (shown for awaiting_import) */
+  requestErrorMessage?: string | null;
   hideRequestActions?: boolean;
   hasReportedIssue?: boolean;
   /** Library item the card links to; Report Issue sends it (a card owned through another edition, #639) */
@@ -81,6 +83,10 @@ const getStatusInfo = (isAvailable: boolean, requestStatus: string | null, reque
 
   if (state === 'processing') {
     return { type: 'processing', label: 'Processing', canRequest: false };
+  }
+
+  if (state === 'awaiting_import') {
+    return { type: 'awaiting_import', label: statusLabel('awaiting_import'), canRequest: false };
   }
 
   if (state === 'pending') {
@@ -113,6 +119,7 @@ export function AudiobookDetailsModal({
   requestedByUserId = null,
   requestType = 'audiobook',
   requestExplicit = false,
+  requestErrorMessage = null,
   hideRequestActions = false,
   hasReportedIssue = false,
   plexGuid = null,
@@ -341,7 +348,7 @@ export function AudiobookDetailsModal({
       inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium
       ${status.type === 'available' ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400' : ''}
       ${status.type === 'downloaded' ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400' : ''}
-      ${status.type === 'processing' ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400' : ''}
+      ${status.type === 'processing' || status.type === 'awaiting_import' ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400' : ''}
       ${status.type === 'pending' ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400' : ''}
       ${status.type === 'denied' ? 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400' : ''}
     `}>
@@ -354,6 +361,11 @@ export function AudiobookDetailsModal({
         <svg className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
           <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" />
           <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+        </svg>
+      )}
+      {status.type === 'awaiting_import' && (
+        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
         </svg>
       )}
       {status.label}
@@ -566,6 +578,16 @@ export function AudiobookDetailsModal({
                 </div>
               </div>
 
+              {/* Manual Import Notice */}
+              {status.type === 'awaiting_import' && requestErrorMessage && (
+                <div className="mt-5 flex items-start gap-2.5 p-3.5 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/40 text-sm text-amber-800 dark:text-amber-200">
+                  <svg className="w-5 h-5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                  </svg>
+                  <span>{requestErrorMessage}</span>
+                </div>
+              )}
+
               {/* Genres */}
               {shown.genres && shown.genres.length > 0 && (
                 <div className="mt-6 flex flex-wrap gap-2">
@@ -751,7 +773,7 @@ export function AudiobookDetailsModal({
                     className={`
                       w-full py-3 px-4 rounded-xl font-semibold
                       ${status.type === 'downloaded' ? 'text-green-700 dark:text-green-400 bg-green-100 dark:bg-green-900/30' : ''}
-                      ${status.type === 'processing' ? 'text-amber-700 dark:text-amber-400 bg-amber-100 dark:bg-amber-900/30' : ''}
+                      ${status.type === 'processing' || status.type === 'awaiting_import' ? 'text-amber-700 dark:text-amber-400 bg-amber-100 dark:bg-amber-900/30' : ''}
                       ${status.type === 'pending' ? 'text-blue-700 dark:text-blue-400 bg-blue-100 dark:bg-blue-900/30' : ''}
                       ${status.type === 'denied' ? 'text-red-700 dark:text-red-400 bg-red-100 dark:bg-red-900/30' : ''}
                     `}
@@ -763,6 +785,14 @@ export function AudiobookDetailsModal({
                           <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                         </svg>
                         Processing
+                      </span>
+                    )}
+                    {status.type === 'awaiting_import' && (
+                      <span className="flex items-center justify-center gap-2">
+                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                        </svg>
+                        {status.label}
                       </span>
                     )}
                     {status.type === 'downloaded' && status.label}

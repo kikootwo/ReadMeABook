@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CANCEL_CONFIRM_AUDIOBOOK,
+  CANCEL_CONFIRM_AWAITING_IMPORT,
   CANCEL_CONFIRM_EBOOK,
   CANCEL_CONFIRM_NO_DOWNLOAD,
   bulkCancelConfirmLines,
@@ -14,13 +15,18 @@ import {
 import { CANCELLABLE_STATUSES } from '@/lib/constants/request-statuses';
 
 describe('cancelConfirmText', () => {
-  it.each(CANCELLABLE_STATUSES.filter((s) => s !== 'downloading' && s !== 'awaiting_approval'))(
+  it.each(CANCELLABLE_STATUSES.filter((s) => s !== 'downloading' && s !== 'awaiting_approval' && s !== 'awaiting_import'))(
     '%s (no download yet): the short line, for either type', (status) => {
       expect(cancelConfirmText(status, 'audiobook')).toBe(CANCEL_CONFIRM_NO_DOWNLOAD);
       expect(cancelConfirmText(status, 'ebook')).toBe(CANCEL_CONFIRM_NO_DOWNLOAD);
       expect(CANCEL_CONFIRM_NO_DOWNLOAD).not.toMatch(/download/);
     }
   );
+
+  it('awaiting_import: warns that downloaded files remain on disk until removed manually', () => {
+    expect(cancelConfirmText('awaiting_import', 'audiobook')).toBe(CANCEL_CONFIRM_AWAITING_IMPORT);
+    expect(cancelConfirmText('awaiting_import', 'ebook')).toBe(CANCEL_CONFIRM_AWAITING_IMPORT);
+  });
 
   it('a downloading audiobook: what it fetched is removed unless shared; a finished one may stay to seed', () => {
     expect(cancelConfirmText('downloading', 'audiobook')).toBe(CANCEL_CONFIRM_AUDIOBOOK);

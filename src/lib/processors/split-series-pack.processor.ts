@@ -195,7 +195,7 @@ export async function processSplitSeriesPack(payload: SplitSeriesPackPayload): P
   }
 
   if (scan.singleOmnibusFile) {
-    const msg = `Series pack appears to be a single combined file instead of ${activeRequests.length} separate books; manual import required`;
+    const msg = `Series pack could not be split into ${activeRequests.length} separate books; manual import required`;
     logger.warn(msg);
     const summary: SplitSummary = {
       matched: [],

@@ -34,6 +34,7 @@ const getStatusConfig = (
     case 'available': return { type: 'available', label: 'In Library', color: 'emerald' };
     case 'downloaded': return { type: 'downloaded', label: statusLabel('downloaded'), color: 'emerald' };
     case 'processing': return { type: 'processing', label: 'Processing', color: 'amber' };
+    case 'awaiting_import': return { type: 'awaiting_import', label: statusLabel('awaiting_import'), color: 'amber' };
     case 'pending': return { type: 'pending', label: 'Requested', color: 'blue' };
     case 'denied': return { type: 'denied', label: 'Denied', color: 'red' };
     default: return null;
@@ -165,7 +166,7 @@ export function AudiobookCard({
                       <div className={`
                         w-full py-2.5 px-4 rounded-xl font-semibold text-sm text-center backdrop-blur-md
                         ${status?.type === 'downloaded' ? 'bg-green-500 text-white shadow-lg shadow-green-500/25' : ''}
-                        ${status?.type === 'processing' ? 'bg-amber-500 text-white shadow-lg shadow-amber-500/25' : ''}
+                        ${status?.type === 'processing' || status?.type === 'awaiting_import' ? 'bg-amber-500 text-white shadow-lg shadow-amber-500/25' : ''}
                         ${status?.type === 'pending' ? 'bg-blue-500 text-white shadow-lg shadow-blue-500/25' : ''}
                         ${status?.type === 'denied' ? 'bg-red-500 text-white shadow-lg shadow-red-500/25' : ''}
                       `}>
@@ -176,6 +177,14 @@ export function AudiobookCard({
                               <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                             </svg>
                             Processing
+                          </span>
+                        )}
+                        {status?.type === 'awaiting_import' && (
+                          <span className="flex items-center justify-center gap-2">
+                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                            </svg>
+                            {status.label}
                           </span>
                         )}
                         {status?.type === 'downloaded' && status.label}
