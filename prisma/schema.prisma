@@ -86,6 +86,7 @@ model User {
   watchedAuthors          WatchedAuthor[]
   homeSections            UserHomeSection[]
   ignoredAudiobooks       IgnoredAudiobook[]
+  seriesDownloads         SeriesDownload[]
 
   @@index([plexId])
   @@index([role])
@@ -279,6 +280,9 @@ model Request {
   // Never searched or downloaded; approval makes it available and tags the requester. Left out of reads by default (db.ts).
   accessRequest    Boolean   @default(false) @map("access_request")
 
+  // Series pack download link: nullable FK to SeriesDownload when this request is fulfilled via a pack.
+  seriesDownloadId String?   @map("series_download_id")
+
   // Soft delete support
   deletedAt DateTime? @map("deleted_at")
   deletedBy String?   @map("deleted_by") // Admin user ID
@@ -291,6 +295,7 @@ model Request {
   parentRequest   Request?          @relation("EbookParent", fields: [parentRequestId], references: [id], onDelete: SetNull)
   childRequests   Request[]         @relation("EbookParent")
   blockedReleases BlockedRelease[]
+  seriesDownload  SeriesDownload?   @relation(fields: [seriesDownloadId], references: [id], onDelete: SetNull)
 
   @@index([userId])
   @@index([audiobookId])
@@ -299,7 +304,48 @@ model Request {
   @@index([deletedAt])
   @@index([type])
   @@index([parentRequestId])
+  @@index([seriesDownloadId])
   @@map("requests")
+}
+
+// ============================================================================
+// SERIES DOWNLOADS TABLE
+// Coordinates downloading a multi-book series pack once and splitting it into
+// per-book organize_files jobs for linked child Requests.
+// ============================================================================
+
+model SeriesDownload {
+  id               String    @id @default(uuid())
+  userId           String    @map("user_id")
+  seriesAsin       String    @map("series_asin")
+  seriesTitle      String    @map("series_title")
+  author           String
+  status           String    @default("pending")
+  // pending | awaiting_approval | downloading | splitting | completed | partial | failed | cancelled
+  progress         Int       @default(0)
+  selectedTorrent  Json?     @map("selected_torrent")
+  allSeriesBooks   Json?     @map("all_series_books") // Snapshot of series books for offline/resilient pack splitting
+  downloadClient   String?   @map("download_client")
+  downloadClientId String?   @map("download_client_id")
+  torrentHash      String?   @map("torrent_hash")
+  nzbId            String?   @map("nzb_id")
+  downloadPath     String?   @map("download_path") @db.Text
+  addedByRmab      Boolean?  @map("added_by_rmab")
+  splitSummary     Json?     @map("split_summary")
+  errorMessage     String?   @map("error_message") @db.Text
+  fallbackToSingle Boolean   @default(false) @map("fallback_to_single")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+  completedAt      DateTime? @map("completed_at")
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  requests Request[]
+
+  @@index([userId])
+  @@index([seriesAsin])
+  @@index([status])
+  @@index([torrentHash])
+  @@map("series_downloads")
 }
 
 // ============================================================================
@@ -362,6 +408,9 @@ model DownloadHistory {
   addedByRmab      Boolean?  @map("added_by_rmab")
   downloadError    String?   @map("download_error") @db.Text
   downloadPath     String?   @map("download_path") @db.Text
+  // Relative file paths assigned to this request when split from a multi-book series pack.
+  // Preserved so retry_failed_imports never imports the entire pack into one book's folder.
+  selectedFiles    Json?     @map("selected_files")
   startedAt        DateTime? @map("started_at")
   completedAt      DateTime? @map("completed_at")
   createdAt        DateTime  @default(now()) @map("created_at")

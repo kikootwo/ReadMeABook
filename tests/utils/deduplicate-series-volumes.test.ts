@@ -71,4 +71,23 @@ describe('deduplicateAndCollectGroups: series volumes (#599)', () => {
     expect(groups[0].allAsins).toEqual(['B0RELIST01', 'B0H36S85HC']);
     expect(out.map((b) => b.asin)).toContain('B0H6N477LX');
   });
+
+  it('preserves original index order when a normalized title bucket splits into non-merged sub-groups', () => {
+    const books: AudibleAudiobook[] = [
+      { asin: 'B000000001', title: 'The Final Empire', author: 'Brandon Sanderson', narrator: 'Michael Kramer', durationMinutes: 1479, seriesAsin: SERIES, seriesPart: '1' },
+      { asin: 'B000000002', title: 'Mistborn', author: 'Brandon Sanderson', narrator: 'Michael Kramer', durationMinutes: 1499, seriesAsin: SERIES },
+      { asin: 'B000000003', title: 'The Well of Ascension', author: 'Brandon Sanderson', narrator: 'Michael Kramer', durationMinutes: 1736, seriesAsin: SERIES, seriesPart: '2' },
+      { asin: 'B000000004', title: 'The Hero of Ages', author: 'Brandon Sanderson', narrator: 'Michael Kramer', durationMinutes: 1665, seriesAsin: SERIES, seriesPart: '3' },
+      { asin: 'B000000005', title: 'Mistborn: Secret History', author: 'Brandon Sanderson', narrator: 'Michael Kramer', durationMinutes: 329, seriesAsin: SERIES, seriesPart: '3.5' },
+    ];
+    const { books: out, groups } = deduplicateAndCollectGroups(books);
+    expect(groups).toEqual([]);
+    expect(out.map((b) => b.asin)).toEqual([
+      'B000000001',
+      'B000000002',
+      'B000000003',
+      'B000000004',
+      'B000000005',
+    ]);
+  });
 });

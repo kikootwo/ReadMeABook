@@ -14,6 +14,7 @@ export const CANCELLABLE_STATUSES = [
   'awaiting_search',
   'awaiting_approval',
   'awaiting_release',
+  'awaiting_import',
 ] as const;
 
 /** True for a status in CANCELLABLE_STATUSES. */
@@ -102,9 +103,9 @@ export const LIVE_ALWAYS_STATUSES = ['pending', 'searching', 'downloading', 'pro
 export const LIVE_RECENT_STATUSES = ['downloaded', 'awaiting_import'] as const;
 
 /** How a book card and the book details modal show a book (#298); labels come from StatusBadge. */
-export type BookDisplayState = 'available' | 'downloaded' | 'processing' | 'pending' | 'denied';
+export type BookDisplayState = 'available' | 'downloaded' | 'processing' | 'awaiting_import' | 'pending' | 'denied';
 
-const BOOK_PROCESSING_STATUSES = ['downloading', 'processing', 'awaiting_import'];
+const BOOK_PROCESSING_STATUSES = ['downloading', 'processing'];
 const BOOK_PENDING_STATUSES = ['pending', 'awaiting_search', 'awaiting_release', 'searching', 'awaiting_approval'];
 
 /**
@@ -115,6 +116,7 @@ const BOOK_PENDING_STATUSES = ['pending', 'awaiting_search', 'awaiting_release',
 export function bookDisplayState(isAvailable: boolean, requestStatus: string | null | undefined): BookDisplayState | null {
   if (requestStatus === 'downloaded') return 'downloaded';
   if (isAvailable || requestStatus === 'completed') return 'available';
+  if (requestStatus === 'awaiting_import') return 'awaiting_import';
   if (requestStatus && BOOK_PROCESSING_STATUSES.includes(requestStatus)) return 'processing';
   if (requestStatus && BOOK_PENDING_STATUSES.includes(requestStatus)) return 'pending';
   if (requestStatus === 'denied') return 'denied';

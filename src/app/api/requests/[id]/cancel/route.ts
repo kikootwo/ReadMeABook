@@ -35,6 +35,7 @@ export async function POST(
           status: true,
           audiobookId: true,
           type: true,
+          seriesDownloadId: true,
           audiobook: { select: { title: true, author: true } },
           user: { select: { plexUsername: true } },
         },

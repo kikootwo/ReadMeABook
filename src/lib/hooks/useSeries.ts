@@ -5,7 +5,7 @@
 
 'use client';
 
-import { useRef, useEffect, useCallback } from 'react';
+import { useRef, useEffect, useCallback, useMemo } from 'react';
 import useSWR from 'swr';
 import useSWRInfinite from 'swr/infinite';
 import { authenticatedFetcher, type FetchJSONError } from '@/lib/utils/api';
@@ -83,7 +83,7 @@ function dedupeByAsin<T extends { asin: string }>(items: T[]): T[] {
 export function useSeriesDetail(asin: string | null) {
   const prevAsinRef = useRef<string | null>(null);
 
-  const { data, error, size, setSize, isLoading, isValidating } = useSWRInfinite(
+  const { data, error, size, setSize, isLoading, isValidating, mutate } = useSWRInfinite(
     (pageIndex, prevPageData) => {
       if (!asin) return null;
       if (pageIndex === 0) return `/api/series/${asin}?page=1`;
@@ -106,13 +106,13 @@ export function useSeriesDetail(asin: string | null) {
     }
   }, [asin, setSize]);
 
-  // Merge pages: use first page's metadata, accumulate all books
-  const firstPageSeries = data?.[0]?.series as SeriesDetail | undefined;
-  const allBooks = (data ? dedupeByAsin(data.flatMap(page => page?.series?.books || [])) : []) as Audiobook[];
-
-  const series: SeriesDetail | null = firstPageSeries
-    ? { ...firstPageSeries, books: allBooks }
-    : null;
+  // Merge pages: use first page's metadata, accumulate all books (memoized for referential stability)
+  const series: SeriesDetail | null = useMemo(() => {
+    const firstPageSeries = data?.[0]?.series as SeriesDetail | undefined;
+    if (!firstPageSeries) return null;
+    const allBooks = dedupeByAsin(data!.flatMap(page => page?.series?.books || [])) as Audiobook[];
+    return { ...firstPageSeries, books: allBooks };
+  }, [data]);
 
   const hasMore = !!(data && data.length > 0 && data[data.length - 1]?.hasMore);
   // Set only while the admin language filter is on
@@ -128,9 +128,11 @@ export function useSeriesDetail(asin: string | null) {
   return {
     series,
     hasMore,
+    loadedPages: data?.length ?? 1,
     isLoading: isLoadingInitial || (!!asin && isLoading),
     isLoadingMore,
     loadMore,
+    mutate,
     error,
     filterLanguage,
     hiddenCount,

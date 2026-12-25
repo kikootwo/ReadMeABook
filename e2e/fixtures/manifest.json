@@ -17,6 +17,8 @@
     "phm-mp3-128": { "book": "phm", "kind": "mp3-multi", "tracks": 3, "seconds": 5, "bitrate": "128k", "folder": "{{title}}" },
     "martian-mp3-128": { "book": "martian", "kind": "mp3-multi", "tracks": 3, "seconds": 5, "bitrate": "128k", "folder": "{{title}}" },
     "phm-mp3-128-long": { "book": "phm", "kind": "mp3-multi", "tracks": 3, "seconds": 180, "bitrate": "128k", "sampleRate": 44100, "channels": 2, "folder": "{{title}}" },
+    "series-pack": { "kind": "series-pack", "books": ["phm", "martian", "artemis"], "chapters": 2, "seconds": 4, "folder": "Andy Weir Space Trilogy Books 1-3" },
+    "series-pack-partial": { "kind": "series-pack", "books": ["phm", "martian"], "chapters": 2, "seconds": 4, "folder": "Andy Weir Space Trilogy Books 1-2" },
     "wrong-files": { "kind": "wrong", "folder": "Sample Pack" }
   }
 }

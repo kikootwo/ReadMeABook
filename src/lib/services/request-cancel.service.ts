@@ -15,6 +15,7 @@ import { isCancellableStatus } from '../constants/request-statuses';
 import { CANCEL_STEP_BUDGET_MS, CancelDeadline } from './cancel-deadline';
 import { handleCancelledDownload, newestSelectedRow, type CancelDownloadOutcome } from './cancelled-download';
 import { refreshDiscordRequestCards } from './discord/discord-runtime';
+import { cancelSeriesDownloadIfNoActiveChildren } from './series-download-lifecycle';
 
 const logger = RMABLogger.create('RequestCancel');
 
@@ -24,6 +25,7 @@ export interface CancellableRequest {
   status: string;
   audiobookId: string;
   type: string;
+  seriesDownloadId?: string | null;
   audiobook: { title: string; author: string };
   user: { plexUsername: string | null };
 }
@@ -61,6 +63,7 @@ export const CANCEL_SELECT = {
   status: true,
   audiobookId: true,
   type: true,
+  seriesDownloadId: true,
   audiobook: { select: { title: true, author: true } },
   user: { select: { plexUsername: true } },
 } as const;
@@ -96,6 +99,15 @@ export async function cancelLoadedRequest(record: CancellableRequest, options: C
 
   // Bot running only, in the background: cards and the approval message show the cancel
   refreshDiscordRequestCards(record.id);
+
+  if (record.seriesDownloadId) {
+    await cancelSeriesDownloadIfNoActiveChildren(record.seriesDownloadId).catch((error) => {
+      logger.warn('Failed to reconcile SeriesDownload after request cancel', {
+        seriesDownloadId: record.seriesDownloadId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
+  }
 
   try {
     const { getJobQueueService } = await import('./job-queue.service');

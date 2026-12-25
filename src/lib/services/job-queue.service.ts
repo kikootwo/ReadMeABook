@@ -12,6 +12,7 @@ import { RMABLogger } from '../utils/logger';
 import { processSingleton } from '../utils/process-singleton';
 import { isProcessStopping } from '../utils/process-stopping';
 import { markRequestFailedUnlessStopped } from '../utils/request-stop-guard';
+import { markSeriesDownloadFailed } from './series-download-lifecycle';
 import { markJobQueued } from '../utils/job-queued-error';
 import { createQueueShutdownTarget, JOB_QUEUE_SINGLETON_KEY, JobActivityTracker, QueueShutdownTarget } from './job-activity-tracker';
 import { handleStallLimitFailure } from './job-stall-failure';
@@ -42,7 +43,11 @@ export type JobType =
   // Ebook-specific job types
   | 'search_ebook'
   | 'start_direct_download'
-  | 'monitor_direct_download';
+  | 'monitor_direct_download'
+  // Series pack job types
+  | 'download_series_pack'
+  | 'monitor_series_pack'
+  | 'split_series_pack';
 
 export interface JobPayload {
   jobId?: string; // Database job ID (added automatically by addJob)
@@ -106,6 +111,26 @@ export interface MonitorDownloadPayload extends JobPayload {
   pathWaitCount?: number; // Consecutive polls waiting for content_path to relocate to save_path
   connectionFailureCount?: number; // Consecutive polls where the download client was unreachable
   clientFailures?: number; // Set only for automatic grabs (#332)
+}
+
+export interface DownloadSeriesPackPayload extends JobPayload {
+  seriesDownloadId: string;
+  torrent: TorrentResult;
+}
+
+export interface MonitorSeriesPackPayload extends JobPayload {
+  seriesDownloadId: string;
+  downloadClientId: string;
+  downloadClient: DownloadClientType;
+  lastProgress?: number;
+  stallCount?: number;
+  pathWaitCount?: number;
+  connectionFailureCount?: number;
+}
+
+export interface SplitSeriesPackPayload extends JobPayload {
+  seriesDownloadId: string;
+  downloadPath: string;
 }
 
 export type { OrganizeFilesPayload } from './organize-queue';
@@ -328,6 +353,28 @@ export class JobQueueService {
           });
         }
       }
+
+      // Safety net for series pack jobs: ensure SeriesDownload + active children are marked
+      // failed after all Bull retries exhaust (prevents permanent 409 deadlocks).
+      if (
+        (job.name === 'download_series_pack' || job.name === 'monitor_series_pack' || job.name === 'split_series_pack')
+        && job.data
+      ) {
+        const seriesDownloadId = (job.data as { seriesDownloadId?: string }).seriesDownloadId;
+        if (seriesDownloadId) {
+          logger.error(`${job.name} permanently failed for SeriesDownload ${seriesDownloadId} after ${job.attemptsMade} attempts`);
+          try {
+            await markSeriesDownloadFailed(
+              seriesDownloadId,
+              error.message || `${job.name} failed after multiple retries`
+            );
+          } catch (updateError) {
+            logger.error(`Failed to update SeriesDownload status after ${job.name} failure`, {
+              error: updateError instanceof Error ? updateError.message : String(updateError),
+            });
+          }
+        }
+      }
     });
 
     queue.on('stalled', async (job: BullJob) => {
@@ -465,6 +512,21 @@ export class JobQueueService {
     this.queue.process('monitor_direct_download', 2, async (job: BullJob<MonitorDirectDownloadPayload>) => {
       const { processMonitorDirectDownload } = await import('../processors/direct-download.processor');
       return await processMonitorDirectDownload(job.data);
+    });
+
+    this.queue.process('download_series_pack', 2, async (job: BullJob<DownloadSeriesPackPayload>) => {
+      const { processDownloadSeriesPack } = await import('../processors/download-series-pack.processor');
+      return await processDownloadSeriesPack(job.data);
+    });
+
+    this.queue.process('monitor_series_pack', 2, async (job: BullJob<MonitorSeriesPackPayload>) => {
+      const { processMonitorSeriesPack } = await import('../processors/monitor-series-pack.processor');
+      return await processMonitorSeriesPack(job.data);
+    });
+
+    this.queue.process('split_series_pack', 1, async (job: BullJob<SplitSeriesPackPayload>) => {
+      const { processSplitSeriesPack } = await import('../processors/split-series-pack.processor');
+      return await processSplitSeriesPack(job.data);
     });
   }
 
@@ -744,6 +806,75 @@ export class JobQueueService {
         downloadHistoryId,
       } as OrganizeFilesPayload,
       { priority: opts?.priority ?? DEFAULT_IMPORT_PRIORITY }
+    );
+  }
+
+  /**
+   * Add download series pack job
+   */
+  async addDownloadSeriesPackJob(
+    seriesDownloadId: string,
+    torrent: TorrentResult
+  ): Promise<string> {
+    return await this.addJob(
+      'download_series_pack',
+      {
+        seriesDownloadId,
+        torrent,
+      } as DownloadSeriesPackPayload,
+      {
+        priority: 9,
+      }
+    );
+  }
+
+  /**
+   * Add monitor series pack job
+   */
+  async addMonitorSeriesPackJob(
+    seriesDownloadId: string,
+    downloadClientId: string,
+    downloadClient: DownloadClientType,
+    delaySeconds: number = 10,
+    lastProgress?: number,
+    stallCount?: number,
+    pathWaitCount?: number,
+    connectionFailureCount?: number
+  ): Promise<string> {
+    return await this.addJob(
+      'monitor_series_pack',
+      {
+        seriesDownloadId,
+        downloadClientId,
+        downloadClient,
+        lastProgress,
+        stallCount,
+        pathWaitCount,
+        connectionFailureCount,
+      } as MonitorSeriesPackPayload,
+      {
+        priority: 5,
+        delay: delaySeconds * 1000,
+      }
+    );
+  }
+
+  /**
+   * Add split series pack job
+   */
+  async addSplitSeriesPackJob(
+    seriesDownloadId: string,
+    downloadPath: string
+  ): Promise<string> {
+    return await this.addJob(
+      'split_series_pack',
+      {
+        seriesDownloadId,
+        downloadPath,
+      } as SplitSeriesPackPayload,
+      {
+        priority: 8,
+      }
     );
   }
 
