@@ -16,6 +16,7 @@ import {
   type ImportEvidence,
   rewalkBlocker,
   sourceKey,
+  unverifiedRecords,
   verifiedSourceKeys,
 } from '../utils/import-inventory';
 
@@ -36,13 +37,28 @@ export interface DownloadCleanupParams {
   configService: ConfigurationService;
   jobId: string | undefined;
   logger: RMABLogger;
+  /** True for the last sibling of a completed series pack with no unmatched folders. */
+  packCleanupVerified?: boolean;
 }
 
 /**
  * Reason a whole source (folder or single file) must stay, or null when every
  * imported file is verified and a fresh walk finds nothing new.
  */
-async function sourceRemovalBlocker(sourcePath: string, evidence: ImportEvidence): Promise<string | null> {
+async function sourceRemovalBlocker(
+  sourcePath: string,
+  evidence: ImportEvidence,
+  packCleanupVerified = false
+): Promise<string | null> {
+  if (packCleanupVerified) {
+    if (!evidence.inventory.complete) return 'the source folder could not be fully read';
+    if (evidence.records.length === 0) return 'no imported files were found in the source';
+    const unverified = unverifiedRecords(evidence);
+    if (unverified.length > 0) {
+      return `${unverified.length} of ${evidence.records.length} files not verified in the library`;
+    }
+    return await rewalkBlocker(sourcePath, evidence);
+  }
   return folderRemovalBlocker(evidence) ?? (await rewalkBlocker(sourcePath, evidence));
 }
 
@@ -97,7 +113,17 @@ export async function cleanupDirectDownloadSource(params: DownloadCleanupParams)
  * download path must equal the job's path. Every delete then passes the guard.
  */
 export async function cleanupDownloadAfterOrganize(params: DownloadCleanupParams): Promise<void> {
-  const { requestId, downloadPath, downloadHistoryId, targetPath, evidence, configService, jobId, logger } = params;
+  const {
+    requestId,
+    downloadPath,
+    downloadHistoryId,
+    targetPath,
+    evidence,
+    configService,
+    jobId,
+    logger,
+    packCleanupVerified,
+  } = params;
   try {
     logger.info('Checking if cleanup is needed for this download');
 
@@ -111,7 +137,7 @@ export async function cleanupDownloadAfterOrganize(params: DownloadCleanupParams
 
     // Only remove what verifiably reached the library; otherwise keep the
     // download and leave it in the client's history
-    const blocker = await sourceRemovalBlocker(downloadPath, evidence);
+    const blocker = await sourceRemovalBlocker(downloadPath, evidence, packCleanupVerified);
     if (blocker) {
       logger.warn(`Download cleanup skipped: ${blocker}; download kept`);
       return;

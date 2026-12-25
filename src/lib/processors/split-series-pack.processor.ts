@@ -9,6 +9,7 @@
  */
 
 import path from 'path';
+import { Prisma } from '@/generated/prisma/client';
 import { SplitSeriesPackPayload, getJobQueueService } from '../services/job-queue.service';
 import { prisma } from '../db';
 import { RMABLogger } from '../utils/logger';
@@ -177,7 +178,7 @@ export async function processSplitSeriesPack(payload: SplitSeriesPackPayload): P
     };
     await prisma.seriesDownload.update({
       where: { id: seriesDownloadId },
-      data: { status: 'failed', errorMessage: msg, splitSummary: summary as any },
+      data: { status: 'failed', errorMessage: msg, splitSummary: summary as unknown as Prisma.InputJsonValue },
     });
     await prisma.request.updateMany({
       where: { id: { in: activeRequests.map((r) => r.id) }, deletedAt: null },
@@ -216,7 +217,7 @@ export async function processSplitSeriesPack(payload: SplitSeriesPackPayload): P
     };
     await prisma.seriesDownload.update({
       where: { id: seriesDownloadId },
-      data: { status: 'failed', errorMessage: msg, splitSummary: summary as any },
+      data: { status: 'failed', errorMessage: msg, splitSummary: summary as unknown as Prisma.InputJsonValue },
     });
     await prisma.request.updateMany({
       where: { id: { in: activeRequests.map((r) => r.id) }, deletedAt: null },
@@ -370,7 +371,7 @@ export async function processSplitSeriesPack(payload: SplitSeriesPackPayload): P
     where: { id: seriesDownloadId },
     data: {
       status: finalStatus,
-      splitSummary: splitSummary as any,
+      splitSummary: splitSummary as unknown as Prisma.InputJsonValue,
       errorMessage: finalStatus === 'failed'
         ? 'Could not match any requested books in series pack'
         : null,

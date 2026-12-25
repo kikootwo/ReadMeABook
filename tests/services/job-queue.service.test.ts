@@ -156,6 +156,11 @@ vi.mock('@/lib/processors/split-series-pack.processor', () => ({
   processSplitSeriesPack: processorsMock.processSplitSeriesPack,
 }));
 
+const markSeriesDownloadFailedMock = vi.hoisted(() => vi.fn().mockResolvedValue(true));
+vi.mock('@/lib/services/series-download-lifecycle', () => ({
+  markSeriesDownloadFailed: markSeriesDownloadFailedMock,
+}));
+
 vi.mock('@/lib/db', () => ({
   prisma: prismaMock,
 }));
@@ -962,6 +967,23 @@ describe('JobQueueService', () => {
       expect(prismaMock.job.updateMany).not.toHaveBeenCalled();
       expect(prismaMock.request.updateMany).not.toHaveBeenCalled();
     });
+
+    it.each(['download_series_pack', 'monitor_series_pack', 'split_series_pack'])(
+      'marks SeriesDownload failed when %s exhausts retries',
+      async (jobName) => {
+        markSeriesDownloadFailedMock.mockClear();
+        const { JobQueueService } = await import('@/lib/services/job-queue.service');
+        new JobQueueService();
+        const handlers = Object.fromEntries(queueMock.on.mock.calls.map(([event, handler]) => [event, handler]));
+
+        await handlers.failed(
+          { id: 'bull-sp-1', name: jobName, attemptsMade: 3, data: { seriesDownloadId: 'sd-99' } },
+          new Error('Client unreachable')
+        );
+
+        expect(markSeriesDownloadFailedMock).toHaveBeenCalledWith('sd-99', 'Client unreachable');
+      }
+    );
   });
 
   it('closes the queue and disconnects redis', async () => {

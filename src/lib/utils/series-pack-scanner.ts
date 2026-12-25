@@ -29,6 +29,9 @@ const ARCHIVE_EXTENSIONS = new Set(['.zip', '.rar', '.7z']);
 /** Filenames that look like chapters/tracks/parts of ONE book — never split these. */
 const CHAPTER_LIKE_RE = /^(?:(?:chapter|chap|ch|track|trk|part|pt|disc|disk|cd|section|sec|file|audio)\s*[-_.\s#]*\d+|\d{1,4})(?:\s*[-_.]?\s*\d{1,4})?$/i;
 
+/** Multi-part single book pattern: "The Final Empire Part 1.m4b", "The Final Empire Disc 2.m4b". */
+const MULTI_PART_SINGLE_BOOK_RE = /^(.*?)\s*[-_.\s]*(?:part|pt|disc|disk|cd|track|chap(?:ter)?|ch)\s*#?\s*\d{1,3}$/i;
+
 /** Minimum duration (seconds) for an untagged file to count as a standalone book in a flat folder. */
 const STANDALONE_BOOK_MIN_SECONDS = 30 * 60;
 
@@ -106,6 +109,18 @@ function looksLikeChapterFile(fileName: string): boolean {
   return CHAPTER_LIKE_RE.test(stem);
 }
 
+function looksLikeMultiPartSingleBook(files: string[]): boolean {
+  const prefixes = new Set<string>();
+  for (const file of files) {
+    const cleaned = cleanFileStem(file);
+    const match = cleaned.match(MULTI_PART_SINGLE_BOOK_RE);
+    const prefix = match?.[1]?.trim().toLowerCase();
+    if (!prefix) return false;
+    prefixes.add(prefix);
+  }
+  return prefixes.size === 1;
+}
+
 /**
  * Decide whether a single ungrouped folder of multiple audio files is actually a
  * flat-folder series pack (each file is its own book) rather than chapters of 1 book.
@@ -115,8 +130,6 @@ async function maybeSplitFlatFolderPack(
   readDuration: (filePath: string) => Promise<number | null>
 ): Promise<DiscoveredAudiobook[] | null> {
   if (group.audioFiles.length < 2) return null;
-  // Already grouped by embedded album tags (all files shared one book's album tag)
-  if (group.metadataSource === 'tags' && group.metadata.title) return null;
 
   // Never split if files live in nested disc subfolders (e.g. CD1/01.mp3)
   if (group.audioFiles.some((f) => f.includes('/'))) return null;
@@ -124,6 +137,16 @@ async function maybeSplitFlatFolderPack(
   // Never split if any majority of files look like chapters/tracks ("Chapter 01.mp3", "01.mp3")
   const chapterLikeCount = group.audioFiles.filter(looksLikeChapterFile).length;
   if (chapterLikeCount >= Math.ceil(group.audioFiles.length / 2)) {
+    return null;
+  }
+
+  // Never split a single book split into named parts/discs ("Book Title Part 1.m4b", "Book Title Part 2.m4b")
+  if (looksLikeMultiPartSingleBook(group.audioFiles)) {
+    return null;
+  }
+
+  // Require distinct cleaned stems (guards against identically-named files)
+  if (new Set(group.audioFiles.map(cleanFileStem)).size < 2) {
     return null;
   }
 

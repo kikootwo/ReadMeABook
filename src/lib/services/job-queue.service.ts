@@ -12,6 +12,7 @@ import { RMABLogger } from '../utils/logger';
 import { processSingleton } from '../utils/process-singleton';
 import { isProcessStopping } from '../utils/process-stopping';
 import { markRequestFailedUnlessStopped } from '../utils/request-stop-guard';
+import { markSeriesDownloadFailed } from './series-download-lifecycle';
 import { markJobQueued } from '../utils/job-queued-error';
 import { createQueueShutdownTarget, JOB_QUEUE_SINGLETON_KEY, JobActivityTracker, QueueShutdownTarget } from './job-activity-tracker';
 import { handleStallLimitFailure } from './job-stall-failure';
@@ -350,6 +351,28 @@ export class JobQueueService {
           logger.error('Failed to update request status after download_torrent failure', {
             error: updateError instanceof Error ? updateError.message : String(updateError),
           });
+        }
+      }
+
+      // Safety net for series pack jobs: ensure SeriesDownload + active children are marked
+      // failed after all Bull retries exhaust (prevents permanent 409 deadlocks).
+      if (
+        (job.name === 'download_series_pack' || job.name === 'monitor_series_pack' || job.name === 'split_series_pack')
+        && job.data
+      ) {
+        const seriesDownloadId = (job.data as { seriesDownloadId?: string }).seriesDownloadId;
+        if (seriesDownloadId) {
+          logger.error(`${job.name} permanently failed for SeriesDownload ${seriesDownloadId} after ${job.attemptsMade} attempts`);
+          try {
+            await markSeriesDownloadFailed(
+              seriesDownloadId,
+              error.message || `${job.name} failed after multiple retries`
+            );
+          } catch (updateError) {
+            logger.error(`Failed to update SeriesDownload status after ${job.name} failure`, {
+              error: updateError instanceof Error ? updateError.message : String(updateError),
+            });
+          }
         }
       }
     });

@@ -122,4 +122,57 @@ describe('series-pack-scanner', () => {
     expect(res.archiveFiles).toEqual(['Book1.zip', 'Book2.rar']);
     expect(res.groups).toHaveLength(0);
   });
+
+  it('splits a flat folder of standalone M4B books even when they share a series Album tag', async () => {
+    const files = [
+      '01 - The Final Empire.m4b',
+      '02 - The Well of Ascension.m4b',
+      '03 - The Hero of Ages.m4b',
+    ];
+    for (const f of files) {
+      await fs.writeFile(path.join(tmpDir, f), 'fake-audio');
+    }
+
+    const res = await scanSeriesPack(tmpDir, {
+      expectedBookCount: 3,
+      discoverFn: async () => [
+        makeGroup({
+          folderPath: tmpDir,
+          audioFiles: files,
+          audioFileCount: 3,
+          metadataSource: 'tags',
+          metadata: { title: 'The Mistborn Saga', author: 'Brandon Sanderson' },
+        }),
+      ],
+      readDuration: async () => 72000,
+    });
+
+    expect(res.groups).toHaveLength(3);
+    expect(res.groups.map((g) => g.audioFiles)).toEqual([[files[0]], [files[1]], [files[2]]]);
+    expect(res.singleOmnibusFile).toBe(false);
+  });
+
+  it('does NOT split a single book divided into named Part/Disc M4B files', async () => {
+    const files = ['The Final Empire Part 1.m4b', 'The Final Empire Part 2.m4b'];
+    for (const f of files) {
+      await fs.writeFile(path.join(tmpDir, f), 'fake-audio');
+    }
+
+    const res = await scanSeriesPack(tmpDir, {
+      expectedBookCount: 2,
+      discoverFn: async () => [
+        makeGroup({
+          folderPath: tmpDir,
+          audioFiles: files,
+          audioFileCount: 2,
+          metadataSource: 'tags',
+          metadata: { title: 'The Final Empire' },
+        }),
+      ],
+      readDuration: async () => 36000,
+    });
+
+    expect(res.groups).toHaveLength(1);
+    expect(res.singleOmnibusFile).toBe(true);
+  });
 });

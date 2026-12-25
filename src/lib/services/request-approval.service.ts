@@ -21,6 +21,8 @@ import { errorForLog } from '@/lib/utils/zod-validation';
 import { chooseApprovalPick } from './request-approval-selection';
 import { approveAccessRequest } from './request-approval-access';
 import { guardTorrentSelection } from './download-selection-guard';
+import { cancelSeriesDownloadIfNoActiveChildren } from './series-download-lifecycle';
+import { jobWasQueued } from '@/lib/utils/job-queued-error';
 import type { TorrentResult } from '@/lib/utils/ranking-algorithm';
 import {
   claimFromApproval,
@@ -87,19 +89,11 @@ async function deny(existing: ApprovalRequest, input: ApprovalInput): Promise<Ap
   if (!(await claimFromApproval(existing.id, { status: 'denied' }))) return claimLost(existing.id);
   const request = await readClaimed(existing, { status: 'denied' });
 
-  // If this request belonged to an unapproved SeriesDownload and no other children remain
-  // awaiting_approval, mark the SeriesDownload cancelled.
+  // If this request belonged to an unapproved SeriesDownload and no other active children remain,
+  // mark the SeriesDownload cancelled.
   const seriesDownloadId = (existing as { seriesDownloadId?: string | null }).seriesDownloadId;
   if (seriesDownloadId) {
-    const remaining = await prisma.request.count({
-      where: { seriesDownloadId, deletedAt: null, status: 'awaiting_approval' },
-    });
-    if (remaining === 0) {
-      await prisma.seriesDownload.updateMany({
-        where: { id: seriesDownloadId, status: 'awaiting_approval' },
-        data: { status: 'cancelled' },
-      });
-    }
+    await cancelSeriesDownloadIfNoActiveChildren(seriesDownloadId);
   }
 
   logger.info(`Request ${existing.id} denied by admin ${input.adminId}`, {
@@ -127,6 +121,13 @@ async function approve(existing: ApprovalRequest, input: ApprovalInput): Promise
         return { ok: false, code: 'pick_rejected', message: guarded.error };
       }
 
+      const awaitingChildren = await prisma.request.findMany({
+        where: { seriesDownloadId, deletedAt: null, status: 'awaiting_approval' },
+        select: { id: true },
+      });
+      const claimedIds = awaitingChildren.map((r) => r.id);
+      const siblingIds = claimedIds.filter((id) => id !== existing.id);
+
       const claimedPack = await prisma.seriesDownload.updateMany({
         where: { id: seriesDownloadId, status: 'awaiting_approval' },
         data: { status: 'downloading', progress: 0 },
@@ -134,13 +135,31 @@ async function approve(existing: ApprovalRequest, input: ApprovalInput): Promise
       if (claimedPack.count === 0) return claimLost(existing.id);
 
       await prisma.request.updateMany({
-        where: { seriesDownloadId, deletedAt: null, status: 'awaiting_approval' },
+        where: { id: { in: claimedIds }, deletedAt: null, status: 'awaiting_approval' },
         data: { status: 'downloading', progress: 0, approvalBypassedBy: null, updatedAt: new Date() },
       });
 
-      await getJobQueueService().addDownloadSeriesPackJob(seriesDownloadId, guarded.value);
+      try {
+        await getJobQueueService().addDownloadSeriesPackJob(seriesDownloadId, guarded.value);
+      } catch (err) {
+        if (!jobWasQueued(err)) {
+          await prisma.seriesDownload.updateMany({
+            where: { id: seriesDownloadId, status: 'downloading' },
+            data: { status: 'awaiting_approval', progress: 0 },
+          }).catch(() => {});
+          await prisma.request.updateMany({
+            where: { id: { in: claimedIds }, deletedAt: null, status: 'downloading' },
+            data: { status: 'awaiting_approval', progress: 0, updatedAt: new Date() },
+          }).catch(() => {});
+        }
+        throw err;
+      }
+
       const updated = await readClaimed(existing, { status: 'downloading' });
       await afterApproval(existing, updated, input, 'user');
+      for (const siblingId of siblingIds) {
+        syncDiscordApprovalDecision(siblingId, 'approved');
+      }
       return {
         ok: true,
         action: 'approve',

@@ -13,6 +13,7 @@ import { LoadMoreBar } from '@/components/ui/LoadMoreBar';
 import { LanguageHiddenNote } from '@/components/ui/LanguageHiddenNote';
 import { SeriesDetailCard, SeriesDetailSkeleton } from '@/components/series/SeriesDetailCard';
 import { SeriesPackModal } from '@/components/series/SeriesPackModal';
+import { isSeriesBookBlocked } from '@/components/series/series-pack/SeriesPackBookStep';
 import { SimilarSeriesRow, SimilarSeriesSkeleton } from '@/components/series/SimilarSeriesRow';
 import { useSeriesDetail } from '@/lib/hooks/useSeries';
 import { Audiobook } from '@/lib/hooks/useAudiobooks';
@@ -30,16 +31,14 @@ export default function SeriesDetailPage({
   const router = useRouter();
   const searchParams = useSearchParams()!;
   const fromSeriesTitle = searchParams.get('from');
-  const { series, hasMore, loadedPages, isLoading: seriesLoading, isLoadingMore, loadMore, filterLanguage, hiddenCount } = useSeriesDetail(asin);
+  const { series, hasMore, loadedPages, isLoading: seriesLoading, isLoadingMore, loadMore, mutate, filterLanguage, hiddenCount } = useSeriesDetail(asin);
   const { cardSize, setCardSize, squareCovers, setSquareCovers, hideAvailable, setHideAvailable } = usePreferences();
   const { user } = useAuth();
   const [packModalOpen, setPackModalOpen] = useState(false);
 
   const missingBookCount = useMemo(() => {
     if (!series) return 0;
-    return series.books.filter(
-      (b: Audiobook) => !b.isAvailable && !['completed', 'available', 'pending', 'awaiting_approval', 'searching', 'downloading', 'processing', 'downloaded'].includes(b.requestStatus || '')
-    ).length;
+    return series.books.filter((b: Audiobook) => !isSeriesBookBlocked(b)).length;
   }, [series]);
 
   const canDownloadPack =
@@ -120,6 +119,9 @@ export default function SeriesDetailPage({
                 loadedPages={loadedPages}
                 isOpen={packModalOpen}
                 onClose={() => setPackModalOpen(false)}
+                onSuccess={() => {
+                  void mutate();
+                }}
               />
             </>
           ) : (

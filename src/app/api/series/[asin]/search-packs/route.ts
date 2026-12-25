@@ -12,7 +12,14 @@ import { z } from 'zod';
 import { requireAuth, AuthenticatedRequest } from '@/lib/middleware/auth';
 import { denyWithoutInteractiveSearchAccess } from '@/lib/middleware/interactive-search-access';
 import { getProwlarrService } from '@/lib/integrations/prowlarr.service';
-import { groupIndexersByCategories } from '@/lib/utils/indexer-grouping';
+import { groupIndexersByCategories, getGroupDescription } from '@/lib/utils/indexer-grouping';
+import {
+  addGroupSearch,
+  logSearchSummary,
+  newSearchStats,
+  recordFailure,
+  searchFailureSummary,
+} from '@/lib/utils/indexer-search-failures';
 import { rankSeriesPacks } from '@/lib/utils/series-pack-ranking';
 import { stripProwlarrKeyFromResults } from '@/lib/services/download-selection-guard';
 import { readJsonBody } from '@/lib/utils/request-body';
@@ -48,7 +55,15 @@ export async function POST(
       const accessDenied = await denyWithoutInteractiveSearchAccess(req.user.id);
       if (accessDenied) return accessDenied;
 
-      const { asin: seriesAsin } = await context.params;
+      const { asin: rawSeriesAsin } = await context.params;
+      if (!rawSeriesAsin || !/^[A-Z0-9]{10}$/i.test(rawSeriesAsin)) {
+        return NextResponse.json(
+          { error: 'ValidationError', message: 'Valid series ASIN is required' },
+          { status: 400 }
+        );
+      }
+      const seriesAsin = rawSeriesAsin.toUpperCase();
+
       const bodyResult = await readJsonBody(req);
       if (!bodyResult.ok) return bodyResult.response;
 
@@ -124,14 +139,17 @@ export async function POST(
       const prowlarr = await getProwlarrService();
       const seen = new Set<string>();
       const allResults: TorrentResult[] = [];
+      const searchStats = newSearchStats();
 
       for (const group of groups) {
+        const groupStats = newSearchStats();
         for (const query of queries) {
           try {
             const results = await prowlarr.search(query, {
               categories: group.categories,
               indexerIds: group.indexerIds,
             });
+            groupStats.queriesSent++;
             for (const item of results) {
               const key = `${item.indexerId ?? item.indexer}|${item.guid || item.downloadUrl || item.title}`;
               if (!seen.has(key)) {
@@ -140,10 +158,13 @@ export async function POST(
               }
             }
           } catch (error) {
-            logger.warn(`Series pack query "${query}" failed: ${errorForLog(error)}`);
+            recordFailure(groupStats, query, error);
           }
         }
+        addGroupSearch(searchStats, groupStats, getGroupDescription(group), logger);
       }
+      logSearchSummary(logger, searchStats);
+      const searchFailures = searchFailureSummary(searchStats);
 
       const ranked = rankSeriesPacks(
         allResults,
@@ -167,6 +188,7 @@ export async function POST(
         queries,
         totalFound: allResults.length,
         results: safeResults,
+        ...(searchFailures && { searchFailures }),
       });
     } catch (error) {
       logger.error(`Series pack search failed: ${errorForLog(error)}`);

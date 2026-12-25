@@ -10,13 +10,16 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { Prisma } from '@/generated/prisma/client';
 import { requireAuth, AuthenticatedRequest } from '@/lib/middleware/auth';
 import { denyWithoutInteractiveSearchAccess } from '@/lib/middleware/interactive-search-access';
 import { prisma } from '@/lib/db';
 import { getJobQueueService } from '@/lib/services/job-queue.service';
 import { guardTorrentSelection } from '@/lib/services/download-selection-guard';
+import { markSeriesDownloadFailed } from '@/lib/services/series-download-lifecycle';
 import { getImportBlocks } from '@/lib/utils/bulk-import-checks';
 import { isLibraryCoverSource, sanitizeCoverArtUrl } from '@/lib/utils/cover-art-url';
+import { jobWasQueued } from '@/lib/utils/job-queued-error';
 import { resolveAutoApprove } from '@/lib/utils/permissions';
 import { readJsonBody } from '@/lib/utils/request-body';
 import { boundedArray, errorForLog, zodIssueDetails } from '@/lib/utils/zod-validation';
@@ -102,7 +105,15 @@ export async function POST(
       const accessDenied = await denyWithoutInteractiveSearchAccess(req.user.id);
       if (accessDenied) return accessDenied;
 
-      const { asin: seriesAsin } = await context.params;
+      const { asin: rawSeriesAsin } = await context.params;
+      if (!rawSeriesAsin || !/^[A-Z0-9]{10}$/i.test(rawSeriesAsin)) {
+        return NextResponse.json(
+          { error: 'ValidationError', message: 'Valid series ASIN is required' },
+          { status: 400 }
+        );
+      }
+      const seriesAsin = rawSeriesAsin.toUpperCase();
+
       const bodyResult = await readJsonBody(req);
       if (!bodyResult.ok) return bodyResult.response;
 
@@ -129,31 +140,11 @@ export async function POST(
         );
       }
 
-      // Guard against concurrent / duplicate active pack downloads for this series
-      const existingActivePack = await prisma.seriesDownload.findFirst({
-        where: {
-          seriesAsin,
-          status: { in: ACTIVE_PACK_STATUSES },
-        },
-        select: { id: true, status: true },
-      });
-
-      if (existingActivePack) {
-        return NextResponse.json(
-          {
-            error: 'Conflict',
-            message: 'A series pack download is already active for this series.',
-            seriesDownloadId: existingActivePack.id,
-          },
-          { status: 409 }
-        );
-      }
-
-      // Deduplicate selectedBooks by ASIN and filter out books already in library or actively requested
+      // Deduplicate selectedBooks by ASIN (normalized uppercase) and filter out books already in library or actively requested
       const uniqueSelected = new Map<string, z.infer<typeof SelectedBookSchema>>();
       for (const b of selectedBooks) {
         const key = b.asin.toUpperCase();
-        if (!uniqueSelected.has(key)) uniqueSelected.set(key, b);
+        if (!uniqueSelected.has(key)) uniqueSelected.set(key, { ...b, asin: key });
       }
 
       const blocks = await getImportBlocks([...uniqueSelected.keys()]);
@@ -184,7 +175,7 @@ export async function POST(
 
       const user = await prisma.user.findUnique({
         where: { id: req.user.id },
-        select: { role: true, autoApproveRequests: true },
+        select: { role: true, autoApproveRequests: true, plexUsername: true },
       });
       if (!user) {
         return NextResponse.json({ error: 'Unauthorized', message: 'User not found' }, { status: 401 });
@@ -199,8 +190,19 @@ export async function POST(
         publishDate: guarded.value.publishDate ? new Date(guarded.value.publishDate) : new Date(),
       };
 
-      // Create SeriesDownload + Audiobook + Request rows atomically
-      const created = await prisma.$transaction(async (tx) => {
+      // Guard against concurrent active packs and create SeriesDownload + Audiobook + Request rows atomically
+      const txResult = await prisma.$transaction(async (tx) => {
+        const existingActivePack = await tx.seriesDownload.findFirst({
+          where: {
+            seriesAsin,
+            status: { in: ACTIVE_PACK_STATUSES },
+          },
+          select: { id: true, status: true },
+        });
+        if (existingActivePack) {
+          return { conflictId: existingActivePack.id } as const;
+        }
+
         const seriesDownload = await tx.seriesDownload.create({
           data: {
             userId: req.user!.id,
@@ -208,8 +210,8 @@ export async function POST(
             seriesTitle,
             author: author || eligibleBooks[0].author,
             status: initialPackStatus,
-            selectedTorrent: normalizedTorrent as any,
-            allSeriesBooks: allSeriesBooks as any,
+            selectedTorrent: normalizedTorrent as unknown as Prisma.InputJsonValue,
+            allSeriesBooks: allSeriesBooks as unknown as Prisma.InputJsonValue,
             fallbackToSingle,
           },
         });
@@ -265,12 +267,47 @@ export async function POST(
           createdRequestIds.push(newReq.id);
         }
 
-        return { seriesDownload, createdRequestIds };
+        return { seriesDownload, createdRequestIds } as const;
       });
 
+      if ('conflictId' in txResult) {
+        return NextResponse.json(
+          {
+            error: 'Conflict',
+            message: 'A series pack download is already active for this series.',
+            seriesDownloadId: txResult.conflictId,
+          },
+          { status: 409 }
+        );
+      }
+
+      const created = txResult;
+      const jobQueue = getJobQueueService();
+
       if (autoApprove) {
-        const jobQueue = getJobQueueService();
-        await jobQueue.addDownloadSeriesPackJob(created.seriesDownload.id, normalizedTorrent);
+        try {
+          await jobQueue.addDownloadSeriesPackJob(created.seriesDownload.id, normalizedTorrent);
+        } catch (err) {
+          if (!jobWasQueued(err)) {
+            await markSeriesDownloadFailed(
+              created.seriesDownload.id,
+              'Failed to queue series pack download job'
+            ).catch(() => {});
+          }
+          throw err;
+        }
+      } else if (created.createdRequestIds.length > 0) {
+        await jobQueue.addNotificationJob(
+          'request_pending_approval',
+          created.createdRequestIds[0],
+          `${seriesTitle} — Series Pack (${created.createdRequestIds.length} books)`,
+          author || eligibleBooks[0].author,
+          user.plexUsername || 'Unknown User',
+          undefined,
+          'audiobook'
+        ).catch((err) => {
+          logger.warn(`Failed to queue pending-approval notification: ${errorForLog(err)}`);
+        });
       }
 
       logger.info(

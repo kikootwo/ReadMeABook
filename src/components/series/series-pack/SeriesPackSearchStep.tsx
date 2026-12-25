@@ -32,6 +32,10 @@ export interface RankedSeriesPackResult {
   breakdown?: { notes?: string[] };
 }
 
+export function getSeriesPackKey(pack: RankedSeriesPackResult): string {
+  return `${pack.indexerId ?? pack.indexer}|${pack.guid || pack.downloadUrl || pack.title}`;
+}
+
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return 'Unknown';
   const gb = bytes / (1024 * 1024 * 1024);
@@ -112,7 +116,7 @@ export function SeriesPackSearchStep({
       ) : (
         <div className="space-y-2">
           {results.map((pack) => {
-            const key = pack.guid || pack.downloadUrl;
+            const key = getSeriesPackKey(pack);
             const busy = submittingGuid === key;
             return (
               <div

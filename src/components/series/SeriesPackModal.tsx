@@ -5,13 +5,17 @@
 
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { SeriesDetail } from '@/lib/hooks/useSeries';
 import { Audiobook } from '@/lib/hooks/useAudiobooks';
 import { authenticatedFetcher, fetchWithAuth } from '@/lib/utils/api';
 import { sortSeriesBooks } from '@/lib/utils/series-part';
 import { isSeriesBookBlocked, SeriesPackBookStep } from './series-pack/SeriesPackBookStep';
-import { RankedSeriesPackResult, SeriesPackSearchStep } from './series-pack/SeriesPackSearchStep';
+import {
+  getSeriesPackKey,
+  RankedSeriesPackResult,
+  SeriesPackSearchStep,
+} from './series-pack/SeriesPackSearchStep';
 
 const MAX_AUTO_LOAD_BOOKS = 50;
 
@@ -26,26 +30,38 @@ interface SeriesPackModalProps {
 
 function parseNumericPart(part?: string | null): number | null {
   if (!part) return null;
-  const m = part.match(/\d+(?:\.\d+)?/);
-  return m ? Number.parseFloat(m[0]) : null;
+  const m = part.match(/\d+(?:[.,]\d+)?/);
+  return m ? Number.parseFloat(m[0].replace(',', '.')) : null;
 }
 
-export function SeriesPackModal({
+export function SeriesPackModal(props: SeriesPackModalProps) {
+  if (!props.isOpen) return null;
+  return <SeriesPackModalContent key={props.series.asin} {...props} />;
+}
+
+function SeriesPackModalContent({
   series,
   hasMorePages,
   loadedPages = 1,
-  isOpen,
   onClose,
   onSuccess,
 }: SeriesPackModalProps) {
+  const initialSortedBooks = useMemo(() => sortSeriesBooks(series.books), [series.books]);
+  const initialMountRef = useRef({ books: initialSortedBooks, hasMorePages, loadedPages });
+
   const [step, setStep] = useState<'books' | 'search'>('books');
-  const [books, setBooks] = useState<Audiobook[]>(() => sortSeriesBooks(series.books));
-  const [loadingPages, setLoadingPages] = useState(false);
-  const [selectedAsins, setSelectedAsins] = useState<Set<string>>(new Set());
+  const [books, setBooks] = useState<Audiobook[]>(() => initialSortedBooks);
+  const [loadingPages, setLoadingPages] = useState(() => hasMorePages && initialSortedBooks.length < MAX_AUTO_LOAD_BOOKS);
+  const [selectedAsins, setSelectedAsins] = useState<Set<string>>(
+    () => new Set(initialSortedBooks.filter((b) => !isSeriesBookBlocked(b)).map((b) => b.asin))
+  );
   const [fallbackToSingle, setFallbackToSingle] = useState(true);
 
   const primaryAuthor = useMemo(() => books.find((b) => b.author)?.author || '', [books]);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => {
+    const author = initialSortedBooks.find((b) => b.author)?.author || '';
+    return author ? `${series.title} ${author}` : series.title;
+  });
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [results, setResults] = useState<RankedSeriesPackResult[]>([]);
@@ -56,63 +72,65 @@ export function SeriesPackModal({
   const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
+  useEffect(() => {
+    const { books: seedBooks, hasMorePages: seedHasMore, loadedPages: seedLoadedPages } = initialMountRef.current;
+    if (!seedHasMore || seedBooks.length >= MAX_AUTO_LOAD_BOOKS) return;
+
     let cancelled = false;
 
-    setStep('books');
-    setSearchError(null);
-    setSubmitError(null);
-    setSubmitSuccess(null);
-    setHasSearched(false);
-    setResults([]);
-
-    const initialize = async () => {
-      const accumulated = [...series.books];
+    const loadRemainingPages = async () => {
+      const accumulated = [...seedBooks];
       const seen = new Set(accumulated.map((b) => b.asin));
+      const newlyAdded: Audiobook[] = [];
+      let page = Math.max(2, seedLoadedPages + 1);
+      let more = true;
 
-      if (hasMorePages && accumulated.length < MAX_AUTO_LOAD_BOOKS) {
-        setLoadingPages(true);
-        let page = Math.max(2, loadedPages + 1);
-        let more = true;
-
-        while (!cancelled && more && accumulated.length < MAX_AUTO_LOAD_BOOKS) {
-          try {
-            const resp = await authenticatedFetcher(`/api/series/${series.asin}?page=${page}`);
-            const pageBooks: Audiobook[] = resp?.series?.books || [];
-            for (const b of pageBooks) {
-              if (!seen.has(b.asin) && accumulated.length < MAX_AUTO_LOAD_BOOKS) {
-                seen.add(b.asin);
-                accumulated.push(b);
-              }
+      while (!cancelled && more && accumulated.length < MAX_AUTO_LOAD_BOOKS) {
+        try {
+          const resp = await authenticatedFetcher(`/api/series/${series.asin}?page=${page}`);
+          const pageBooks: Audiobook[] = resp?.series?.books || [];
+          for (const b of pageBooks) {
+            if (!seen.has(b.asin) && accumulated.length < MAX_AUTO_LOAD_BOOKS) {
+              seen.add(b.asin);
+              accumulated.push(b);
+              newlyAdded.push(b);
             }
-            more = !!resp?.hasMore && pageBooks.length > 0;
-            page++;
-          } catch {
-            more = false;
           }
+          more = !!resp?.hasMore && pageBooks.length > 0;
+          page++;
+        } catch {
+          more = false;
         }
-        if (!cancelled) setLoadingPages(false);
       }
 
       if (cancelled) return;
       const sorted = sortSeriesBooks(accumulated);
       setBooks(sorted);
+      setLoadingPages(false);
 
-      const initialSelected = new Set<string>();
-      for (const b of sorted) {
-        if (!isSeriesBookBlocked(b)) initialSelected.add(b.asin);
+      if (newlyAdded.length > 0) {
+        setSelectedAsins((prev) => {
+          const next = new Set(prev);
+          for (const b of newlyAdded) {
+            if (!isSeriesBookBlocked(b)) next.add(b.asin);
+          }
+          return next;
+        });
       }
-      setSelectedAsins(initialSelected);
-
-      const author = sorted.find((b) => b.author)?.author || '';
-      setSearchQuery(author ? `${series.title} ${author}` : series.title);
     };
 
-    void initialize();
+    void loadRemainingPages();
     return () => {
       cancelled = true;
     };
-  }, [isOpen, series.asin, series.title, series.books, hasMorePages, loadedPages]);
+  }, [series.asin]);
 
   const toggleAsin = (asin: string) => {
     setSelectedAsins((prev) => {
@@ -123,25 +141,13 @@ export function SeriesPackModal({
     });
   };
 
-  const handleSelectAll = () => {
-    const next = new Set<string>();
-    for (const b of books) {
-      if (!isSeriesBookBlocked(b)) next.add(b.asin);
-    }
-    setSelectedAsins(next);
-  };
+  const handleSelectAll = () =>
+    setSelectedAsins(new Set(books.filter((b) => !isSeriesBookBlocked(b)).map((b) => b.asin)));
 
-  const handleSelectNumberedOnly = () => {
-    const next = new Set<string>();
-    for (const b of books) {
-      if (!isSeriesBookBlocked(b) && b.seriesPart) next.add(b.asin);
-    }
-    setSelectedAsins(next);
-  };
+  const handleSelectNumberedOnly = () =>
+    setSelectedAsins(new Set(books.filter((b) => !isSeriesBookBlocked(b) && b.seriesPart).map((b) => b.asin)));
 
-  const handleClearSelection = () => {
-    setSelectedAsins(new Set());
-  };
+  const handleClearSelection = () => setSelectedAsins(new Set());
 
   const selectedBooksList = useMemo(
     () => books.filter((b) => selectedAsins.has(b.asin)),
@@ -179,6 +185,11 @@ export function SeriesPackModal({
         setResults([]);
       } else {
         setResults(data.results || []);
+        if (data.searchFailures) {
+          const { failed, total, errors } = data.searchFailures;
+          const detail = Array.isArray(errors) && errors.length > 0 ? `: ${errors[0]}` : '';
+          setSearchError(`Indexer search error (${failed}/${total} failed)${detail}`);
+        }
       }
     } catch (err) {
       setSearchError(err instanceof Error ? err.message : 'Network error searching for packs');
@@ -189,7 +200,7 @@ export function SeriesPackModal({
   }, [series.asin, series.title, primaryAuthor, selectedBooksList]);
 
   const handleDownloadPack = async (pack: RankedSeriesPackResult) => {
-    setSubmittingGuid(pack.guid || pack.downloadUrl);
+    setSubmittingGuid(getSeriesPackKey(pack));
     setSubmitError(null);
     try {
       const res = await fetchWithAuth(`/api/series/${encodeURIComponent(series.asin)}/download-pack`, {
@@ -250,14 +261,15 @@ export function SeriesPackModal({
     }
   };
 
-  if (!isOpen) return null;
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
       role="dialog"
       aria-modal="true"
       aria-label={`Download Series Pack: ${series.title}`}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden">
         <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between gap-4">

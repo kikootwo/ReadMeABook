@@ -22,6 +22,7 @@ import { BEING_IMPORTED_WHERE, deleteTouchesLibrary } from '../utils/delete-touc
 import { refreshDiscordRequestCards } from './discord/discord-runtime';
 import { audioGoneAfterDelete, deleteAccessRequestRow, isRowOnlyDelete } from './request-delete-access';
 import { afterLibraryRemovalData } from '../processors/library-removal';
+import { cancelSeriesDownloadIfNoActiveChildren } from './series-download-lifecycle';
 
 const logger = RMABLogger.create('RequestDelete');
 
@@ -303,6 +304,15 @@ async function deleteRequestOnce(
         deletedBy: adminUserId,
       },
     });
+
+    const seriesDownloadId = (request as { seriesDownloadId?: string | null }).seriesDownloadId;
+    if (seriesDownloadId) {
+      await cancelSeriesDownloadIfNoActiveChildren(seriesDownloadId).catch((err) => {
+        logger.warn(`Failed to reconcile SeriesDownload ${seriesDownloadId} after delete`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
+    }
 
     logger.info(
       `Request ${requestId} soft-deleted by admin ${adminUserId}`

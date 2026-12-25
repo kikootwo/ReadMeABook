@@ -173,8 +173,8 @@ export class FileOrganizer {
 
       // Find audiobook files
       const found = await this.findAudiobookFiles(downloadPath);
-      let { audioFiles } = found;
-      const { coverFile, isFile } = found;
+      let { audioFiles, coverFile } = found;
+      const { coverFiles, isFile } = found;
       const baseForInventory = isFile ? path.dirname(downloadPath) : downloadPath;
       result.inventory = {
         kind: 'audio',
@@ -191,6 +191,23 @@ export class FileOrganizer {
         const selectedSet = new Set(selectedFiles);
         audioFiles = audioFiles.filter((f) => selectedSet.has(f.split(path.sep).join('/')));
         await logger?.info(`Filtered to ${audioFiles.length} selected files`);
+
+        // Scope coverFile to the directory(ies) of the selected audio files so a multi-book
+        // series pack never copies another book's subfolder cover.jpg into this book.
+        const selectedDirs = new Set(
+          audioFiles.map((f) => path.posix.dirname(f.split(path.sep).join('/')))
+        );
+        const scopedCovers = coverFiles.filter((cf) => {
+          const coverDir = path.posix.dirname(cf.split(path.sep).join('/'));
+          for (const dir of selectedDirs) {
+            if (coverDir === dir || (dir !== '.' && coverDir.startsWith(`${dir}/`))) {
+              return true;
+            }
+          }
+          return false;
+        });
+        coverFile = scopedCovers[scopedCovers.length - 1];
+        result.inventory.coverFile = coverFile ? path.join(baseForInventory, coverFile) : undefined;
       }
 
       if (audioFiles.length === 0) {
@@ -625,7 +642,7 @@ export class FileOrganizer {
    */
   private async findAudiobookFiles(
     downloadPath: string
-  ): Promise<{ audioFiles: string[]; coverFile?: string; isFile: boolean; complete: boolean }> {
+  ): Promise<{ audioFiles: string[]; coverFile?: string; coverFiles: string[]; isFile: boolean; complete: boolean }> {
     const audioExtensions: readonly string[] = AUDIO_EXTENSIONS;
     const coverPatterns = [
       /cover\.(jpg|jpeg|png)$/i,
@@ -634,6 +651,7 @@ export class FileOrganizer {
     ];
 
     const audioFiles: string[] = [];
+    const coverFiles: string[] = [];
     let coverFile: string | undefined;
     let isFile = false;
     let complete = true;
@@ -671,6 +689,7 @@ export class FileOrganizer {
           const basename = path.basename(file);
           if (coverPatterns.some((pattern) => pattern.test(basename))) {
             coverFile = file;
+            coverFiles.push(file);
           }
         }
       }
@@ -679,7 +698,7 @@ export class FileOrganizer {
       throw error;
     }
 
-    return { audioFiles, coverFile, isFile, complete };
+    return { audioFiles, coverFile, coverFiles, isFile, complete };
   }
 
   /**

@@ -60,24 +60,42 @@ async function recordDelivered(run: ImportRun, requestId: string, jobId: string 
 }
 
 /**
- * True when this request belongs to a SeriesDownload that still has other active
- * sibling requests waiting on the same downloaded pack folder.
+ * Inspect SeriesDownload sibling state for a request that just finished organizing:
+ * - `siblingsPending`: true while any sibling is still active or failed (awaiting retry)
+ * - `packCleanupVerified`: true when this is the last sibling of a completed pack with no unmatched folders
  */
-async function hasPendingSeriesPackSiblings(requestId: string): Promise<boolean> {
+async function checkSeriesPackSiblings(requestId: string): Promise<{
+  siblingsPending: boolean;
+  packCleanupVerified: boolean;
+}> {
   const row = await prisma.request.findUnique({
     where: { id: requestId },
     select: { seriesDownloadId: true },
   });
-  if (!row?.seriesDownloadId) return false;
+  if (!row?.seriesDownloadId) {
+    return { siblingsPending: false, packCleanupVerified: false };
+  }
   const siblingCount = await prisma.request.count({
     where: {
       seriesDownloadId: row.seriesDownloadId,
       id: { not: requestId },
       deletedAt: null,
-      status: { in: ['downloading', 'processing', 'awaiting_import'] },
+      status: { in: ['pending', 'downloading', 'processing', 'awaiting_import', 'failed'] },
     },
   });
-  return siblingCount > 0;
+  if (siblingCount > 0) {
+    return { siblingsPending: true, packCleanupVerified: false };
+  }
+  const pack = await prisma.seriesDownload.findUnique({
+    where: { id: row.seriesDownloadId },
+    select: { status: true, splitSummary: true },
+  });
+  const unmatched = (pack?.splitSummary as { unmatchedFolders?: unknown[] } | null)?.unmatchedFolders;
+  const hasUnmatched = Array.isArray(unmatched) && unmatched.length > 0;
+  return {
+    siblingsPending: false,
+    packCleanupVerified: pack?.status === 'completed' && !hasUnmatched,
+  };
 }
 
 /**
@@ -414,10 +432,11 @@ export async function processOrganizeFiles(payload: OrganizeFilesPayload, run: I
     // Discord cards show "Downloaded" (bot running only; background, never awaited)
     refreshDiscordRequestCards(requestId);
 
-    // If this request came from a series pack and sibling books are still waiting/importing,
+    // If this request came from a series pack and sibling books are still waiting/importing/retrying,
     // defer post-import category moves (qBittorrent Auto TMM would relocate the folder!) and
     // download cleanup until the last sibling finishes.
-    const seriesPackSiblingsPending = await hasPendingSeriesPackSiblings(requestId);
+    const { siblingsPending: seriesPackSiblingsPending, packCleanupVerified } =
+      await checkSeriesPackSiblings(requestId);
     if (seriesPackSiblingsPending) {
       logger.info('Deferring post-import category and download cleanup while series pack siblings finish');
     } else {
@@ -457,6 +476,7 @@ export async function processOrganizeFiles(payload: OrganizeFilesPayload, run: I
         configService,
         jobId,
         logger,
+        packCleanupVerified,
       });
     }
 
