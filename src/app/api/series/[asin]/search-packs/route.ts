@@ -1,5 +1,6 @@
 /**
  * Component: Series Pack Search API
+ * Documentation: documentation/features/series-pack-download.md
  *
  * Interactive indexer search for multi-book series packs on Prowlarr/Newznab.
  * Mirrors POST /api/audiobooks/search-torrents permissions and key-stripping,

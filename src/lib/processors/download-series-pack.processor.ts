@@ -1,5 +1,6 @@
 /**
  * Component: Download Series Pack Job Processor
+ * Documentation: documentation/features/series-pack-download.md
  *
  * Adds a single series-pack torrent or NZB to the configured download client,
  * records a shared DownloadHistory row for every active child Request (so

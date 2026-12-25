@@ -1,5 +1,6 @@
 /**
  * Component: Monitor Series Pack Job Processor
+ * Documentation: documentation/features/series-pack-download.md
  *
  * Polls a single series-pack download in qBittorrent / Transmission / Deluge /
  * SABnzbd / NZBGet, syncs progress to SeriesDownload and all active child Requests,

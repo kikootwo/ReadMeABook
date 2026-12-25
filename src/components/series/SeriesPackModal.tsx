@@ -1,13 +1,6 @@
 /**
  * Component: Series Pack Download Modal
- *
- * 2-step interactive modal on /series/[asin]:
- *   Step 1: Auto-loads remaining series pages (up to 50 books), shows book checklist
- *           (pre-checking missing books, disabling In Library / Requested books) +
- *           fallbackToSingle toggle.
- *   Step 2: Searches indexers via POST /api/series/[asin]/search-packs, displays
- *           pack-ranked results with detected range badges & size notes, and submits
- *           the chosen pack to POST /api/series/[asin]/download-pack.
+ * Documentation: documentation/features/series-pack-download.md
  */
 
 'use client';
@@ -16,33 +9,10 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { SeriesDetail } from '@/lib/hooks/useSeries';
 import { Audiobook } from '@/lib/hooks/useAudiobooks';
 import { authenticatedFetcher, fetchWithAuth } from '@/lib/utils/api';
+import { isSeriesBookBlocked, SeriesPackBookStep } from './series-pack/SeriesPackBookStep';
+import { RankedSeriesPackResult, SeriesPackSearchStep } from './series-pack/SeriesPackSearchStep';
 
 const MAX_AUTO_LOAD_BOOKS = 50;
-
-interface RankedSeriesPackResult {
-  indexer: string;
-  indexerId?: number;
-  title: string;
-  size: number;
-  seeders?: number;
-  leechers?: number;
-  publishDate?: string;
-  downloadUrl: string;
-  infoUrl?: string;
-  infoHash?: string;
-  guid: string;
-  format?: 'M4B' | 'M4A' | 'MP3' | 'FLAC' | 'OTHER';
-  bitrate?: string;
-  hasChapters?: boolean;
-  flags?: string[];
-  protocol?: string;
-  score: number;
-  finalScore: number;
-  detectedRange?: { start: number; end: number };
-  isLikelyPack: boolean;
-  estimatedCoverageNote: string;
-  breakdown?: { notes?: string[] };
-}
 
 interface SeriesPackModalProps {
   series: SeriesDetail;
@@ -50,26 +20,6 @@ interface SeriesPackModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess?: (result: { seriesDownloadId: string; status: string; createdRequestIds: string[]; message: string }) => void;
-}
-
-function isBookBlocked(book: Audiobook): 'in_library' | 'requested' | null {
-  if (book.isAvailable || book.requestStatus === 'available' || book.requestStatus === 'completed') {
-    return 'in_library';
-  }
-  if (
-    book.requestStatus &&
-    ['pending', 'awaiting_approval', 'searching', 'downloading', 'processing', 'downloaded', 'awaiting_search', 'awaiting_import'].includes(book.requestStatus)
-  ) {
-    return 'requested';
-  }
-  return null;
-}
-
-function formatBytes(bytes: number): string {
-  if (!bytes || bytes <= 0) return 'Unknown';
-  const gb = bytes / (1024 * 1024 * 1024);
-  if (gb >= 1) return `${gb.toFixed(2)} GB`;
-  return `${(bytes / (1024 * 1024)).toFixed(0)} MB`;
 }
 
 function parseNumericPart(part?: string | null): number | null {
@@ -91,7 +41,6 @@ export function SeriesPackModal({
   const [selectedAsins, setSelectedAsins] = useState<Set<string>>(new Set());
   const [fallbackToSingle, setFallbackToSingle] = useState(true);
 
-  // Step 2: search state
   const primaryAuthor = useMemo(() => books.find((b) => b.author)?.author || '', [books]);
   const [searchQuery, setSearchQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -99,12 +48,10 @@ export function SeriesPackModal({
   const [results, setResults] = useState<RankedSeriesPackResult[]>([]);
   const [hasSearched, setHasSearched] = useState(false);
 
-  // Submission state
   const [submittingGuid, setSubmittingGuid] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
 
-  // Auto-load remaining pages up to MAX_AUTO_LOAD_BOOKS when modal opens
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
@@ -117,7 +64,7 @@ export function SeriesPackModal({
     setResults([]);
 
     const initialize = async () => {
-      let accumulated = [...series.books];
+      const accumulated = [...series.books];
       const seen = new Set(accumulated.map((b) => b.asin));
 
       if (hasMorePages && accumulated.length < MAX_AUTO_LOAD_BOOKS) {
@@ -147,12 +94,9 @@ export function SeriesPackModal({
       if (cancelled) return;
       setBooks(accumulated);
 
-      // Pre-select all missing books
       const initialSelected = new Set<string>();
       for (const b of accumulated) {
-        if (!isBookBlocked(b)) {
-          initialSelected.add(b.asin);
-        }
+        if (!isSeriesBookBlocked(b)) initialSelected.add(b.asin);
       }
       setSelectedAsins(initialSelected);
 
@@ -161,7 +105,6 @@ export function SeriesPackModal({
     };
 
     void initialize();
-
     return () => {
       cancelled = true;
     };
@@ -220,11 +163,6 @@ export function SeriesPackModal({
       setSearching(false);
     }
   }, [series.asin, series.title, primaryAuthor, selectedBooksList]);
-
-  const handleGoToSearch = () => {
-    setStep('search');
-    void runPackSearch();
-  };
 
   const handleDownloadPack = async (pack: RankedSeriesPackResult) => {
     setSubmittingGuid(pack.guid || pack.downloadUrl);
@@ -298,7 +236,6 @@ export function SeriesPackModal({
       aria-label={`Download Series Pack: ${series.title}`}
     >
       <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden">
-        {/* Header */}
         <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between gap-4">
           <div className="min-w-0">
             <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100 truncate">
@@ -321,7 +258,6 @@ export function SeriesPackModal({
           </button>
         </div>
 
-        {/* Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-4">
           {submitSuccess ? (
             <div className="rounded-xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 p-6 text-center space-y-3">
@@ -339,175 +275,31 @@ export function SeriesPackModal({
               </button>
             </div>
           ) : step === 'books' ? (
-            <>
-              {loadingPages && (
-                <div className="text-xs text-indigo-600 dark:text-indigo-400 animate-pulse">
-                  Loading remaining books in series (up to {MAX_AUTO_LOAD_BOOKS})…
-                </div>
-              )}
-
-              <div className="divide-y divide-gray-200 dark:divide-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden">
-                {books.map((book) => {
-                  const blocked = isBookBlocked(book);
-                  const checked = selectedAsins.has(book.asin);
-                  return (
-                    <label
-                      key={book.asin}
-                      className={`flex items-center gap-3 px-4 py-2.5 text-sm ${
-                        blocked
-                          ? 'opacity-55 bg-gray-50 dark:bg-gray-800/40 cursor-not-allowed'
-                          : 'hover:bg-gray-50 dark:hover:bg-gray-800/60 cursor-pointer'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        disabled={!!blocked}
-                        onChange={() => toggleAsin(book.asin)}
-                        className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
-                      />
-                      <span className="w-12 text-xs font-mono text-gray-500 dark:text-gray-400 shrink-0">
-                        {book.seriesPart ? `#${book.seriesPart}` : '—'}
-                      </span>
-                      <span className="flex-1 min-w-0 truncate font-medium text-gray-900 dark:text-gray-100">
-                        {book.title}
-                      </span>
-                      {blocked === 'in_library' && (
-                        <span className="px-2 py-0.5 text-xs rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300">
-                          In Library
-                        </span>
-                      )}
-                      {blocked === 'requested' && (
-                        <span className="px-2 py-0.5 text-xs rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300">
-                          Requested
-                        </span>
-                      )}
-                    </label>
-                  );
-                })}
-              </div>
-
-              <label className="flex items-center gap-2.5 text-sm text-gray-700 dark:text-gray-300 pt-1">
-                <input
-                  type="checkbox"
-                  checked={fallbackToSingle}
-                  onChange={(e) => setFallbackToSingle(e.target.checked)}
-                  className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
-                />
-                Automatically search individually for any selected books missing from the pack
-              </label>
-            </>
+            <SeriesPackBookStep
+              books={books}
+              selectedAsins={selectedAsins}
+              loadingPages={loadingPages}
+              maxAutoLoad={MAX_AUTO_LOAD_BOOKS}
+              fallbackToSingle={fallbackToSingle}
+              onToggleAsin={toggleAsin}
+              onFallbackChange={setFallbackToSingle}
+            />
           ) : (
-            <>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void runPackSearch(searchQuery);
-                }}
-                className="flex gap-2"
-              >
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Custom series pack search query..."
-                  className="flex-1 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-gray-100"
-                />
-                <button
-                  type="submit"
-                  disabled={searching}
-                  className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 disabled:opacity-50"
-                >
-                  {searching ? 'Searching…' : 'Search'}
-                </button>
-              </form>
-
-              {searchError && (
-                <div className="rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 px-4 py-2.5 text-sm text-red-700 dark:text-red-300">
-                  {searchError}
-                </div>
-              )}
-
-              {submitError && (
-                <div className="rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 px-4 py-2.5 text-sm text-red-700 dark:text-red-300">
-                  {submitError}
-                </div>
-              )}
-
-              {searching ? (
-                <div className="py-12 text-center text-sm text-gray-500 dark:text-gray-400">
-                  Searching indexers for series packs…
-                </div>
-              ) : hasSearched && results.length === 0 ? (
-                <div className="py-12 text-center text-sm text-gray-500 dark:text-gray-400">
-                  No series pack releases found. Try adjusting the search query above.
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {results.map((pack) => {
-                    const key = pack.guid || pack.downloadUrl;
-                    const busy = submittingGuid === key;
-                    return (
-                      <div
-                        key={key}
-                        className="rounded-xl border border-gray-200 dark:border-gray-700 p-3.5 flex flex-col sm:flex-row sm:items-center gap-3 hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors"
-                      >
-                        <div className="flex-1 min-w-0 space-y-1">
-                          <div className="font-medium text-sm text-gray-900 dark:text-gray-100 break-words">
-                            {pack.title}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-                            <span className="font-medium text-gray-700 dark:text-gray-300">{pack.indexer}</span>
-                            <span>•</span>
-                            <span>{formatBytes(pack.size)}</span>
-                            {pack.format && (
-                              <>
-                                <span>•</span>
-                                <span className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 font-mono">
-                                  {pack.format}
-                                </span>
-                              </>
-                            )}
-                            {pack.seeders !== undefined && (
-                              <>
-                                <span>•</span>
-                                <span>{pack.seeders} seeders</span>
-                              </>
-                            )}
-                            {pack.detectedRange && (
-                              <span className="px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 font-medium">
-                                Books {pack.detectedRange.start}–{pack.detectedRange.end}
-                              </span>
-                            )}
-                            {!pack.detectedRange && pack.isLikelyPack && (
-                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 font-medium">
-                                Series Pack
-                              </span>
-                            )}
-                          </div>
-                          {pack.estimatedCoverageNote && (
-                            <p className="text-xs text-gray-500 dark:text-gray-400">
-                              {pack.estimatedCoverageNote}
-                            </p>
-                          )}
-                        </div>
-                        <button
-                          onClick={() => void handleDownloadPack(pack)}
-                          disabled={!!submittingGuid}
-                          className="shrink-0 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50"
-                        >
-                          {busy ? 'Starting…' : 'Download Pack'}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </>
+            <SeriesPackSearchStep
+              searchQuery={searchQuery}
+              searching={searching}
+              hasSearched={hasSearched}
+              searchError={searchError}
+              submitError={submitError}
+              submittingGuid={submittingGuid}
+              results={results}
+              onQueryChange={setSearchQuery}
+              onSearchSubmit={() => void runPackSearch(searchQuery)}
+              onDownloadPack={(pack) => void handleDownloadPack(pack)}
+            />
           )}
         </div>
 
-        {/* Footer */}
         {!submitSuccess && (
           <div className="px-6 py-3.5 border-t border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3">
             {step === 'search' ? (
@@ -532,7 +324,10 @@ export function SeriesPackModal({
               </button>
               {step === 'books' && (
                 <button
-                  onClick={handleGoToSearch}
+                  onClick={() => {
+                    setStep('search');
+                    void runPackSearch();
+                  }}
                   disabled={selectedBooksList.length === 0 || loadingPages}
                   className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 disabled:opacity-50"
                 >

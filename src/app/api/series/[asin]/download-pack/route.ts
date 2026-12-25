@@ -1,5 +1,6 @@
 /**
  * Component: Series Pack Download API
+ * Documentation: documentation/features/series-pack-download.md
  *
  * Creates a SeriesDownload coordinator record plus per-book Audiobook + Request
  * rows for selected missing books, enforces concurrent-pack & library/request

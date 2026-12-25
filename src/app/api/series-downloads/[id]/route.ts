@@ -1,5 +1,6 @@
 /**
  * Component: Series Download Status API
+ * Documentation: documentation/features/series-pack-download.md
  *
  * Returns status, progress, splitSummary, and child Request summaries for a
  * SeriesDownload coordinator record.

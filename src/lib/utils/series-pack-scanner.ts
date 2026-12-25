@@ -1,5 +1,6 @@
 /**
  * Component: Series Pack Scanner
+ * Documentation: documentation/features/series-pack-download.md
  *
  * Wraps the Bulk Import scanner (`discoverAudiobooks`) with series-pack-specific
  * handling:

@@ -1,5 +1,6 @@
 /**
  * Component: Series Pack Ranking Algorithm
+ * Documentation: documentation/features/series-pack-download.md
  *
  * Interactive-mode ranker for multi-book series pack releases.
  * Unlike the single-book automatic ranker (which rejects packs via title coverage

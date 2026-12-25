@@ -1,5 +1,6 @@
 /**
  * Component: Series Pack Book Matcher
+ * Documentation: documentation/features/series-pack-download.md
  *
  * Matches discovered book groups from a downloaded series pack against the known
  * catalog books of that series. Constraining matching to the series's book list

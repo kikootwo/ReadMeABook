@@ -1,5 +1,6 @@
 /**
  * Component: E2E Series Pack Spec
+ * Documentation: documentation/features/series-pack-download.md
  *
  * Verifies the full series-pack flow end-to-end against fake-arr + real ABS:
  *   1. POST /api/series/[asin]/search-packs returns the pack ranked #1 with range 1-3

@@ -1,5 +1,6 @@
 /**
  * Component: Split Series Pack Job Processor
+ * Documentation: documentation/features/series-pack-download.md
  *
  * Scans a completed series-pack download folder, matches discovered book groups
  * against the series's catalog books, persists per-book selectedFiles on each
