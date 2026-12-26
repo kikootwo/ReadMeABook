@@ -15,6 +15,7 @@ import { asyncPool } from './async-pool';
 import { isAudioFile } from './import-inventory';
 import { canonicalize, isSameEntry, isStrictlyInside } from './delete-guard';
 import { probeAudioFile } from './chapter-merger';
+import { readTagsWithMusicMetadata } from './audio-tags';
 import type { RMABLogger } from './logger';
 import {
   discBookFiles,
@@ -28,7 +29,7 @@ import {
   type DiscTrackTags,
 } from './disc-layout';
 
-/** Concurrent ffprobe calls when reading track tags for the import order. */
+/** Concurrent track tag reads (music-metadata, then ffprobe) for the import order. */
 const PROBE_CONCURRENCY = 4;
 
 async function readEntries(dir: string) {
@@ -154,10 +155,14 @@ export class InPlaceDiscImportError extends Error {
 }
 
 async function readTrackNumbers(baseDir: string, files: Array<{ key: string; file: string }>) {
-  // A probe that fails in any way (throws, rejects, returns nothing) is no tag
+  // music-metadata first (also reads Ogg/Opus, whose tags ffprobe keeps off the format);
+  // ffprobe when it finds no track number. A probe that fails in any way is no tag.
   const tracks = await asyncPool(files, PROBE_CONCURRENCY, async ({ file }) => {
+    const filePath = path.join(baseDir, file);
+    const tagged = (await readTagsWithMusicMetadata(filePath))?.trackNumber;
+    if (tagged !== undefined) return tagged;
     try {
-      return (await probeAudioFile(path.join(baseDir, file)))?.trackNumber;
+      return (await probeAudioFile(filePath))?.trackNumber;
     } catch {
       return undefined;
     }
