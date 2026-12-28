@@ -97,6 +97,8 @@ A query that throws is counted, never taken for "nothing found". Helpers: `src/l
 
 ## Manual & Interactive Search
 
+- [Release language hints (#227)](release-language.md) for audiobook results in both interactive routes. The modal uses `useInteractiveTorrentSearch` for each open book and `TorrentResultRow` for badges and manual selection.
+
 **Indexer Filtering:** All searches (manual and interactive) only query indexers enabled in settings (`prowlarr_indexers` config). If no indexers are enabled, search will fail with error.
 
 **Manual Search** (`POST /api/requests/{id}/manual-search`)

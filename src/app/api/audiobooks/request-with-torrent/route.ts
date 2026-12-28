@@ -55,7 +55,7 @@ export async function POST(request: NextRequest) {
       const bodyResult = await readJsonBody(req);
       if (!bodyResult.ok) return bodyResult.response;
       const body = bodyResult.data;
-      const { audiobook, torrent: pickedTorrent, explicit: explicitSent } = RequestWithTorrentSchema.parse(body);
+      const { audiobook, torrent: pickedTorrent, preferredLanguage, explicit: explicitSent } = RequestWithTorrentSchema.parse(body);
       const explicit = explicitSent === true && (await isExplicitMarkOn()); // ignored while the setting is off (#542)
 
       // Only magnet links or Prowlarr download links may be fetched on the user's behalf
@@ -244,6 +244,7 @@ export async function POST(request: NextRequest) {
                 progress: 0,
                 // Only an admin clears a mark (#542): a re-request can add one, never drop one
                 explicit: explicit === true || existingRequest?.explicit === true,
+                ...(preferredLanguage && { preferredLanguage }),
                 ...extra,
                 ...(existingRequest?.customSearchTerms && { customSearchTerms: existingRequest.customSearchTerms }),
               },

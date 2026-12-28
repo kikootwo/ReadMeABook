@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, requireAdmin, AuthenticatedRequest } from '@/lib/middleware/auth';
+import { parseReleaseLanguage, RELEASE_LANGUAGE_KEY } from '@/lib/utils/release-language-settings';
 import { prisma } from '@/lib/db';
 import { RMABLogger } from '@/lib/utils/logger';
 import { REQUESTER_TAG_SETTING_KEY } from '@/lib/constants/requester-tags';
@@ -100,6 +101,7 @@ export async function GET(request: NextRequest) {
         // Must stay in lock-step with /api/admin/settings/indexer-options read contract
         // and any background worker that reads `indexer.skip_unreleased` directly.
         skipUnreleased: configMap.get('indexer.skip_unreleased') !== 'false',
+        releaseLanguage: parseReleaseLanguage(configMap.get(RELEASE_LANGUAGE_KEY)),
       },
       // downloadClient is populated from multi-client format for backward compatibility
       // The DownloadTab component now uses DownloadClientManagement which reads from /api/admin/settings/download-clients

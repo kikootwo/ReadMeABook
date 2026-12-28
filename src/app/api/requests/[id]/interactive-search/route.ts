@@ -7,6 +7,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, AuthenticatedRequest } from '@/lib/middleware/auth';
 import { prisma } from '@/lib/db';
 import { getProwlarrService } from '@/lib/integrations/prowlarr.service';
+import { requestLanguageOptions, RELEASE_LANGUAGE_KEY } from '@/lib/utils/release-language-settings';
+import { interactiveLanguageResults } from '@/lib/utils/release-language';
 import { rankTorrents } from '@/lib/utils/ranking-algorithm';
 import { groupIndexersByCategories, getGroupDescription } from '@/lib/utils/indexer-grouping';
 import { addGroupSearch, logSearchSummary, newSearchStats, recordFailure, searchFailureSummary } from '@/lib/utils/indexer-search-failures';
@@ -235,7 +237,10 @@ export async function POST(
       logger.debug(`Ranked ${rankedResults.length} results (no threshold filter - user decides)`);
 
       const truncated = rankedResults.length > MAX_RANKED_RESULTS;
-      const limitedRankedResults = rankedResults.slice(0, MAX_RANKED_RESULTS);
+      const options = requestLanguageOptions(await configService.get(RELEASE_LANGUAGE_KEY), requestRecord.preferredLanguage);
+      const resultsWithRank = interactiveLanguageResults(
+        rankedResults, options, langConfig.code, { ...requestRecord.audiobook, searchTitle }, MAX_RANKED_RESULTS,
+      );
       if (truncated) {
         logger.info(`Interactive search truncated after ranking: returning top ${MAX_RANKED_RESULTS} of ${rankedResults.length} ranked results`, {
           rawCount: results.length,
@@ -243,7 +248,7 @@ export async function POST(
       }
 
       // Log top 3 results with detailed score breakdown for debugging
-      const top3 = rankedResults.slice(0, 3);
+      const top3 = resultsWithRank.slice(0, 3);
       if (top3.length > 0) {
         logger.debug('==================== RANKING DEBUG ====================');
         logger.debug('Search parameters', { searchTitle, rankingTitle: searchTitle, audiobookTitle: requestRecord.audiobook.title, requestedAuthor: requestRecord.audiobook.author });
@@ -272,20 +277,14 @@ export async function POST(
         logger.debug('========================================================');
       }
 
-      // Add rank position to each result
-      const resultsWithRank = limitedRankedResults.map((result, index) => ({
-        ...result,
-        rank: index + 1,
-      }));
-
       return NextResponse.json({
         success: true,
         searchFailures,
         results: await stripProwlarrKeyFromResults(resultsWithRank),
         truncated,
         rawCount: results.length,
-        message: limitedRankedResults.length > 0
-          ? `Found ${limitedRankedResults.length} results`
+        message: resultsWithRank.length > 0
+          ? `Found ${resultsWithRank.length} results`
           : 'No results found',
       });
     } catch (error) {

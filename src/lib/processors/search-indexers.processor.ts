@@ -7,6 +7,8 @@ import { SearchIndexersPayload, getJobQueueService } from '../services/job-queue
 import { prisma } from '../db';
 import { getProwlarrService } from '../integrations/prowlarr.service';
 import { getRankingAlgorithm, AUTO_SEARCH_MIN_MB_PER_MINUTE } from '../utils/ranking-algorithm';
+import { RELEASE_LANGUAGE_KEY } from '../utils/release-language-settings';
+import { automaticLanguageFilter } from '../utils/release-language';
 import { drmReleaseMarker } from '../utils/drm-release';
 import { groupIndexersByCategories, getGroupDescription } from '../utils/indexer-grouping';
 import { RMABLogger } from '../utils/logger';
@@ -86,7 +88,7 @@ export async function processSearchIndexers(payload: SearchIndexersPayload, atte
     // Check for custom search terms override; the catalog series position feeds the volume check (#330)
     const requestRecord = await prisma.request.findUnique({
       where: { id: requestId },
-      select: { customSearchTerms: true, audiobook: { select: { series: true, seriesPart: true } } },
+      select: { customSearchTerms: true, preferredLanguage: true, audiobook: { select: { series: true, seriesPart: true } } },
     });
     const series = requestRecord?.audiobook?.series ?? undefined;
     const seriesPart = requestRecord?.audiobook?.seriesPart ?? undefined;
@@ -169,13 +171,13 @@ export async function processSearchIndexers(payload: SearchIndexersPayload, atte
     logSearchSummary(logger, searchStats);
 
     const preBlocklistCount = allResults.length;
-    const { kept: searchResults, blockedCount } = await filterBlockedResults(requestId, allResults);
+    const { kept: unblocked, blockedCount } = await filterBlockedResults(requestId, allResults);
     if (blockedCount > 0) {
       logger.debug(`Filtered out ${blockedCount} blocklisted release(s) before ranking`);
     }
-    logger.info(`Found ${searchResults.length} total results from ${groups.length} group${groups.length > 1 ? 's' : ''}${blockedCount > 0 ? ` (${blockedCount} blocked)` : ''}`);
+    logger.info(`Found ${unblocked.length} total results from ${groups.length} group${groups.length > 1 ? 's' : ''}${blockedCount > 0 ? ` (${blockedCount} blocked)` : ''}`);
 
-    if (searchResults.length === 0) {
+    if (unblocked.length === 0) {
       // No usable results — either Prowlarr returned nothing, or the blocklist
       // removed everything it returned. Surface a blocklist-specific message in
       // the latter case so admins know to unblock (or accept it as terminal).
@@ -202,7 +204,6 @@ export async function processSearchIndexers(payload: SearchIndexersPayload, atte
       };
     }
 
-    // Fetch runtime from Audnexus if ASIN available (for size-based scoring/filtering)
     let durationMinutes: number | undefined;
     if (audiobook.asin) {
       const { getAudibleService } = await import('../integrations/audible.service');
@@ -216,7 +217,13 @@ export async function processSearchIndexers(payload: SearchIndexersPayload, atte
       }
     }
 
-    // Log filter info
+    // Filter before ranking and truncation so neither the first grab nor any fallback can bypass it.
+    const langConfig = getLanguageForRegion(await configService.getAudibleRegion() as AudibleRegion);
+    const { searchResults, matches } = automaticLanguageFilter(
+      unblocked, await configService.get(RELEASE_LANGUAGE_KEY), requestRecord?.preferredLanguage,
+      langConfig.code, { ...audiobook, searchTitle: effectiveSearchTitle }, logger
+    );
+
     const sizeMBThreshold = 20;
     const preFilterCount = searchResults.length;
     const belowThreshold = searchResults.filter(r => (r.size / (1024 * 1024)) < sizeMBThreshold);
@@ -224,17 +231,7 @@ export async function processSearchIndexers(payload: SearchIndexersPayload, atte
       logger.info(`Will filter ${belowThreshold.length} results < ${sizeMBThreshold} MB (likely ebooks)`);
     }
 
-    // Get ranking algorithm and language-specific stop words
     const ranker = getRankingAlgorithm();
-    const region = await configService.getAudibleRegion() as AudibleRegion;
-    const langConfig = getLanguageForRegion(region);
-
-    // Rank results with indexer priorities and flag configs
-    // Note: rankTorrents filters out results < 20 MB internally, and here also results under
-    // the MB-per-minute floor when the runtime is known (one file of a multi-file post, #311)
-    // Use effectiveSearchTitle so custom search terms are respected for ranking
-    // requireAuthor: true (default) - strict filtering for automatic selection
-    // series/seriesPart: automatic only, a release naming another book of the series is rejected (#330)
     if (seriesPart) {
       logger.info(`Series position: ${series ? `"${series}" ` : ''}#${seriesPart}, releases naming another book are skipped`);
     }
@@ -276,6 +273,8 @@ export async function processSearchIndexers(payload: SearchIndexersPayload, atte
     const qualifyingResults = rankedResults.filter(result =>
       result.score >= 50 && result.finalScore >= 50
     );
+    // Stable within each group. Never promote a language match past the quality gates.
+    if (matches.size) qualifyingResults.sort((a, b) => Number(matches.has(b.title)) - Number(matches.has(a.title)));
     const resultsTruncated = qualifyingResults.length > MAX_RANKED_RESULTS;
     const filteredResults = qualifyingResults.slice(0, MAX_RANKED_RESULTS);
 
@@ -292,12 +291,13 @@ export async function processSearchIndexers(payload: SearchIndexersPayload, atte
     }
 
     if (filteredResults.length === 0) {
-      const noMatchMessage = noResultsMessage('No quality matches found', searchStats);
-      const ended = await failChainIfNothingLeft(payload, 'No quality matches found', searchStats, logger);
+      const reason = searchResults.length ? 'No quality matches found' : 'All releases excluded by language filter';
+      const noMatchMessage = noResultsMessage(reason, searchStats);
+      const ended = await failChainIfNothingLeft(payload, reason, searchStats, logger);
       if (ended) return ended;
 
       // No quality results found - queue for re-search instead of failing
-      logger.warn(`No quality matches found for request ${requestId} (all below 50/100), marking as awaiting_search`);
+      logger.warn(`${reason} for request ${requestId}, marking as awaiting_search`);
 
       if (!(await updateRequestUnlessStopped(requestId, {
         status: 'awaiting_search',
@@ -309,12 +309,11 @@ export async function processSearchIndexers(payload: SearchIndexersPayload, atte
 
       return {
         success: false,
-        message: 'No quality matches found, queued for re-search',
+        message: `${reason}, queued for re-search`,
         requestId,
       };
     }
 
-    // Select best result
     const bestResult = filteredResults[0];
 
     // Log top 3 results with detailed breakdown
@@ -362,7 +361,6 @@ export async function processSearchIndexers(payload: SearchIndexersPayload, atte
       return keptResult(requestId, 'no download queued', logger);
     }
 
-    // Trigger download job with best result
     const jobQueue = getJobQueueService();
     await jobQueue.addDownloadJob(requestId, {
       id: audiobook.id,

@@ -3,6 +3,7 @@
  * Documentation: documentation/settings-pages.md
  */
 
+import type { ReleaseLanguageOptions } from '@/lib/utils/release-language-settings';
 import type { RequesterTagWarnings } from '@/lib/services/audiobookshelf/requester-tag-users';
 import type { FilePlacement, LinkFallbackNote } from '@/lib/utils/library-placement';
 import type { IndexerServerType } from '@/lib/utils/indexer-server-type';
@@ -106,6 +107,7 @@ export interface IndexerOptionsSettings {
    * Backing config key: `indexer.skip_unreleased`.
    */
   skipUnreleased: boolean;
+  releaseLanguage?: ReleaseLanguageOptions;
 }
 
 /**

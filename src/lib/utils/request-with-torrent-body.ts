@@ -3,6 +3,7 @@
  * Documentation: documentation/phase3/prowlarr.md
  */
 
+import { requestLanguageSchema } from '@/lib/utils/release-language-settings';
 import { z } from 'zod';
 
 export const RequestWithTorrentSchema = z.object({
@@ -36,4 +37,5 @@ export const RequestWithTorrentSchema = z.object({
   }),
   /** Mark the request Explicit (#542); a re-request keeps the replaced request's mark either way */
   explicit: z.boolean().optional(),
+  preferredLanguage: requestLanguageSchema.optional(),
 });

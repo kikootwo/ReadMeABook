@@ -13,6 +13,7 @@ import { IndexerManagement } from '@/components/admin/indexers/IndexerManagement
 import { FlagConfigRow } from '@/components/admin/FlagConfigRow';
 import { IndexerFlagConfig } from '@/lib/utils/ranking-algorithm';
 import { listServerType, useIndexersSettings } from './useIndexersSettings';
+import { ReleaseLanguageSettings } from './ReleaseLanguageSettings';
 import { NEWZNAB_HINT } from '@/components/admin/indexers/newznab-hint';
 import type { Settings, SavedIndexerConfig } from '../../lib/types';
 
@@ -210,6 +211,13 @@ export function IndexersTab({
             </div>
           </div>
         </div>
+        <ReleaseLanguageSettings
+          value={settings.indexerOptions.releaseLanguage}
+          onChange={releaseLanguage => onChange({
+            ...settings,
+            indexerOptions: { ...settings.indexerOptions, releaseLanguage },
+          })}
+        />
       </div>
 
       <div className="border-t border-gray-200 dark:border-gray-700 pt-6">

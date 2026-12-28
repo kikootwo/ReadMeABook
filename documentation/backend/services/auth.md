@@ -287,7 +287,7 @@ Automatically grants admin permissions based on OIDC claims (e.g., group members
 ### OIDC Endpoints
 - **GET /api/auth/oidc/login** - Initiate OIDC flow, redirect to provider
 - **GET /api/auth/oidc/callback** - Handle OAuth callback, create/update user, return JWT
-- **GET /api/auth/providers** - List enabled auth providers for login page
+- **GET /api/auth/providers** - List enabled auth providers for login page. Includes `releaseLanguageEnabled: true` in either backend when the [release language picker](../../phase3/release-language.md) is available. No exclusion terms are returned.
   - Returns: `backendMode`, `providers[]`, `registrationEnabled`, `hasLocalUsers`, `oidcProviderName`, `localLoginDisabled`, `automationEnabled`
   - `hasLocalUsers`: non-deleted users only (ABS: `authProvider='local'`; Plex: `local-` setup admin). Same filter for `hasLocalUsers`/`hasLocalAdmins` in GET `/api/admin/settings` (feeds the Auth tab lockout warnings, client-side only)
   - `automationEnabled`: true if Prowlarr/indexer configured (used for dynamic login page description)

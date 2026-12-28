@@ -218,6 +218,8 @@ export async function replaceAudiobook(
       approvalBypassedBy: requester.approvalBypassedBy,
       // The mark belongs to the book's content, not the person (#542): kept whoever becomes the requester
       explicit: existingRequest?.explicit === true,
+      ...(existingRequest?.userId === requester.userId && existingRequest?.preferredLanguage &&
+        { preferredLanguage: existingRequest.preferredLanguage }),
       audiobookId: audiobook.id,
       status: 'downloading',
       type: 'audiobook',

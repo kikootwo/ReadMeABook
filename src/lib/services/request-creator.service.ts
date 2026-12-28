@@ -13,6 +13,7 @@
  * tags are on; no search, no release gate; auto-approval grants it at once (request-approval-access).
  */
 
+import type { ReleaseLanguage } from '@/lib/utils/release-language-settings';
 import { prisma } from '@/lib/db';
 import { getJobQueueService } from '@/lib/services/job-queue.service';
 import { RMABLogger } from '@/lib/utils/logger';
@@ -48,6 +49,7 @@ export interface CreateRequestOptions {
   automatic?: boolean;
   /** Mark the request Explicit (#542); a re-request keeps the replaced request's mark either way */
   explicit?: boolean;
+  preferredLanguage?: ReleaseLanguage;
 }
 
 export type CreateRequestResult =
@@ -206,8 +208,7 @@ export async function createRequestForUser(
     },
   });
 
-  // A failed/warn/cancelled request is replaced by the new one (atomically, below),
-  // keeping its blocklist; it is not touched until the new request is created
+  // Replace a failed/warn/cancelled request atomically below, keeping its blocklist.
   let replacesRequest: { id: string; customSearchTerms: string | null; explicit: boolean } | null = null;
   let autoReRequest: AutoReRequestGo | undefined; // set only by automatic callers; user requests start at count 0
   if (existingRequest) {
@@ -275,7 +276,7 @@ export async function createRequestForUser(
     initialStatus = 'pending';
   }
 
-  // Create the request (replacing a failed one keeps its blocklist and search terms)
+  const preferredLanguage = automatic ? existingRequest?.preferredLanguage : options.preferredLanguage;
   let newRequest;
   try {
     newRequest = await createRequestReplacing(
@@ -290,6 +291,7 @@ export async function createRequestForUser(
           // Only an admin clears a mark (#542): a re-request can add one, never drop one.
           // An access request never carries the mark (it would flag a shared library book)
           explicit: !accessRequest && (options.explicit === true || replacesRequest?.explicit === true),
+          ...(!accessRequest && preferredLanguage && { preferredLanguage }),
           ...(accessRequest && { accessRequest: true }),
           ...(replacesRequest?.customSearchTerms && { customSearchTerms: replacesRequest.customSearchTerms }),
           ...(autoReRequest && { autoRerequestCount: autoReRequest.nextCount }),

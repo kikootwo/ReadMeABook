@@ -19,6 +19,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, requireAdmin, AuthenticatedRequest } from '@/lib/middleware/auth';
+import { parseReleaseLanguage, releaseLanguageSchema, RELEASE_LANGUAGE_KEY } from '@/lib/utils/release-language-settings';
 import { getConfigService } from '@/lib/services/config.service';
 import { RMABLogger } from '@/lib/utils/logger';
 import { readJsonBody } from '@/lib/utils/request-body';
@@ -41,7 +42,8 @@ export async function GET(request: NextRequest) {
         // Default ON: missing or any value other than 'false' is treated as enabled.
         const skipUnreleased = value !== 'false';
 
-        return NextResponse.json({ skipUnreleased });
+        const releaseLanguage = parseReleaseLanguage(await configService.get(RELEASE_LANGUAGE_KEY));
+        return NextResponse.json({ skipUnreleased, releaseLanguage });
       } catch (error) {
         logger.error('Failed to fetch indexer options', {
           error: error instanceof Error ? error.message : String(error),
@@ -57,7 +59,7 @@ export async function GET(request: NextRequest) {
 
 /**
  * PUT /api/admin/settings/indexer-options
- * Persists indexer-wide options. Body: { skipUnreleased: boolean }
+ * Persists indexer-wide options. Omitting releaseLanguage preserves an existing filter.
  */
 export async function PUT(request: NextRequest) {
   return requireAuth(request, async (req: AuthenticatedRequest) => {
@@ -76,7 +78,11 @@ export async function PUT(request: NextRequest) {
         }
 
         const configService = getConfigService();
-        await configService.setMany([
+        const filter = releaseLanguageSchema.optional().safeParse(body.releaseLanguage);
+        if (!filter.success) {
+          return NextResponse.json({ error: 'Invalid release language settings' }, { status: 400 });
+        }
+        const updates = [
           {
             key: CONFIG_KEY,
             value: String(skipUnreleased),
@@ -84,12 +90,16 @@ export async function PUT(request: NextRequest) {
             description:
               'Skip auto-searches for books with future release dates',
           },
-        ]);
-
-        // Explicitly clear cache for the key after write. `setMany` already
-        // does this, but we make it visible here to guarantee fresh reads
-        // by any sibling service that has cached the value.
-        configService.clearCache(CONFIG_KEY);
+        ];
+        if (filter.data) {
+          updates.push({
+            key: RELEASE_LANGUAGE_KEY,
+            value: JSON.stringify(filter.data),
+            category: 'indexer',
+            description: 'Audiobook release language filter for automatic searches',
+          });
+        }
+        await configService.setManyAtomic(updates);
 
         logger.info('Indexer options updated', { skipUnreleased });
 

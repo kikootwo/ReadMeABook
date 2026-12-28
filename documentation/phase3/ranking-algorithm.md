@@ -2,6 +2,7 @@
 
 **Status:** ✅ Implemented | Comprehensive edge case test coverage
 **Tests:** tests/utils/ranking-algorithm.test.ts, ranking-non-latin.test.ts, ranking-match-gates.test.ts, ranking-oracle-223.test.ts, match-gates.test.ts, match-normalize.test.ts, ranking-size-floor.test.ts, ranking-series-part.test.ts, ranking-size-score.test.ts, ranking-subtitle-split.test.ts, drm-release.test.ts, tests/processors/search-indexers-non-latin.test.ts, search-indexers-size-floor.test.ts, search-indexers-series-part.test.ts, search-indexers-drm.test.ts
+**Language preference (#227)** — The [optional audiobook release language filter](release-language.md) excludes automatic mismatches before ranking. After quality checks, preferred matches come first, then allowed unknowns in score order. Interactive search also lists manual-only results last. Grouping precedes the 100-result limit and preserves scores.
 **Automatic-search gates (#223):** [match-gates.md](match-gates.md): one-word titles, required numbers, author whole words, volume conflict (title, plus the catalog series part in automatic search, #330)
 
 Evaluates and scores torrents to automatically select best audiobook download.

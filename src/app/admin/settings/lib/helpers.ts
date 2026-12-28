@@ -224,9 +224,11 @@ export const saveTabSettings = async (
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           skipUnreleased: settings.indexerOptions.skipUnreleased,
+          releaseLanguage: settings.indexerOptions.releaseLanguage,
         }),
       }).then(res => {
         if (!res.ok) throw new Error('Failed to save indexer options');
+        void mutate(PROVIDERS_KEY); // Refresh the per-request language picker.
       });
       break;
 

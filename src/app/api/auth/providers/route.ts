@@ -8,6 +8,7 @@ import { ConfigurationService } from '@/lib/services/config.service';
 import { prisma } from '@/lib/db';
 import { isLocalLoginEnabled } from '@/lib/services/auth/local-account';
 import { RMABLogger } from '@/lib/utils/logger';
+import { parseReleaseLanguage, RELEASE_LANGUAGE_KEY } from '@/lib/utils/release-language-settings';
 import { EXPLICIT_MARK_SETTING_KEY } from '@/lib/constants/explicit-mark';
 
 const logger = RMABLogger.create('API.Auth.Providers');
@@ -27,6 +28,9 @@ export async function GET() {
     const indexerType = await configService.get('indexer.type');
     const prowlarrUrl = await configService.get('indexer.prowlarr_url');
     const automationEnabled = !!(indexerType || prowlarrUrl);
+    // Share only whether the request picker is available. Exclusion terms remain admin-only.
+    const languageFeature = async () =>
+      parseReleaseLanguage(await configService.get(RELEASE_LANGUAGE_KEY)).enabled ? { releaseLanguageEnabled: true } : {};
 
     if (backendMode === 'audiobookshelf') {
       // Audiobookshelf mode - check which auth methods are enabled
@@ -52,6 +56,7 @@ export async function GET() {
         backendMode: 'audiobookshelf',
         // The pages show the Explicit mark only when this is true (#542; off by default)
         explicitMarkEnabled: (await configService.get(EXPLICIT_MARK_SETTING_KEY)) === 'true',
+        ...await languageFeature(),
         providers,
         registrationEnabled: localLoginEnabled && registrationEnabled,
         hasLocalUsers,
@@ -73,6 +78,7 @@ export async function GET() {
       return NextResponse.json({
         backendMode: 'plex',
         explicitMarkEnabled: false, // Audiobookshelf only (#542)
+        ...await languageFeature(),
         providers: ['plex'],
         registrationEnabled: false,
         hasLocalUsers,
