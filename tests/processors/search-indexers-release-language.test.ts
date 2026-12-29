@@ -76,7 +76,10 @@ describe('automatic release language policy', () => {
     expect(queue.addDownloadJob).not.toHaveBeenCalled();
   });
 
-  it.each([german, release('dk', 'AUDiOBOOK-WEB-DK-2019-CRAViNGS iNT', 10)])(
+  it.each([
+    german, release('de-unabridged', '[German] [Unabridged]', 500),
+    release('dk', 'AUDiOBOOK-WEB-DK-2019-CRAViNGS iNT', 10),
+  ])(
     'waits for a future search when the only result is $guid', async candidate => {
       await run([candidate]);
       expect(queue.addDownloadJob).not.toHaveBeenCalled();
@@ -89,7 +92,7 @@ describe('automatic release language policy', () => {
 
   it.each([0, 1])('filters before truncation and alternate selection with %i prior failures', async failures => {
     const batch = Array.from({ length: 101 }, (_, i) => ({ ...german, guid: 'de' + i }));
-    await run([...batch, english, unknown, release('fr', 'Français', 2)], true, failures);
+    await run([...batch, english, unknown, release('fr', 'Français', 2), release('de-mixed', '[German] [Unabridged]', 500)], true, failures);
     expect(queue.addDownloadJob).toHaveBeenCalledTimes(1);
     const [, , best, alternatives] = queue.addDownloadJob.mock.calls[0];
     expect([best, ...alternatives].map(row => row.guid).sort()).toEqual(['en', 'unknown']);

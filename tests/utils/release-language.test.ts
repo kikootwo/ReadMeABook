@@ -136,7 +136,23 @@ describe('Audiobook release language', () => {
     expect(inspect('Dune.English').excluded).toBe(true);
   });
 
+  it.each([
+    ['de', '[German] [Unabridged]'], ['de', '[Unabridged] [German]'], ['de', 'Deutsch.Unabridged'],
+    ['fr', '[French] [Unabridged]'], ['es', '[Spanish] [Unabridged]'], ['it', '[Italian] [Unabridged]'],
+    ['nl', '[Dutch] [Unabridged]'], ['da', '[Danish] [Unabridged]'], ['sv', '[Swedish] [Unabridged]'],
+    ['no', '[Norwegian] [Unabridged]'],
+  ] as const)('prefers %s over the format clue in %s', (language, tags) => {
+    for (const mode of ['conservative', 'strict'] as const) {
+      const hint = check({ mode })(tags);
+      expect(hint).toMatchObject({ language, confidence: 'high', excluded: true });
+      expect(hint.indicators).not.toContain('unabridged');
+      expect(check({ mode, preferred: language, allowUnknown: false })(tags).excluded).toBe(false);
+    }
+  });
+
   it('handles conflicting markers as unknown', () => {
+    expect(check()('[German] [English] [Unabridged]')).toMatchObject({ language: null, excluded: false });
+    expect(check()('[French] [German] [Unabridged]')).toMatchObject({ language: null, excluded: false });
     expect(check()('Dune [English] [Deutsch]')).toMatchObject({ language: null, excluded: false });
     expect(check({ allowUnknown: false })('Dune [English] [Deutsch]').excluded).toBe(true);
     expect(check({ allowUnknown: false })('Dune').excluded).toBe(true);

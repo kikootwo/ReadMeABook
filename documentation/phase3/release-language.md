@@ -33,6 +33,7 @@ Stored together as JSON in `indexer.release_language` (category `indexer`). Miss
 - Normalize case, Unicode accents and word separators. Remove one occurrence of the requested title, search title and author before checking markers. Handle omitted subtitles and author name order. Extra terms use the same normalized boundaries.
 - Recognize English language names as tags, suffixes or next to media markers. Also recognize Unabridged, Deutsch, Hörbuch, Ungekürzt, Français, Livre Audio, Español, Castellano, Italiano, Nederlands, Luisterboek, Dansk, Svenska, Ljudbok, Norsk, Lydbok.
 - Only the German format markers permit internal breaks and lost umlauts. Do not join arbitrary words.
+- Unabridged suggests English only when no other high-confidence marker is present. For example, `[German] [Unabridged]` identifies German. With both `[German]` and `[English]`, the language stays unknown even if the release also says Unabridged.
 - High-confidence clues take precedence over WEB-DK. Conflicting high-confidence languages count as unknown. Audiolibro alone does not distinguish Italian and Spanish. Bare country codes, GER, iNT, dubbed and translated title fragments do not identify a language.
 - These are heuristics. Format terms can describe packaging, multilingual releases may contain several tracks and a release may be mislabeled.
 
@@ -42,6 +43,7 @@ Preferred English, unknown allowed, no extra terms:
 |---|---|---|
 | Dune.Ungekuerzt or Dune.Unge k rzt | Skip | Skip |
 | Dune.Hörbuch.Deutsch | Skip | Skip |
+| Dune [German] [Unabridged] | Skip | Skip |
 | Dune.AUDiOBOOK-WEB-DK-2019-CRAViNGS iNT | Allow | Skip |
 | Dune.iNT or Dune.64kbps | Allow | Allow |
 | The German Girl (requested title) | Allow | Allow |

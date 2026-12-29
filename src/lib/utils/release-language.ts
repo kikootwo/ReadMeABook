@@ -32,7 +32,6 @@ const markers: [ReleaseLanguage, RegExp][] = [
   ['da', /(?:^| )(dansk)(?!\S)/],
   ['sv', /(?:^| )(svenska|ljudbok)(?!\S)/],
   ['no', /(?:^| )(norsk|lydbok)(?!\S)/],
-  ['en', /(?:^| )(unabridged)(?!\S)/],
 ];
 
 // English names of languages are common in prose. Require a tag, suffix or format context.
@@ -61,6 +60,10 @@ function detect(text: string, original: string): Pick<LanguageHint, 'language' |
     }
   }
   if (found.size === 1) return { language: [...found][0], confidence: 'high', indicators };
+  // Unabridged describes the edition. Infer English only in the absence of stronger markers.
+  if (!found.size && tokens.includes('unabridged')) {
+    return { language: 'en', confidence: 'high', indicators: ['unabridged'] };
+  }
   if (!found.size && /(?:^| )web dk(?!\S)/.test(text)) {
     return { language: 'da', confidence: 'contextual', indicators: ['WEB-DK'] };
   }
