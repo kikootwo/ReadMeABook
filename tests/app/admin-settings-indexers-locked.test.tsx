@@ -164,7 +164,7 @@ describe('Indexers tab while the saved list is not loaded', () => {
     await openIndexersTab();
     await waitFor(() => expect(lockedNote()).toBeInTheDocument(), { timeout: 5000 });
 
-    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Skip unreleased books in automatic searches' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }));
 
     expect(await screen.findByText(/Settings saved\. Your saved indexers could not be loaded/, {}, { timeout: 5000 })).toBeInTheDocument();

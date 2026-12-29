@@ -65,6 +65,7 @@ export const OWNER_REQUEST_DETAIL_SELECT = {
   parentRequestId: true,
   deletedAt: true,
   explicit: true, // #542
+  preferredLanguage: true,
   // Same fields as the admin view minus the library file path (GET /api/requests strips it too)
   audiobook: {
     select: {

@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, AuthenticatedRequest } from '@/lib/middleware/auth';
 import { prisma } from '@/lib/db';
+import { requestLanguageSchema } from '@/lib/utils/release-language-settings';
 import { z } from 'zod';
 import { errorForLog, zodIssueDetails } from '@/lib/utils/zod-validation';
 import { RMABLogger } from '@/lib/utils/logger';
@@ -33,6 +34,7 @@ const CreateRequestSchema = z.object({
   }),
   /** Mark the request Explicit (#542): Audiobookshelf mode flags the book when it arrives; ignored while the setting is off */
   explicit: z.boolean().optional(),
+  preferredLanguage: requestLanguageSchema.optional(),
 });
 
 /**
@@ -52,7 +54,7 @@ export async function POST(request: NextRequest) {
       const bodyResult = await readJsonBody(req);
       if (!bodyResult.ok) return bodyResult.response;
       const body = bodyResult.data;
-      const { audiobook, explicit } = CreateRequestSchema.parse(body);
+      const { audiobook, explicit, preferredLanguage } = CreateRequestSchema.parse(body);
 
       const skipAutoSearch = req.nextUrl.searchParams.get('skipAutoSearch') === 'true';
 
@@ -63,7 +65,7 @@ export async function POST(request: NextRequest) {
         narrator: audiobook.narrator,
         description: audiobook.description,
         coverArtUrl: audiobook.coverArtUrl,
-      }, { skipAutoSearch, bypassIgnore: true, explicit: explicit === true && (await isExplicitMarkOn()) });
+      }, { skipAutoSearch, bypassIgnore: true, ...(preferredLanguage && { preferredLanguage }), explicit: explicit === true && (await isExplicitMarkOn()) });
 
       if (!result.success) {
         const statusMap: Record<string, { error: string; status: number }> = {

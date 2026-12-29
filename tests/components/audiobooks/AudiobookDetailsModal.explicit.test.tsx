@@ -10,6 +10,7 @@
 // @vitest-environment jsdom
 
 import React from 'react';
+import { SWRConfig } from 'swr';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -55,6 +56,52 @@ beforeEach(() => {
   state.enabled = true;
   state.role = 'user';
   createRequestMock.mockResolvedValue({ id: 'req-1' });
+});
+
+describe('AudiobookDetailsModal request language (#227)', () => {
+  const picker = () => screen.queryByRole('combobox', { name: 'Preferred language' });
+  function dialog(props: Partial<React.ComponentProps<typeof AudiobookDetailsModal>> = {}, enabled = true) {
+    return (
+      <SWRConfig value={{ provider: () => new Map(), revalidateOnMount: false,
+        fallback: { '/api/auth/providers': { releaseLanguageEnabled: enabled } } }}>
+        <AudiobookDetailsModal asin="ASIN1" isOpen onClose={vi.fn()} {...props} />
+      </SWRConfig>
+    );
+  }
+
+  it('submits an explicit language only for this book and this opening', async () => {
+    const { rerender } = render(dialog());
+    expect(picker()).toHaveValue('');
+    fireEvent.change(picker()!, { target: { value: 'de' } });
+    rerender(dialog({ isOpen: false }));
+    rerender(dialog());
+    expect(picker()).toHaveValue('');
+    fireEvent.change(picker()!, { target: { value: 'fr' } });
+    rerender(dialog({ asin: 'ASIN2' }));
+    expect(picker()).toHaveValue('');
+    fireEvent.change(picker()!, { target: { value: 'de' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Request Audiobook' })); });
+    expect(createRequestMock).toHaveBeenCalledWith(expect.anything(), { explicit: false, preferredLanguage: 'de' });
+  });
+
+  it('carries the selection into interactive search without making a request', () => {
+    render(dialog());
+    fireEvent.change(picker()!, { target: { value: 'es' } });
+    fireEvent.click(screen.getByTitle('Interactive Search'));
+    expect(searchModalProps).toHaveBeenCalledWith(expect.objectContaining({ preferredLanguage: 'es' }));
+    expect(createRequestMock).not.toHaveBeenCalled();
+  });
+
+  it.each([{ isAvailable: true }, { hideRequestActions: true }, { requestType: 'ebook' as const },
+    { requestStatus: 'pending' }, { accessRequest: true }])('hides the picker for %j', props => {
+    render(dialog(props));
+    expect(picker()).toBeNull();
+  });
+
+  it('hides the picker when the admin filter is disabled', () => {
+    render(dialog({}, false));
+    expect(picker()).toBeNull();
+  });
 });
 
 describe('AudiobookDetailsModal Explicit checkbox', () => {

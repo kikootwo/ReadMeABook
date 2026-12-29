@@ -64,7 +64,8 @@ Source of truth: `src/lib/constants/api-tokens.ts` (`API_TOKEN_ALLOWED_ENDPOINTS
 - **Downgrade:** an older release drops the column on its startup `db push`; after re-upgrading every flag reads false.
 
 ## POST `/api/requests` (Write)
-- Body: `{ "audiobook": { "asin", "title", "author", "narrator?", "description?", "coverArtUrl?" }, "explicit?": boolean }`
+- Body: `{ "audiobook": { "asin", "title", "author", "narrator?", "description?", "coverArtUrl?" }, "explicit?": boolean, "preferredLanguage?": "de" }`
+- `preferredLanguage` is an optional [release language code](../../phase3/release-language.md). Omit to use the admin default. Returned on request detail.
 - `explicit: true` marks the request Explicit (#542; Audiobookshelf mode turns on the item's Explicit flag on delivery, [explicit-flag.md](../../features/explicit-flag.md)). **Ignored while the admin setting `audiobookshelf.explicit_mark_enabled` is off (the default):** the request is created unmarked. A re-request keeps the replaced request's mark either way. Later changes go through `PUT /api/requests/:id/explicit`, which is NOT on the allowlist (UI only); `src/lib/constants/api-tokens.ts` is unchanged by #542.
 - Internally calls `createRequestForUser(req.user.id, audiobook, { bypassIgnore: true, explicit: explicit && setting on })` — token requests bypass the ignore list, matching UI behavior.
 - Optional query param: `?skipAutoSearch=true` defers search-job creation.

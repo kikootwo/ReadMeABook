@@ -146,6 +146,7 @@ src/app/admin/settings/
 **Configuration Key:**
 | Key | Default | Category | Description |
 |-----|---------|----------|-------------|
+| `indexer.release_language` | Off | `indexer` | [Audiobook release language options](phase3/release-language.md) and interactive hints |
 | `indexer.skip_unreleased` | `true` (ON) | `indexer` | Skip auto-searches for books with future release dates |
 
 **Read contract (consumed by background workers):**
@@ -359,14 +360,14 @@ src/app/admin/settings/
 - Empty list while indexers are saved and `allowEmpty !== true` → 409 (nothing saved, flags included). The settings page sends `allowEmpty: true` only for a confirmed connection-change clear or when the admin removed every loaded indexer
 
 **GET /api/admin/settings/indexer-options**
-- Returns `{ skipUnreleased: boolean }`
+- Returns `{ skipUnreleased: boolean, releaseLanguage: ReleaseLanguageOptions }`
 - Default ON: missing or non-`'false'` value resolves to `true`
 - Admin auth required
 
 **PUT /api/admin/settings/indexer-options**
 - Updates indexer-wide auto-search options
-- Body: `{ skipUnreleased: boolean }` (strict boolean validation)
-- Persists `indexer.skip_unreleased` (category: `indexer`)
+- Body: `{ skipUnreleased: boolean, releaseLanguage?: ReleaseLanguageOptions }`. Omit the filter to keep the saved value.
+- Validates before writing both settings in one transaction (category `indexer`).
 - No connection test required
 
 **PUT /api/admin/settings/download-client**

@@ -9,7 +9,6 @@
 'use client';
 
 import React, { useState } from 'react';
-import { createPortal } from 'react-dom';
 import { useToast } from '@/components/ui/Toast';
 import { formatDistanceToNow } from 'date-fns';
 import { InteractiveTorrentSearchModal } from '@/components/requests/InteractiveTorrentSearchModal';
@@ -211,21 +210,18 @@ export function ReportedIssuesSection({ issues }: ReportedIssuesSectionProps) {
       </div>
 
       {/* Interactive Search Modal for Replacement */}
-      {replaceIssue && createPortal(
-        <div className="fixed inset-0 z-[60]">
-          <InteractiveTorrentSearchModal
-            isOpen={!!replaceIssue}
-            onClose={() => setReplaceIssue(null)}
-            onSuccess={handleReplaceSuccess}
-            audiobook={{
-              title: replaceIssue.audiobook.title,
-              author: replaceIssue.audiobook.author,
-            }}
-            asin={replaceIssue.audiobook.audibleAsin || undefined}
-            replaceIssueId={replaceIssue.id}
-          />
-        </div>,
-        document.body
+      {replaceIssue && (
+        <InteractiveTorrentSearchModal
+          isOpen={!!replaceIssue}
+          onClose={() => setReplaceIssue(null)}
+          onSuccess={handleReplaceSuccess}
+          audiobook={{
+            title: replaceIssue.audiobook.title,
+            author: replaceIssue.audiobook.author,
+          }}
+          asin={replaceIssue.audiobook.audibleAsin || undefined}
+          replaceIssueId={replaceIssue.id}
+        />
       )}
     </>
   );

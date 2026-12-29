@@ -79,6 +79,18 @@ describe('POST /api/requests: explicit (#542)', () => {
   });
 });
 
+describe('POST /api/requests language override (#227)', () => {
+  it('passes a supported preference to the request creator', async () => {
+    expect((await post({ audiobook: BOOK, preferredLanguage: 'de' })).status).toBe(201);
+    expect(createRequestForUserMock.mock.calls[0][2].preferredLanguage).toBe('de');
+  });
+
+  it.each(['region', 'xx', '', 123, null])('rejects an invalid override %s', async preferredLanguage => {
+    expect((await post({ audiobook: BOOK, preferredLanguage })).status).toBe(400);
+    expect(createRequestForUserMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('owner detail shape (#542)', () => {
   it('selects explicit for the requester and API tokens', async () => {
     const { OWNER_REQUEST_DETAIL_SELECT } = await import('@/lib/services/request-detail-query');

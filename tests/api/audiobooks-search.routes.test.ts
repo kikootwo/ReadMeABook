@@ -4,6 +4,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { defaultReleaseLanguage, RELEASE_LANGUAGE_KEY } from '@/lib/utils/release-language-settings';
 import type { SearchStats } from '@/lib/utils/indexer-search-failures';
 
 let authRequest: any;
@@ -118,6 +119,34 @@ describe('Audiobooks search torrents route', () => {
     expect(rankTorrentsMock.mock.calls[0][2]).not.toHaveProperty('minMBPerMinute');
     expect(rankTorrentsMock.mock.calls[0][2]).not.toHaveProperty('rejectDrm');
   });
+
+  it.each([[false, true], [true, false], [true, true]])(
+    'keeps manual results with enabled=%s and indicators=%s', async (enabled, showIndicators) => {
+      authRequest.json.mockResolvedValue({ title: 'Dune', author: 'Frank Herbert' });
+      configServiceMock.get.mockImplementation(async key => {
+        if (key === 'prowlarr_indexers') return JSON.stringify([{ id: 1, name: 'Test' }]);
+        if (key === RELEASE_LANGUAGE_KEY) return JSON.stringify({ ...defaultReleaseLanguage, enabled, showIndicators });
+        return null;
+      });
+      groupIndexersMock.mockReturnValue({ groups: [{ categories: [3030], indexerIds: [1] }], skippedIndexers: [] });
+      const result = {
+        title: 'Dune.Unge.kuerzt', indexer: 'Test', size: 100 * 1024 ** 2, score: 80, finalScore: 80,
+        breakdown: { matchScore: 50, formatScore: 10, sizeScore: 10, seederScore: 10, notes: [] },
+        bonusPoints: 0, bonusModifiers: [],
+      };
+      prowlarrMock.searchWithVariations.mockResolvedValue([result]);
+      rankTorrentsMock.mockReturnValue([result]);
+      const { POST } = await import('@/app/api/audiobooks/search-torrents/route');
+      const { results } = await (await POST(authRequest)).json();
+      expect(results).toHaveLength(1);
+      expect(results[0]).toMatchObject({ ...result, rank: 1 });
+      if (enabled && showIndicators) {
+        expect(results[0].languageHint).toMatchObject({ language: 'de', excluded: true, confidence: 'high' });
+      } else {
+        expect(results[0]).not.toHaveProperty('languageHint');
+      }
+    }
+  );
 
   it('ranks all candidates before returning the top 100 with truncation metadata', async () => {
     authRequest.json.mockResolvedValue({ title: 'Title', author: 'Author' });
