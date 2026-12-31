@@ -118,6 +118,7 @@ Evaluates and scores torrents to automatically select best audiobook download.
 - No exact match → fuzzy similarity (partial credit)
 - Splits authors on delimiters (comma, &, "and", " - ")
 - Filters out roles ("translator", "narrator")
+- Strips degrees and suffixes after a name ("Matthew Walker PhD", "Atul Gawande, MD") in `author-credentials.ts` (#720)
 - Order-independent, no structure assumptions
 - Ensures correct book is selected over wrong book with better format
 
