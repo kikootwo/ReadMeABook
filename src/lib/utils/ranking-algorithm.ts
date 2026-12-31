@@ -4,6 +4,7 @@
  */
 
 import { compareTwoStrings } from 'string-similarity';
+import { stripAuthorCredentials } from './author-credentials';
 import { matchesByInitials } from './author-initials';
 import { drmReleaseMarker } from './drm-release';
 import {
@@ -394,8 +395,7 @@ export class RankingAlgorithm {
     // Parse authors from RAW string first (preserving commas for splitting)
     // Then normalize individual authors for matching. Names under 3 characters are dropped,
     // except names in a non-Latin script, where 2 characters is a full name (金庸, 한강)
-    const parsedAuthors = audiobook.author
-      .replace(/\s+/g, ' ')
+    const parsedAuthors = stripAuthorCredentials(audiobook.author)
       .trim()
       .split(/,|&| and | - /i)
       .map(a => a.trim())

@@ -44,6 +44,25 @@ describe('ranking-algorithm', () => {
     expect(score('plain')).toBeGreaterThan(50);
   });
 
+  it('scores an author named with a degree like the name alone (#720)', () => {
+    const algorithm = new RankingAlgorithm();
+    const torrent = { ...baseTorrent, title: 'Why We Sleep - Matthew Walker' };
+
+    const plain = algorithm.getScoreBreakdown(torrent, {
+      title: 'Why We Sleep',
+      author: 'Matthew Walker',
+      durationMinutes: 832,
+    });
+    const withDegree = algorithm.getScoreBreakdown(torrent, {
+      title: 'Why We Sleep',
+      author: 'Matthew Walker PhD',
+      durationMinutes: 832,
+    });
+
+    expect(withDegree.matchScore).toBe(plain.matchScore);
+    expect(withDegree.matchScore).toBeGreaterThan(50);
+  });
+
   it('prefers strong title/author matches over weaker ones', () => {
     const good = { ...baseTorrent, guid: 'good', title: 'Great Book - Author Name' };
     const bad = { ...baseTorrent, guid: 'bad', title: 'Different Title - Other Author' };
